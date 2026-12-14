@@ -12,6 +12,7 @@
 #include "SurvivalRules.h"
 #include "TaigaBus.h"
 #include "TaigaWater.h"
+#include "../core/Components.h"
 #include "../core/TaigaWorld.h"
 #include "engine/game/Components.h"
 #include "engine/game/DirectControl.h"
@@ -274,7 +275,7 @@ private:
     }
 
     // ---- the den job (seasons.js update(): the request, the scripted walk to the cut, digging, grass, lining) ----
-    // Doubles as in the JS, on stage 1's world; the walk writes the bear's controller pose (rt->bear.p) directly.
+    // Doubles as in the JS, on stage 1's terrain; the walk drives the bear's controller pose (taiga::BearMotion on the bear).
     static DenLeg toMicro(const dp::Leg& l) {
         return {micro(l.x), micro(l.z), micro(l.endX), micro(l.endZ), micro(l.yaw), micro(l.angle), micro(l.duration)};
     }
@@ -308,7 +309,8 @@ private:
         auto& j = c.job;
         const bool request = j.request;
         j.request = false;
-        auto* rt = taiga::runtime(c.sim);
+        taiga::geo::World* terrain = taiga::terrain(c.sim);
+        auto* motion = c.sim.world().tryGet<taiga::BearMotion>(c.bear);
         double dig = 0, rake = 0, nose = 0;   // p.dig, p.rake, p.noseDown of this tick
         const auto publishPose = [&] {
             j.dig = i64(std::llround(dig * 1000));
@@ -318,9 +320,9 @@ private:
             const bool working = j.state != 0;
             if (working != j.working) { c.game.setVar(c.sim, taiga::kVarWorking, Real::fromInt(working)); j.working = working; }
         };
-        if (c.sat.lost || !rt) { j.state = 0; publishPose(); return; }
-        auto& p = rt->bear.p;
-        auto& world = rt->world;
+        if (c.sat.lost || !terrain || !motion) { j.state = 0; publishPose(); return; }
+        auto& p = motion->ctl.p;
+        auto& world = *terrain;
         const double dt = 1.0 / double(c.rate);
         const bool canSleep = c.year.season == kWinter;
         const i64 required = sleepCost(c) - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation)) + kSleepMargin;
@@ -419,8 +421,8 @@ private:
     }
     static void coverBand(Ctx& c, i64 band) {
                 GridFields* gf = c.game.gridFields();
-        auto* rt = taiga::runtime(c.sim);
-        if (!gf || !rt) return;
+        taiga::geo::World* terrain = taiga::terrain(c.sim);
+        if (!gf || !terrain) return;
         const int lineField = gf->find("snow_line"), edgeField = gf->find("ice_edge");
         if (lineField < 0 && edgeField < 0) return;
         const auto& grid = c.game.state(c.sim).grid;
@@ -438,7 +440,7 @@ private:
         const int i0 = int(std::floor(ox / geo::kSpan)), i1 = int(std::floor((ox + double(W) - 1e-9) / geo::kSpan));
         for (int j = j0 - 1; j <= j1 + 1; ++j)
             for (int i = i0 - 1; i <= i1 + 1; ++i)
-                for (const geo::Block* tree : rt->world.patch(i, j, true).trees) {
+                for (const geo::Block* tree : terrain->patch(i, j, true).trees) {
                     const double r = 1 + tree->width * 2.7;   // metres (snowField works in half-metre steps: r = 2 * this)
                     const int cx0 = std::max(0, int(std::floor(tree->x - r - ox))), cx1 = std::min(W - 1, int(std::floor(tree->x + r - ox)));
                     const int cz0 = std::max<int>(int(row), int(std::floor(tree->z - r - oz))), cz1 = std::min(r1 - 1, int(std::floor(tree->z + r - oz)));
@@ -484,7 +486,7 @@ private:
         return 420 * smoothMilli(0, 20000, t) / 1000 * smoothMilli(0, 23000, left) / 1000;
     }
     static i64 groundMm(Ctx& c, i64 x, i64 z) {
-        if (auto* rt = taiga::runtime(c.sim)) return i64(std::llround(rt->world.ground(double(x) / 1000.0, double(z) / 1000.0) * 1000.0));
+        if (auto* t = taiga::terrain(c.sim)) return i64(std::llround(t->ground(double(x) / 1000.0, double(z) / 1000.0) * 1000.0));
         Vec3 p; p.x = metres(x - kOriginXMm); p.z = metres(z - kOriginZMm);
         return mm(c.game.groundHeight(c.sim, p));
     }
@@ -772,7 +774,7 @@ private:
         const bool working = d && c.job.state && c.job.arrived && (stage == DenStage::Dig || stage == DenStage::Line);
         set(bus::kDenActivity, working ? (stage == DenStage::Dig ? 1 : 2) : 0);
         setMilli(bus::kDenProgress, (!d ? 0 : stage == DenStage::Dig ? d->dig : stage == DenStage::Line ? d->lining : 0) / 1000);
-        if (auto* rt = taiga::runtime(c.sim); rt) rt->world.setFrost(double(cl.ice) / 1000.0, double(cl.snowpack) / 1000.0);
+        if (auto* t = taiga::terrain(c.sim)) t->setFrost(double(cl.ice) / 1000.0, double(cl.snowpack) / 1000.0);
         // Snow and ice are PHYSIS state (map physis.snowIce "external": this module is their one writer); the
         // flood surge is the NEREID map water rise. The terrain cover and the water draw from them.
         if (physis::externalSnowIce(c.sim.world())) {
@@ -785,12 +787,12 @@ private:
     }
     // The den in stage 1's world (collision, the earthwork the bear walks on): world.setDen as in den.js, only on change.
     static void shareDen(Ctx& c) {
-        auto* rt = taiga::runtime(c.sim);
-        if (!rt) return;
+        taiga::geo::World* t = taiga::terrain(c.sim);
+        if (!t) return;
         Den* d = c.den;
         const i64 key = d ? 1 + d->dig / 10000 : 0;   // 1 % steps of the dig
-        if (!key) { if (rt->world.den()) rt->world.setDen(nullptr); return; }
-        if (rt->world.den() && key == d->shared) return;
+        if (!key) { if (t->den()) t->setDen(nullptr); return; }
+        if (t->den() && key == d->shared) return;
         taiga::geo::DenSite site;
         site.x = double(d->x) / 1000.0; site.z = double(d->z) / 1000.0;
         site.y = double(groundMm(c, d->x, d->z)) / 1000.0;
@@ -798,7 +800,7 @@ private:
         const double yaw = unmicro(d->yaw);
         site.dx = std::cos(yaw); site.dz = -std::sin(yaw);
         site.progress = double(d->dig) / 1000000.0;
-        rt->world.setDen(&site);
+        t->setDen(&site);
         d->shared = key;
     }
 };

@@ -97,14 +97,7 @@
     },
     "camera": {
       "preset": "follow",
-      "heading": "behind",
-      "headingSmoothing": 9,
       "yaw": 0,
-      "orbit": {
-        "sensitivity": 0.344,
-        "returnDelay": 1.35,
-        "returnSmoothing": 4.2
-      },
       "pitch": 14,
       "distance": 5,
       "minDistance": 2.75,
@@ -116,9 +109,7 @@
       "maxLookAhead": 0.5,
       "lookAheadSmoothing": 3,
       "bounds": true,
-      "margin": 6,
-      "focusHeight": true,
-      "focusLift": 0.86
+      "margin": 6
     },
     "stick": "screen",
     "moduleActions": [
@@ -173,5 +164,8 @@
         "param": 9
       }
     ]
+  },
+  "lens": {
+    "screen": true
   }
 }

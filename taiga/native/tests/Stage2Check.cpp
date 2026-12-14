@@ -4,6 +4,7 @@
 // Built only with -DTAIGA_STAGE2_CHECK=ON (see native/CMakeLists.txt); exit code 0 = every check passed.
 #include "../survival/Components.h"
 #include "../survival/TaigaBus.h"
+#include "../core/Components.h"
 #include "../core/TaigaWorld.h"
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
@@ -62,11 +63,18 @@ int main(int argc, char** argv) {
         // den: B at the start (taiga_key_build), else try spots east along the start row until one takes;
         // the scripted walk, then 7.2 s of digging moves the den to the grass stage
         {
-            auto* rt = taiga::runtime(*sim);
-            CHECK(rt != nullptr, "stage 1 runtime");
+            sim->step();   // taiga_core builds the terrain and gives the bear its controller
+            CHECK(taiga::terrain(*sim) != nullptr, "stage 1 terrain");
+            auto* motion = w.tryGet<taiga::BearMotion>(taiga::findBear(*game, *sim));
+            CHECK(motion != nullptr, "bear controller");
+            // move the bear through its Transform (taiga_core takes a moved position over)
+            const auto moveBear = [&](double x, double z) {
+                auto& t = w.get<Transform>(taiga::findBear(*game, *sim));
+                t.pos.x = taiga::real(taiga::toMapX(x)); t.pos.z = taiga::real(taiga::toMapZ(z));
+            };
             const auto stageOf = [&] { const auto* d = denOf(); return (long long)(d ? d->stage : 0); };
-            for (int tries = 0; rt && tries < 40 && stageOf() == 0; ++tries) {
-                if (tries) { rt->bear.p.x += 3; rt->bear.p.y = rt->world.ground(rt->bear.p.x, rt->bear.p.z); }
+            for (int tries = 0; motion && tries < 40 && stageOf() == 0; ++tries) {
+                if (tries) moveBear(motion->ctl.p.x + 3, motion->ctl.p.z);
                 game->setVar(*sim, "taiga_key_build", Real::fromInt(1));
                 sim->step();
             }
@@ -84,7 +92,11 @@ int main(int argc, char** argv) {
         }
         // salmon: shown (kUnitHidden cleared) near the bear on open water, hidden again beyond 31 m
         {
-            auto* rt = taiga::runtime(*sim);
+            auto* motion = w.tryGet<taiga::BearMotion>(taiga::findBear(*game, *sim));
+            const auto moveBear = [&](double x, double z) {
+                auto& t = w.get<Transform>(taiga::findBear(*game, *sim));
+                t.pos.x = taiga::real(taiga::toMapX(x)); t.pos.z = taiga::real(taiga::toMapZ(z));
+            };
             std::pair<long long, long long> anchor{0, 0};
             w.each<sv::Salmon>([&](Entity, sv::Salmon& s) { if (s.slot == 0) anchor = {s.anchorX, s.anchorZ}; });
             const auto shownNear = [&] {
@@ -92,14 +104,13 @@ int main(int argc, char** argv) {
                 w.each<sv::Salmon>([&](Entity e, sv::Salmon&) { if (const auto* u = w.tryGet<Unit>(e); u && !(u->flags & kUnitHidden)) ++shown; });
                 return shown;
             };
-            const double homeX = rt->bear.p.x, homeZ = rt->bear.p.z;
-            rt->bear.p.x = anchor.first / 1000.0 + 4; rt->bear.p.z = anchor.second / 1000.0;
-            rt->bear.p.y = rt->world.ground(rt->bear.p.x, rt->bear.p.z);
+            const double homeX = motion->ctl.p.x, homeZ = motion->ctl.p.z;
+            moveBear(anchor.first / 1000.0 + 4, anchor.second / 1000.0);
             for (int i = 0; i < 25; ++i) sim->step();
             const int near = shownNear();
             std::printf("salmon shown at the pool %d (fish near %.0f)\n", near, taiga::bus::get(*game, *sim, taiga::bus::kFishNear).toDouble());
             CHECK(near > 0, "salmon shown near the bear");
-            rt->bear.p.x = homeX; rt->bear.p.z = homeZ; rt->bear.p.y = rt->world.ground(homeX, homeZ);
+            moveBear(homeX, homeZ);
             for (int i = 0; i < 25; ++i) sim->step();
             CHECK(shownNear() < near, "salmon hidden away from the bear (%d)", shownNear());
         }

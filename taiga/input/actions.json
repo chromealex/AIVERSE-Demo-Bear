@@ -29,8 +29,9 @@
     {"name": "TopDownWeapon7", "type": "bool"},
     {"name": "TopDownWeapon8", "type": "bool"},
     {"name": "TopDownWeapon9", "type": "bool"},
-    {"name": "TopDownOrbitHold", "type": "bool"},
-    {"name": "TopDownOrbit", "type": "axis1D"},
+    {"name": "CameraOrbitHold", "type": "bool"},
+    {"name": "CameraOrbit", "type": "axis1D"},
+    {"name": "CameraTilt", "type": "axis1D"},
     {"name": "CameraTouchDrag", "type": "axis2D"},
     {"name": "CameraTouchPan", "type": "axis2D"},
     {"name": "CameraPinch", "type": "axis1D"},
@@ -439,21 +440,30 @@
         },
         {
           "id": 26,
-          "action": "TopDownOrbitHold",
+          "action": "CameraOrbitHold",
           "control": {"device": "mouseButton", "code": "right"},
           "consume": false
         },
         {
           "id": 27,
-          "action": "TopDownOrbit",
+          "action": "CameraOrbit",
           "control": {"device": "mouseAxis", "code": "x"},
           "triggers": [
-            {"type": "chord", "action": "TopDownOrbitHold"}
+            {"type": "chord", "action": "CameraOrbitHold"}
           ],
           "consume": false
         },
         {
           "id": 28,
+          "action": "CameraTilt",
+          "control": {"device": "mouseAxis", "code": "y"},
+          "triggers": [
+            {"type": "chord", "action": "CameraOrbitHold"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 29,
           "action": "TaigaSwat",
           "control": {"device": "keyboard", "code": "E"},
           "triggers": [
@@ -462,7 +472,7 @@
           "consume": true
         },
         {
-          "id": 29,
+          "id": 30,
           "action": "TaigaInteract",
           "control": {"device": "keyboard", "code": "F"},
           "triggers": [
@@ -471,7 +481,7 @@
           "consume": true
         },
         {
-          "id": 30,
+          "id": 31,
           "action": "TaigaCall",
           "control": {"device": "keyboard", "code": "H"},
           "triggers": [
@@ -480,7 +490,7 @@
           "consume": true
         },
         {
-          "id": 31,
+          "id": 32,
           "action": "TaigaBuild",
           "control": {"device": "keyboard", "code": "B"},
           "triggers": [
@@ -489,7 +499,7 @@
           "consume": true
         },
         {
-          "id": 32,
+          "id": 33,
           "action": "TaigaLabor",
           "control": {"device": "keyboard", "code": "G"},
           "triggers": [
@@ -498,7 +508,7 @@
           "consume": true
         },
         {
-          "id": 33,
+          "id": 34,
           "action": "TaigaPlan",
           "control": {"device": "keyboard", "code": "V"},
           "triggers": [
@@ -507,7 +517,7 @@
           "consume": true
         },
         {
-          "id": 34,
+          "id": 35,
           "action": "TaigaTown",
           "control": {"device": "keyboard", "code": "M"},
           "triggers": [
@@ -516,7 +526,7 @@
           "consume": true
         },
         {
-          "id": 35,
+          "id": 36,
           "action": "TaigaJournal",
           "control": {"device": "keyboard", "code": "J"},
           "triggers": [
@@ -525,7 +535,7 @@
           "consume": true
         },
         {
-          "id": 36,
+          "id": 37,
           "action": "TaigaExpeditions",
           "control": {"device": "keyboard", "code": "X"},
           "triggers": [
@@ -534,7 +544,7 @@
           "consume": true
         },
         {
-          "id": 37,
+          "id": 38,
           "action": "TaigaTrack",
           "control": {"device": "keyboard", "code": "N"},
           "triggers": [

@@ -2,7 +2,7 @@
 // with the original game's controls. A project asset replaces the defaults completely, so it starts from the full
 // reference and changes only the top-down context:
 //   - TopDownFire (read by taiga_core as "run") on Shift instead of Space / right mouse (main.js: ShiftLeft/Right);
-//   - TopDownOrbitHold on the right mouse button: dragging orbits the camera around the bear (main.js drag);
+//   - CameraOrbitHold on the right mouse button: dragging orbits the camera around the bear (main.js drag);
 //   - the game's keys of main.js `actions` as Taiga* actions (game.json topDown.moduleActions sends them to
 //     taiga_core, which raises the mailbox variables taiga_key_* for the module that owns the action). F and X leave
 //     TopDownEnter / TopDownWeaponNext (Enter and Tab keep them).
@@ -42,7 +42,7 @@ int main() {
             if (m.action == "TopDownFire" && m.control.device == ei::Device::Keyboard) m.control.code = int(platform::Key::LeftShift);
             else if (m.action == "TopDownFire" && m.control.device == ei::Device::MouseButton) {
                 m.control = {ei::Device::Keyboard, int(platform::Key::RightShift)};
-            } else if (m.action == "TopDownOrbitHold") m.control = {ei::Device::MouseButton, 1};
+            } else if (m.action == "CameraOrbitHold") m.control = {ei::Device::MouseButton, 1};
         }
     }
     std::string err;
