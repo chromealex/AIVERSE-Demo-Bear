@@ -5,6 +5,8 @@
 //   - Each sim tick runs the original controller at 60 frames per second (step(1/60) = 2 substeps of 1/120).
 //   - The bear's Transform / Unit::facing / AuthoredPose (height, tilt) are written from the controller every tick;
 //     a Transform moved by another module since the last tick (a push, a hit) is taken over by the controller.
+//     Other modules hold or slow the bear through taiga::BearHold and set the season's ground through the
+//     taiga::WorldFrost resource (Components.h); they read the pose from taiga::BearMotion. No trigger variables.
 //   - Forest: when a patch (16 m) of the seeded world is generated (the bear comes within kSpawnPatches of it, or a
 //     collision query reaches it) each of its trees, rocks and logs becomes an entity (Components.h): a unit of its
 //     forest type with AuthoredPose and the engine's ColliderShape, drawn and hashed by the engine. A broken trunk turns
@@ -80,8 +82,12 @@ public:
         if (!sim.persistentEcs().componentDefault("game.authored_pose", probe))
             sim.registerPersistentComponent<AuthoredPose>("game.authored_pose", 1);
         registerColliderShape(sim);
-        if (!sim.persistentEcs().componentDefault("taiga.bear_motion", probe))
+        if (!sim.persistentEcs().componentDefault("taiga.bear_motion", probe)) {
             sim.registerPersistentComponent<taiga::BearMotion>("taiga.bear_motion", 1);
+            sim.registerPersistentComponent<taiga::BearHold>("taiga.bear_hold", 1);
+            sim.registerPersistentResource<taiga::WorldFrost>("taiga.world_frost", 1);
+        }
+        if (!sim.world().resource<taiga::WorldFrost>()) sim.world().setResource<taiga::WorldFrost>(taiga::WorldFrost{});
     }
 
     static uint64_t bits(double v) { return std::bit_cast<uint64_t>(v); }
@@ -95,11 +101,12 @@ public:
         if (!h) h = &sim.world().setResource<taiga::TerrainHandle>(taiga::TerrainHandle{});
         const int64_t tick = state.values.count("tick") ? state.values.at("tick") : -1;
         fresh = false;
-        if (h->t && h->t->stamp == tick) return *h->t;
+        if (h->t && h->t->stamp == tick && h->t->serial == sim.stateRestoreSerial()) return *h->t;
         // a controller still pointing into the old index continues from its record
         sim.world().each<taiga::BearMotion>([&](Entity, taiga::BearMotion& m) { if (m.pending.empty() && m.placed) m.pending = m.ctl.save(); });
         h->t = std::make_shared<taiga::Terrain>();
         h->t->stamp = tick;
+        h->t->serial = sim.stateRestoreSerial();
         fresh = true;
         return *h->t;
     }
@@ -227,12 +234,6 @@ public:
         }
     };
 
-    // the game's keys (TaigaWorld.h kKeys): raise the mailbox of the pressed one
-    void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) const override {
-        if (c.player != 1 || c.param < 0 || c.param >= taiga::kKeyCount) return;
-        game.setVar(sim, taiga::keyVar(taiga::kKeys[c.param]), Real::fromInt(1));
-    }
-
     void unitSpeed(GameCore&, Simulation&, const NativeState& state, Entity e, Real&, Real& mul) const override {
         if (e == Entity::fromPacked(uint64_t(state.values.at(taiga::kStateBear)))) mul = Real{};   // taiga_core moves it
     }
@@ -248,9 +249,8 @@ public:
         w.hooks.landed = [&](taiga::geo::Block& log) { forest.landed(log); };
         struct Unhook { taiga::geo::World& w; ~Unhook() { w.hooks = {}; } } unhook{w};
         if (fresh) forest.rebuild();
-        // the world state other modules drive
-        w.surge = taiga::var(game, sim, taiga::kVarSurge);
-        w.setFrost(taiga::var(game, sim, taiga::kVarCold), taiga::var(game, sim, taiga::kVarSnow));
+        // the season (WorldFrost, written by its owner)
+        if (const auto* frost = sim.world().resource<taiga::WorldFrost>()) { w.surge = frost->surge; w.setFrost(frost->cold, frost->snow); }
         v["tick"] = int64_t(sim.tick());
         tr.stamp = v["tick"];
 
@@ -285,13 +285,14 @@ public:
         for (int i = pi - kSpawnPatches; i <= pi + kSpawnPatches; i++)
             for (int j = pj - kSpawnPatches; j <= pj + kSpawnPatches; j++) w.patch(i, j);
 
-        c.p.working = taiga::var(game, sim, taiga::kVarWorking) != 0;
-        c.p.signal = taiga::var(game, sim, taiga::kVarSignal) != 0;
-        c.p.oldAge = taiga::var(game, sim, taiga::kVarOldAge);
-        c.p.swimming = taiga::var(game, sim, taiga::kVarSwimming);
-        const bool frozen = taiga::var(game, sim, taiga::kVarHunting) != 0 || taiga::var(game, sim, taiga::kVarGesture) != 0 ||
-                            taiga::var(game, sim, taiga::kVarMeal) > .32 || taiga::var(game, sim, taiga::kVarBusy) != 0;
-        const bool planning = taiga::var(game, sim, taiga::kVarPlanning) != 0;   // main.js: the bear waits
+        const taiga::BearHold hold = sim.world().has<taiga::BearHold>(bear) ? sim.world().get<taiga::BearHold>(bear)
+                                                                         : sim.world().add<taiga::BearHold>(bear);
+        c.p.working = hold.working;
+        c.p.signal = hold.signal;
+        c.p.oldAge = hold.oldAge;
+        c.p.swimming = hold.swimming;
+        const bool frozen = hold.held();
+        const bool planning = hold.planning;   // main.js: the bear waits
         direct_control::Input stick;
         if (auto* st = sim.world().resource<DirectControlStore>(); st && st->pilots.size() > 1) stick = st->pilots[1].input;
         const auto input = controls(stick, fromQ16(v.at("stickYaw")).toDouble() * taiga::geo::kPi / 180, frozen);
@@ -315,22 +316,7 @@ public:
         auto& mm = sim.world().get<taiga::BearMotion>(bear);
         mm.lastX = t->pos.x.toDouble(); mm.lastZ = t->pos.z.toDouble(); mm.lastYaw = t->yaw.toDouble();
 
-        const int climb = p.hasClimb ? (p.climb.tree ? 1 : p.climb.jump ? 3 : 2) : 0;
-        game.setVar(sim, taiga::kVarClimb, Real::fromInt(climb));
-        if (climb) {
-            game.setVar(sim, taiga::kVarClimbX, taiga::real(taiga::toMapX(p.climb.ob->x)));
-            game.setVar(sim, taiga::kVarClimbZ, taiga::real(taiga::toMapZ(p.climb.ob->z)));
-            game.setVar(sim, taiga::kVarClimbR, taiga::real(p.climb.ob->r));
-            game.setVar(sim, taiga::kVarClimbRise, taiga::real(p.climb.tree ? p.climb.rise : 0));
-        }
-        game.setVar(sim, taiga::kVarBearY, taiga::real(p.y));
-        game.setVar(sim, taiga::kVarBearSpeed, taiga::real(p.speed));
-        game.setVar(sim, taiga::kVarBearRun, taiga::real(p.run));
-        game.setVar(sim, taiga::kVarSnaps, Real::fromInt(p.snaps));
-        if (sim.tick() % sim.tickRate() == 0) {
-            game.setVar(sim, taiga::kVarBearX, taiga::real(p.x));
-            game.setVar(sim, taiga::kVarBearZ, taiga::real(p.z));
-        }
+        // other modules read the pose from BearMotion (Components.h)
     }
 };
 }  // namespace
