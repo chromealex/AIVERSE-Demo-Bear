@@ -197,7 +197,9 @@ public:
         // B (taiga_key_build, set by taiga_core): the den action once a site exists (seasons.js input.build). Before
         // that B opens stage 4's plan (main.js openPlan), which answers with build_den; without stage 4 it digs here.
         static const std::string buildKey = taiga::keyVar("build");
-        if (taiga::bus::flag(game, sim, buildKey.c_str()) && (v[k::placed] || !loaded(game, "taiga_construction"))) {
+        // main.js routes keys to the plan while it is open and ignores the bear's keys under the field book / camp overview.
+        const bool keysFree = !taiga::bus::flag(game, sim, taiga::bus::kPlanning) && !taiga::bus::flag(game, sim, taiga::bus::kModal);
+        if (keysFree && taiga::bus::flag(game, sim, buildKey.c_str()) && (v[k::placed] || !loaded(game, "taiga_construction"))) {
             v[k::request] = 1;
             game.setVar(sim, buildKey, Real{});
         }

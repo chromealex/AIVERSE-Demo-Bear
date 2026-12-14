@@ -18,6 +18,8 @@ inline constexpr const char* kFish = "taiga_fish";          // salmon caught in 
 inline constexpr const char* kFishNear = "taiga_fish_near";       // 0/1: a visible salmon within 31 m (JS scent rule)
 inline constexpr const char* kFishNearX = "taiga_fish_near_x";    // the nearest one, map metres
 inline constexpr const char* kFishNearZ = "taiga_fish_near_z";
+inline constexpr const char* kPlanning = "taiga_planning";       // stage 4: 1 while the planning panel is open (= taiga::kVarPlanning)
+inline constexpr const char* kModal = "taiga_modal";             // stage 4 view: 0 none, 1 field book, 2 camp overview (bear keys ignored)
 inline constexpr const char* kFishFood = "taiga_fish_food";       // % satiety a salmon gives now (26, 34 in a salmon run)
 // salmon caught by taiga_wildlife's hunt (stage 3). Salmon are rules units of type "salmon"; a hidden one is
 // killed (hp 0), so a catchable salmon is alive with hp > 0.
