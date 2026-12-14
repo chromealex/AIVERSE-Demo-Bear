@@ -21,7 +21,7 @@ function setup(save){
    if(sim.dig){input.build=true;sim.dig=false}
    const busy=cal(p,input,.05,s)||sim.update(input,.05)
    c.step(.05,busy?idle:input)
-   game.step(.05,false)
+   game.step(.05,keys.interact)
   }
  }
  tick()
@@ -73,6 +73,8 @@ const d=setup()
 Object.assign(d.game.life,{age:3,paired:true,born:1,winters:1,care:100})
 d.v.found()
 d.cal.calendar.home={work:{...d.p}}
+d.game.life.nature.wait=1000
+d.p.x=-55
 const seen=new Set()
 for(let i=0;i<2500;i++){
  d.tick()
@@ -84,6 +86,25 @@ for(let i=0;i<2500;i++){
 console.log('Workers',Array.from(seen))
 assert.ok(seen.has('Пара')&&seen.size>1)
 assert.ok(!d.sim.data.lots.some(a=>a.kind==='hut'))
+const relatives=[d.game.partner,...d.game.family]
+assert.ok(relatives.every(a=>range(a,d.v.data)<12))
+assert.ok(d.game.life.care>90,'no separation penalty in camp')
+assert.equal(d.s.sharing,false)
+d.tick(1,{interact:'call'})
+assert.ok(d.game.life.following&&relatives.every(a=>!a.onDuty&&range(a,d.p)>30))
+d.tick(320)
+assert.ok(relatives.every(a=>range(a,d.p)<6))
+assert.ok(d.s.sharing)
+d.tick(1,{interact:'call'})
+assert.ok(!d.game.life.following)
+d.tick(650)
+assert.ok(relatives.every(a=>a.onDuty&&range(a,d.v.data)<10))
+const reloaded=setup(structuredClone(d.game.snapshot()))
+assert.ok([reloaded.game.partner,...reloaded.game.family].every(a=>range(a,d.v.data)<10))
+d.v.toggle()
+d.tick(300)
+assert.ok(relatives.every(a=>!a.onDuty&&range(a,d.v.data)<10))
+d.v.toggle()
 d.game.life.alert='wolf'
 d.tick()
 assert.ok(d.game.family.every(a=>!a.onDuty))

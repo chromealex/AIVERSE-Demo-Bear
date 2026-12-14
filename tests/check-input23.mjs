@@ -10,6 +10,9 @@ const {sin,cos,hypot,min,max,exp,PI,abs}=Math
 const sound=()=>{}
 const make=eval('('+source+')')
 const ctx=make()
+events.keydown({code:'KeyH',target:{tagName:'CANVAS'},preventDefault(){}})
+assert.equal(ctx.read(.016).interact,'call')
+assert.equal(ctx.read(.016).interact,false)
 const stick=$('#stick')
 const event=(clientX,clientY,pointerId=1,buttons=1,pointerType='touch')=>({clientX,clientY,pointerId,buttons,pointerType})
 stick.onpointerdown(event(50,14))

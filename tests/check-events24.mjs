@@ -51,7 +51,12 @@ for(const [id,kind] of ['salmon','flood','fire','pack'].entries()){
   p.x=riverX(0,p.z);step(.1);assert.ok(p.swim)
  }else if(kind==='fire'){
   assert.ok(g.fire.radius>1.15)
+  Object.assign(l,{born:1,care:100})
   p.x=e.x;p.z=e.z;const before=s.food;step(.5);assert.ok(s.food<before)
+  assert.ok(l.care>99.95,'cubs at home avoid fire damage')
+  Object.assign(g.family[0],{x:e.x,z:e.z})
+  step(.5)
+  assert.ok(l.care<99.7,'cub in fire takes damage')
  }else{
   assert.equal(e.wolves.length,3)
   for(const a of e.wolves)Object.assign(a,{x:p.x+2,z:p.z})

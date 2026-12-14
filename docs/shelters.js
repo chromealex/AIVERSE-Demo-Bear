@@ -168,6 +168,9 @@ export function siteArt(scene,world,settlement){
    c=mix(c,ghost>0.?vec3(.52,.96,.75):vec3(1.,.31,.17),abs(ghost)*.63);
    gl_FragColor=vec4(c,1.-.32*abs(ghost));
   }`})
+ const planned=new T.MeshBasicMaterial({color:0xffdc92,transparent:true,opacity:.28,depthWrite:false})
+ const markerGeometry=new T.RingGeometry(.24,.31,28)
+ const markerMaterial=new T.MeshBasicMaterial({color:0xffdb8a,side:T.DoubleSide})
  const preview=shader.clone();preview.uniforms.bark.value=bark;preview.uniforms.season=weather.season
  preview.transparent=true;preview.depthWrite=false
  const cache=new Map(),placed=new Map(),piles=new Map()
@@ -241,6 +244,18 @@ export function siteArt(scene,world,settlement){
    }
    g.visible=close
    const mesh=g.children[0]
+   if(!a.shared&&!a.paid){
+    mesh.material=planned
+    if(!g.userData.marker){
+     const marker=new T.Mesh(markerGeometry,markerMaterial)
+     marker.rotation.x=-PI/2
+     marker.position.set(a.work.x,world.ground(a.work.x,a.work.z)+.09,a.work.z)
+     g.add(marker);g.worldToLocal(marker.position)
+     g.userData.marker=marker
+    }
+    continue
+   }
+   if(g.userData.marker){g.remove(g.userData.marker);delete g.userData.marker;mesh.material=shader}
    if(g.userData.progress!==a.progress){
     g.userData.progress=a.progress
     mesh.geometry.setDrawRange(0,3*Math.floor(mesh.geometry.index.count*max(.075,a.progress)/3))

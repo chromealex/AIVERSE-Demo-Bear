@@ -30,6 +30,7 @@ function setup(save){
 const snap=a=>JSON.parse(JSON.stringify(a.game.snapshot()))
 const adult=()=>{const init=snap(setup());init.life.age=2;init.stats.started=true;return setup(init)}
 let a=adult()
+a.game.life.nature.wait=1000 // keep the call available outside combat
 a.tick(4800)
 assert.ok(!a.game.partner.active&&!a.v.data)
 a.tick(320,{forward:1,run:true})
@@ -65,7 +66,15 @@ assert.equal(a.game.partner.role,'partner')
 assert.ok(range(a.game.partner,q)<.15)
 near(a.p.x-13,a.p.z)
 a.tick(200)
+assert.ok(range(a.p,a.game.partner)>7)
+a.tick(1,{interact:'call'})
+assert.ok(a.game.life.following)
+a.tick(200)
 assert.ok(range(a.p,a.game.partner)<6)
+a.tick(1,{interact:'call'})
+assert.equal(a.game.life.following,false)
+a.tick(260)
+assert.ok(range(a.p,a.game.partner)>7)
 const saved=snap(a)
 saved.life.partner=undefined
 saved.life.settlement.village={people:[{haul:null},{haul:null},{haul:null},{x:a.p.x+2,z:a.p.z,yaw:1.55}],stock:[3,3,3],enabled:false,x:a.p.x,z:a.p.z,yaw:0}

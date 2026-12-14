@@ -94,7 +94,7 @@ export function campaign(world,p,s,calendar,prior){
  const family=[actor(),actor()],visitor=actor(),partner=actor()
  const game={life:l,family,visitor,partner,command:null,target:null,title:'',detail:'',task:'',action:'',storage:true}
  let oldYear=cal.years,hits=s.fish+s.game,fish=s.fish,lastSeason=-1,scan=0,tree=null
- let signal=null,call=0,swim=0,retire=0
+ let signal=null,swim=0,retire=0
  const home=()=>cal.home?.work
  const say=(text,log=false)=>{
   s.story=text;s.storyUntil=p.clock+4.4
@@ -103,6 +103,27 @@ export function campaign(world,p,s,calendar,prior){
  const adult=()=>l.age>=2
  const forestEvents=nature(world,p,s,cal,game,{say,clearing,move,actor,start})
  const wild=()=>l.born&&!l.grown
+ const together=()=>family.every(a=>a.active&&a.role==='cub'&&dist(a,p)<8)
+ const base=()=>l.settlement?.village||home()||calendar.site()?.work||l.familyBase
+ l.familyBase??={x:l.partner?.x??p.x,z:l.partner?.z??p.z}
+ l.following=!!l.following
+ function roam(a,slot,dt){
+  const cycle=Math.floor(a.clock/9)+slot
+  if(a.cycle!==cycle){
+   a.cycle=cycle
+   a.patch=clearing(world,base(),cycle*2.4+slot,2+slot*.85)
+  }
+  move(world,a,s.started&&!s.sleeping?a.patch:a,dist(a,base())>10?3.8:1.15,dt,.4)
+  a.noseDown=(1-a.gait)*(.4+.24*sin(a.clock*2.7))
+ }
+ function callFamily(){
+  if(adult()&&!l.paired||l.alert||s.sleeping||p.signal||p.working||p.hunt||p.climb||p.carry)return
+  l.following=!l.following
+  delete l.greeting
+  s.started=game.dirty=true
+  if(l.following)game.sound='call'
+  say(l.following?'Семья идёт на зов':l.settlement?.village?'Семья возвращается в лагерь':'Семья возвращается на поляну')
+ }
  function conditions(dt=0){
   forestEvents.update(dt)
   const frost=game.event==='Ранний мороз',dry=game.event==='Засуха'
@@ -111,7 +132,7 @@ export function campaign(world,p,s,calendar,prior){
   s.sleepCost=18+ageCost+(frost?10:0)-(s.insulation||0)
   s.drain=(1+ageCost*.035+(dry?.35:0)+(s.winter&&frost?.65:0))*(s.resting?.5:1)/cal.secondsPerTick(s)
   s.migration=game.event==='Миграция стад'
-  s.sharing=!!wild()&&(!l.fished||l.feeds<2||l.care<75)
+  s.sharing=!!wild()&&together()&&(!l.fished||l.feeds<2||l.care<75)
   const protectedLand=l.marks.some(m=>dist(m,p)<25)
   s.yield=(protectedLand?1.14:1)*(dry?.75:1)*(s.sharing?.81:1)
   game.bonus=protectedLand
@@ -133,7 +154,7 @@ export function campaign(world,p,s,calendar,prior){
   if(!adult()||partner.active)return
   if(l.paired){
    const saved=l.partner
-   start(partner,'partner',saved||clearing(world,p,p.yaw+PI,3),1,.86)
+   start(partner,'partner',saved||clearing(world,base(),p.yaw+PI,3),1,.86)
    partner.yaw=saved?.yaw??p.yaw;partner.haul=saved?.haul??null
    return
   }
@@ -153,7 +174,10 @@ export function campaign(world,p,s,calendar,prior){
   const a=partner
   if(!a.active)return
   const gap=dist(a,p)
-  if(l.greeting&&(dist(p,l.greeting)>1.1||p.working||p.hunt||p.climb||s.sleeping||l.alert))delete l.greeting
+  if(l.greeting){
+   l.greeting.remaining=(l.greeting.remaining??4)-dt
+   if(l.greeting.remaining<=0||dist(p,l.greeting)>1.1||p.working||p.hunt||p.climb||s.sleeping||l.alert)delete l.greeting
+  }
   if(l.paired&&l.greeting){
    move(world,a,a,0,dt)
    a.yaw+=turn(a.yaw,towards(a,p))*(1-Math.exp(-dt*3))
@@ -161,8 +185,8 @@ export function campaign(world,p,s,calendar,prior){
    return
   }
   if(l.paired){
-   if(!a.onDuty){
-    if(gap>46)Object.assign(a,clearing(world,p,p.yaw+PI,4))
+   if(!a.onDuty&&!l.following)roam(a,2,dt)
+   else if(!a.onDuty){
     const offset=wild()?2.45:1.75
     const goal={x:p.x-1.6*cos(p.yaw)+offset*sin(p.yaw),z:p.z+1.6*sin(p.yaw)+offset*cos(p.yaw)}
     a.noseDown=0
@@ -189,12 +213,16 @@ export function campaign(world,p,s,calendar,prior){
   t.x=a.x;t.z=a.z;t.yaw=a.yaw
  }
  function prepare(){
-  if(!adult()&&family[0].role!=='mother'){
-   start(family[0],'mother',clearing(world,p,p.yaw-.46,3.1),1.04,.93)
-   family[0].yaw=p.yaw+1.79
-  }
-  if(wild()&&(!family[0].active||family[0].role!=='cub')){
-   family.forEach((a,i)=>start(a,'cub',clearing(world,p,p.yaw+2.1+i*2,1.7),.43,i?.79:1.24))
+  const role=!adult()?'mother':wild()?'cub':null
+  if(role&&(!family[0].active||family[0].role!==role)){
+   family.forEach((a,i)=>{
+    const mom=role==='mother'
+    if(mom&&i)return
+    const saved=l.relatives?.[i]?.role===role?l.relatives[i]:null
+    start(a,role,saved||clearing(world,base(),p.yaw+(mom?-.46:2.1+i*2),mom?3.1:1.7),mom?1.04:.43,mom?.93:i?.79:1.24)
+    a.yaw=saved?.yaw??p.yaw+1.79;a.haul=saved?.haul??null
+    a.cycle=null
+   })
   }
   if(l.alert&&l.alert!=='pack'&&!visitor.active){
    const wolf=l.alert==='wolf',base=wolf?p:l.marks[l.marks.length-1]||p
@@ -207,7 +235,7 @@ export function campaign(world,p,s,calendar,prior){
   say(kind==='wolf'?'Волк идёт по следу. Подойдите и зарычите':'Медведь у метки. Отгоните соперника')
  }
  function milestone(){
-  l.winters++;l.age=adult()?l.age+1:1;l.contested=false
+  l.following=false;l.winters++;l.age=adult()?l.age+1:1;l.contested=false
   forestEvents.update(0)
   say((l.winters%10===0?'Юбилейная весна':'Новая весна')+' · позади '+wintersText(l.winters),true)
   if(l.paired&&!l.born){
@@ -267,7 +295,7 @@ export function campaign(world,p,s,calendar,prior){
   }
   if(s.fish+s.game>hits){
    l.kills++;game.dirty=true
-   if(wild()&&family.every(a=>a.active&&dist(a,p)<8)){
+   if(wild()&&together()){
     l.feeds++;l.care=min(100,l.care+38)
     if(s.fish>fish)l.fished=true
     say(s.fish>fish?'Медвежата научились ловить рыбу':'Вы поделились добычей с медвежатами',true)
@@ -275,18 +303,18 @@ export function campaign(world,p,s,calendar,prior){
    hits=s.fish+s.game;fish=s.fish
   }
   if(!adult()&&s.fish&&s.game){
-   l.age=2;retire=p.clock+7;say('Вы выросли. Исследуйте лес в поисках пары',true)
+   l.following=false;l.age=2;retire=p.clock+7;say('Вы выросли. Исследуйте лес в поисках пары',true)
   }
   if(wild()){
-   if(!s.sleeping&&s.started)l.care=max(0,l.care-dt*(s.resting?.5:1)*(family.some(a=>dist(a,p)>12)?.42:.13)/cal.secondsPerTick(s))
-   if(family.every(a=>a.swim)&&bankDistance(p.x,p.z)<-.5&&world.ice(p.x,p.z)<.1)swim+=dt
+   if(!s.sleeping&&s.started)l.care=max(0,l.care-dt*(s.resting?.5:1)*(l.following&&family.some(a=>dist(a,p)>12)?.42:.13)/cal.secondsPerTick(s))
+   if(together()&&family.every(a=>a.swim)&&bankDistance(p.x,p.z)<-.5&&world.ice(p.x,p.z)<.1)swim+=dt
    if(swim>1.3&&!l.swam){l.swam=true;say('Медвежата держатся на воде',true)}
-   if(p.climb?.tree&&!p.climb.flex&&p.climb.rise>.85&&!l.climbed&&family.some(a=>dist(a,p)<7)){
+   if(l.following&&p.climb?.tree&&!p.climb.flex&&p.climb.rise>.85&&!l.climbed&&family.some(a=>dist(a,p)<7)){
     for(const a of family)a.tree??={x:p.climb.ob.x,z:p.climb.ob.z,r:p.climb.ob.r,t:0}
    }
-   if(!l.guarded&&!l.alert&&l.feeds>=1&&bankDistance(p.x,p.z)>.4)danger('wolf')
+   if(together()&&!l.guarded&&!l.alert&&l.feeds>=1&&bankDistance(p.x,p.z)>.4)danger('wolf')
    if(l.care<=0){
-    l.born=0;l.feeds=0;l.swam=l.fished=l.climbed=l.guarded=false
+    delete l.relatives;l.born=0;l.feeds=0;l.swam=l.fished=l.climbed=l.guarded=false
     family.forEach(a=>a.active=false);l.alert='';visitor.active=false
     say('Вы потеряли выводок. Следующей весной можно попробовать снова',true)
    }else if(l.winters>l.born&&l.feeds>=2&&l.fished&&l.swam&&l.climbed&&l.guarded){
@@ -298,15 +326,20 @@ export function campaign(world,p,s,calendar,prior){
  }
  function companions(dt){
   family.forEach((a,i)=>{
-   if(!a.active||a.onDuty)return
+   if(!a.active)return
    const mother=a.role==='mother',side=i?1:-1
+   if(!mother)a.size=damp(a.size,l.grown?.88:.42+min(.33,.061*l.feeds+.14*(l.winters-l.born)),1.6,dt)
+   if(a.onDuty)return
    const leaving=mother?adult():l.grown
    if(leaving&&p.clock>retire){a.active=false;return}
-   const forward=leaving?14:mother?1.88:call>p.clock?.86:-1.43
-   const offset=leaving?side*8:mother?1.6:side*(call>p.clock?.7:1.04)
+   if(!leaving&&!l.following){
+    a.tree=null;a.onBark=false
+    roam(a,i,dt);return
+   }
+   const forward=leaving?14:mother?1.88:-1.43
+   const offset=leaving?side*8:mother?1.6:side*1.04
    let goal={x:p.x+cos(p.yaw)*forward+sin(p.yaw)*offset,z:p.z-sin(p.yaw)*forward+cos(p.yaw)*offset}
    if(!mother){
-    a.size=damp(a.size,l.grown?.88:.42+min(.33,.061*l.feeds+.14*(l.winters-l.born)),1.6,dt)
     if(a.tree&&dist(a.tree,p)>9)a.tree=null
     if(a.tree){
      const t=a.tree,k=t.t
@@ -315,7 +348,6 @@ export function campaign(world,p,s,calendar,prior){
      if(k>0||dist(a,goal)<.55)t.t+=dt
     }
    }
-   if(dist(a,p)>24&&!leaving)Object.assign(a,clearing(world,p,p.yaw+PI,3))
    if(!s.started)goal=a
    move(world,a,goal,leaving?3:dist(a,p)>5?6.6:4,dt)
    if(a.tree&&a.tree.t>0){
@@ -380,9 +412,8 @@ export function campaign(world,p,s,calendar,prior){
   const who=l.alert==='pack'?game.threat:l.alert?(visitor.active&&!visitor.flee?visitor:null):(!l.paired&&partner.active?partner:null)
   const reachable=who&&dist(p,who)<=(l.alert?6:3.35)
   const mark=adult()&&tree&&dist(tree,p)<tree.r+2.08&&l.marks.length<12
-  const canCall=wild()&&!p.climb
-  game.command=reachable?(l.alert?'roar':'pair'):l.alert?'':mark?'mark':canCall?'call':''
-  game.action=({roar:'Зарычать',pair:'Создать пару',mark:'Пометить дерево',call:'Позвать малышей'})[game.command]||''
+  game.command=reachable?(l.alert?'roar':'pair'):l.alert?'':mark?'mark':''
+  game.action=({roar:'Зарычать',pair:'Создать пару',mark:'Пометить дерево'})[game.command]||''
   if(signal)game.action=''
   if(l.alert==='pack'){
    target('Защита семьи',!who?'Стая отступает':reachable?'Отбейте нападение':'Рёв действует с 6 м',who,
@@ -392,7 +423,7 @@ export function campaign(world,p,s,calendar,prior){
   }else if(!adult()){
    const river={x:riverX(riverIndex(p.x,p.z),p.z),z:p.z}
    target(labels[0],!s.game&&!s.fish?'Поймайте дичь и рыбу':s.game?'Поймайте лосося':'Догоните зайца',s.game?river:null,
-    'Бегите вперёд за матерью. Догоните зайца и поймайте лосося в реке. Медвежонок сам сделает бросок.')
+    'Позовите мать, если хотите идти вместе. Догоните зайца и поймайте лосося в реке. Медвежонок сам сделает бросок.')
   }else if(!l.paired){
    const close=who&&dist(p,who)<14
    target(labels[2],reachable?'Создайте пару':close?'Подойдите к медведю':who?'Идите по запаху':'Исследуйте лес',
@@ -406,7 +437,7 @@ export function campaign(world,p,s,calendar,prior){
    const task=starving?'Срочно накормите малышей':!l.fished?'Покажите, как ловить рыбу':!l.swam?'Переплывите реку вместе':l.feeds<2?'Поделитесь добычей · '+l.feeds+'/2':!l.climbed?'Залезьте на дерево шагом':!l.guarded?'Защитите медвежат':'Проведите зиму вместе'
    const river={x:riverX(riverIndex(p.x,p.z),p.z),z:p.z}
    target(labels[4],task,starving?null:!l.fished||!l.swam?river:!l.climbed?tree:l.guarded?home():null,
-    'Держите обоих малышей в пределах 8 м. Поделитесь двумя уловами, покажите рыбалку, плавание и лазание, прогоните волка и переживите вместе зиму.')
+    'Позовите семью перед выходом из лагеря. Держите обоих малышей в пределах 8 м. Поделитесь двумя уловами, покажите рыбалку, плавание и лазание, прогоните волка и переживите вместе зиму.')
   }else{
    guideElder()
   }
@@ -518,7 +549,8 @@ export function campaign(world,p,s,calendar,prior){
     l.partner={x:partner.x,z:partner.z,yaw:partner.yaw}
     delete l.search
     say(cal.home?'Теперь вы вместе. Весной появятся медвежата':'Теперь вы вместе. Подготовьте берлогу к зиме',true)
-   }else{call=p.clock+7;say('Медвежата идут на зов')}
+    l.familyBase={x:partner.x,z:partner.z}
+   }
    game.sound=a.type
   }
   if(t===1){signal=null;p.signal=p.roar=p.scratch=0}
@@ -529,7 +561,8 @@ export function campaign(world,p,s,calendar,prior){
    progress(dt)
    annualGoal()
    prepare()
-   game.village?.step(dt,call>p.clock)
+   if(command==='call')callFamily()
+   game.village?.step(dt,l.following)
    companions(dt)
    p.meeting=partner.active&&(!l.paired||l.greeting)&&!l.alert&&dist(p,partner)<5.5?partner:null
    if(p.clock>=scan){scan=p.clock+.28;scanTrees()}
@@ -553,8 +586,11 @@ export function campaign(world,p,s,calendar,prior){
   game.dependents=!!wild()
  }
  game.step=step
- game.snapshot=()=>({life:l,camp:calendar.save(),stats:{food:s.food,game:s.game,fish:s.fish,started:s.started,lost:s.lost,reason:s.reason},
-  player:{x:p.x,z:p.z,yaw:p.yaw,travel:p.travel}})
+ game.snapshot=()=>{
+  if(!adult()||wild())l.relatives=family.map(({role,x,z,yaw,haul})=>({role,x,z,yaw,haul}))
+  return {life:l,camp:calendar.save(),stats:{food:s.food,game:s.game,fish:s.fish,started:s.started,lost:s.lost,reason:s.reason},
+   player:{x:p.x,z:p.z,yaw:p.yaw,travel:p.travel}}
+ }
  conditions()
  return game
 }

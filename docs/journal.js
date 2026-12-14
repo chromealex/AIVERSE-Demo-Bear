@@ -133,6 +133,8 @@ export function journal(g,p,s,camp,controls){
  $('#fresh').onclick=()=>{if(confirm('Начать новый род? Текущая семья, берлога и история будут удалены.'))reload(null)}
  $('#restart').onclick=()=>{if(!l.grown||confirm('Начать заново без наследников?'))reload(null)}
  controls.state.journal=toggle
+ const call=$('#familyCall')
+ call.onclick=()=>{controls.state.interact='call';call.blur()}
  button.onclick=()=>{controls.state.interact=true;button.blur()}
  window.addEventListener('pagehide',store)
  document.addEventListener('visibilitychange',()=>{if(document.hidden)store()})
@@ -156,6 +158,8 @@ export function journal(g,p,s,camp,controls){
   text($('#condition'),[condition,g.event!=='Тихий год'?g.event:''].filter(Boolean).join(' · '))
   $('#lineage').classList.toggle('danger',!!l.alert||g.dependents&&l.care<32)
   button.hidden=!g.action||!!p.hunt||!!p.working||!!p.climb||!!p.carry||!!p.signal||s.sleeping
+  call.hidden=!!(l.age>=2&&!l.paired||l.alert||s.lost||p.hunt||p.working||p.climb||p.carry||p.signal||s.sleeping)
+  text(call,(l.following?'Отпустить':l.age<2?'Позвать маму':'Позвать семью')+(touch?'':' · H'))
   swat.hidden=!g.canSwat||button.hidden||s.lost
   text(swatLabel,g.guarding?'Наготове':touch?'Удар лапой':'Удар лапой · E')
   swat.classList.toggle('ready',!!g.guarding)

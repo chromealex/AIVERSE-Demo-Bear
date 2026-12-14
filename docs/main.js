@@ -74,7 +74,7 @@ function controls(){
   state.orbit=0;state.zoom=1;state.tilt=.172;state.free=0;state.aim=false
  }
  let build=false
- const actions={KeyM:()=>state.town?.(),KeyV:()=>state.openPlan?.(),KeyG:()=>{if(!state.paused)state.labor=true},KeyJ:()=>state.journal?.(),KeyE:()=>{if(!state.paused)state.swat=true},KeyF:()=>{if(!state.paused)state.interact=true},KeyB:()=>{if(!state.paused)build=true},KeyC:film,KeyR:center,Space:pause,KeyP:pause,Escape:()=>{if(state.cinema)film();else pause()}}
+ const actions={KeyM:()=>state.town?.(),KeyV:()=>state.openPlan?.(),KeyG:()=>{if(!state.paused)state.labor=true},KeyJ:()=>state.journal?.(),KeyE:()=>{if(!state.paused)state.swat=true},KeyH:()=>{if(!state.paused)state.interact="call"},KeyF:()=>{if(!state.paused)state.interact=true},KeyB:()=>{if(!state.paused)build=true},KeyC:film,KeyR:center,Space:pause,KeyP:pause,Escape:()=>{if(state.cinema)film();else pause()}}
  let timer
  function show(){
   $('#viewer').classList.add('awake')

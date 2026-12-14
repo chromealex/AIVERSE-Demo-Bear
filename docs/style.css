@@ -171,6 +171,8 @@ header,footer,.bearing{transition:opacity .38s;z-index:3}
 #condition{font-size:13px;color:#ffdf9a;line-height:1.45}
 #lineage.danger #condition,#lineage.danger #chapter{color:#ffae82}
 #lineage #interact{margin:9px 0 0 auto;background:#ffe1a9;color:#251c10;height:42px;padding:0 16px;font-size:14px;font-weight:550;touch-action:manipulation}
+#lineage #familyCall{margin:6px 0 0 auto;padding:0 14px;min-height:40px;height:auto;font-size:14px;color:#ffe4af;background:#132019cf;border-color:#ffe3ac7a;touch-action:manipulation}
+#familyCall[hidden],.paused #familyCall{display:none}
 #lineage #swat{margin:6px 0 0 auto;gap:6px;padding:0 14px;height:44px;background:#45271aeb;border:1px solid #ffc376;color:#ffe1a9;font-size:14px;font-weight:600;touch-action:manipulation}
 #lineage #swat.ready{background:#ffcf80;color:#382310}
 #swat svg{width:20px;fill:currentColor;stroke-width:.7}
@@ -258,6 +260,17 @@ header,footer,.bearing{transition:opacity .38s;z-index:3}
 #placeControls button{width:44px;height:44px;border-radius:12px;font-size:14px}
 #placeControls #place{flex:1;background:#ffe0a6;color:#211d12;font-weight:600}
 #placeControls #place:hover{background:#ffedc8}
+#orders{border-top:1px solid #fff4d82e;margin-top:10px;padding-top:8px}
+#orderList{display:flex;gap:6px;overflow-x:auto;touch-action:pan-x;padding-bottom:5px}
+#orderList button{width:auto;height:36px;border-radius:10px;font-size:13px;padding:0 10px;white-space:nowrap;flex-shrink:0;color:#ffe4ae;touch-action:pan-x}
+#orders #finishPlan{height:40px;width:100%;border-radius:11px;font-size:14px;background:#a0d4ae20;border-color:#a0d4ae69;color:#d0f9d5}
+#stock button{width:auto;padding:0 3px}
+#workbench{touch-action:pan-y}
+@media(max-height:540px){
+ #workbench:has(#orders:not([hidden])) #planInfo{display:none}
+ #orders{margin-top:5px;padding-top:4px}
+ #orderList button,#orders #finishPlan{height:34px}
+}
 #buildHint{position:absolute;bottom:5vh;left:calc(50% + 153px);transform:translateX(-50%);width:max-content;padding:12px 19px;gap:17px;border-radius:26px;font-size:13px;color:#fff4d9}
 @media(any-pointer:coarse),(max-width:740px),(max-height:520px){
  #buildMenu,#labor{height:42px;font-size:13px;min-width:134px;padding:0 9px}

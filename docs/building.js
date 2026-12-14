@@ -31,7 +31,15 @@ function intersects(a,b,margin){
  }
  return true
 }
-function entrance(world,p,a){
+function blocksWork(a,work){
+ if(a.kind==='bed')return false
+ const ob=geometryOf(a)
+ return shape.some(([f,r])=>{
+  const q=point(work,f)
+  return distance(ob,q.x,q.z)<r+.08
+ })
+}
+function entrance(world,lots,a){
  const u=types[a.kind].depth+1.32
  for(const sign of [-1,1]){
   const work=point(a,sign*u)
@@ -39,6 +47,7 @@ function entrance(world,p,a){
   const c=cos(work.yaw),s=sin(work.yaw)
   if(bankDistance(work.x,work.z)<.15)continue
   if(world.near(work.x,work.z).some(o=>shape.some(([f,r])=>distance(o,work.x+f*c,work.z-f*s)<r+.035)))continue
+  if(lots.some(b=>b.progress<1&&blocksWork(b,work)))continue
   return work
  }
 }
@@ -65,6 +74,7 @@ export function blueprint(world,p,settlement,site,aim){
  if(world.flooded(a.x,a.z)||bankDistance(a.x,a.z)<.6)return fail('Здесь вода. Выберите сухое место')
  for(const b of lots){
   const joined=a.snap&&b.kind==='wall'&&range(a,b)>1.65&&[-1,1].some(i=>[-1,1].some(j=>range(point(a,0,d.width*i),point(b,0,d.width*j))<.001))
+  if(b.progress<1&&b.work&&blocksWork(a,b.work))return fail('Оставьте проход к другой стройке')
   if(!joined&&intersects(a,b,.12))return fail('Место занято постройкой')
  }
  if(a.kind==='den'){
@@ -88,11 +98,10 @@ export function blueprint(world,p,settlement,site,aim){
   if(shape.some(([f,r])=>range(point(p,f),q)<r+.17))return fail('Отодвиньте постройку от медведя')
  }
  if(hi-lo>(a.kind==='bed'?.3:.59))return fail('Слишком крутой склон')
- const work=entrance(world,p,a)
+ const work=entrance(world,lots,a)
  if(!work)return fail('Нужен подход с одной из сторон')
  a.work=work;a.progress=0
- const missing=d.cost.findIndex((n,i)=>n>settlement.stock[i])
- if(missing>=0)return {a,missing,error:'Не хватает материалов'}
+ a.paid=false
  return {a}
 }
 export function supplies(world,p,used,radius=2){
@@ -115,16 +124,44 @@ export function settlement(world,p,s,game,camp){
  const out={data,nodes:[],seek:-1,message:'',action:'',target:null}
  let job=null,lastCell='',lastCatch=null
  const site=()=>camp.site()
- const pending=()=>lots.find(a=>!a.shared&&a.progress<1)
+ // Prior saves deducted costs at placement. Only new orders start unpaid.
+ for(const a of lots)if(!a.shared)a.paid??=true
+ const orders=()=>lots.filter(a=>!a.shared&&a.progress<1)
+ const remaining=a=>types[a.kind].cost.map((n,i)=>a.paid?0:n-(a.delivered?.[i]||0))
+ const total=()=>orders().reduce((sum,a)=>remaining(a).map((n,i)=>sum[i]+n),[0,0,0])
+ function pending(){
+  if(job?.a)return job.a
+  const queue=orders()
+  if(queue.includes(out.focus))return out.focus
+  out.focus=null
+  return queue.sort((a,b)=>range(a.work,p)-range(b.work,p))[0]
+ }
+ const funded=()=>job?.a||lots.find(a=>!a.shared&&a.paid&&a.progress<1&&range(a.work,data.village||p)<17)
  const tell=message=>{s.story=message;s.storyUntil=p.clock+3.3;game.dirty=true}
  function refresh(){
   world.setStructures(lots.filter(a=>a.progress===1&&a.kind!=='bed').map(geometryOf))
   game.dirty=true;lastCell=''
  }
  function consider(aim){
-  const preview=blueprint(world,p,data,site(),aim)
-  if(aim.kind!=='remove'&&pending())return {a:preview.a,error:'Сначала закончите начатую постройку'}
-  return preview
+  return blueprint(world,p,data,site(),aim)
+ }
+ function deliver(a){
+  const need=remaining(a)
+  if(need.every((n,i)=>stock[i]>=n)){
+   if(!start(a)){tell('Подойдите со стороны входа');return}
+   need.forEach((n,i)=>stock[i]-=n)
+   a.paid=true;delete a.delivered;game.dirty=true
+   return
+  }
+  a.delivered??=[0,0,0]
+  let count=0
+  need.forEach((n,i)=>{
+   const amount=min(n,stock[i])
+   stock[i]-=amount;a.delivered[i]+=amount;count+=amount
+  })
+  out.focus=a
+  out.seek=remaining(a).findIndex(n=>n>0)
+  tell((count?'Часть материалов на месте. ':'')+'По стрелке · '+resources[out.seek])
  }
  function start(a){
   const work=a.work
@@ -136,7 +173,7 @@ export function settlement(world,p,s,game,camp){
  }
  function commit(aim){
   const check=consider(aim)
-  if(check.error)return false
+  if(job||check.error)return false
   const {a,id,plan}=check
   out.seek=-1
   if(plan){
@@ -146,17 +183,18 @@ export function settlement(world,p,s,game,camp){
    tell(out.dig?'Вход размечен':'Подойдите к метке берлоги')
   }else if(id!==undefined){
    lots.splice(id,1)
+   if(out.focus===a)out.focus=null
    if(a.shared){
     if(a.paid)types[a.kind].cost.forEach((v,i)=>data.village.stock[i]+=v)
     tell('Площадка освобождена')
    }else{
-    types[a.kind].cost.forEach((v,i)=>stock[i]+=v)
-    tell('Материалы возвращены')
+    const refund=a.paid?types[a.kind].cost:a.delivered
+    refund?.forEach((v,i)=>stock[i]+=v)
+    tell(a.progress===1?'Материалы возвращены':'Заказ отменён · '+types[a.kind].name)
    }
   }else{
-   types[a.kind].cost.forEach((v,i)=>stock[i]-=v)
    lots.push(a)
-   if(!start(a))tell('Обойдите препятствие и подойдите к стройке')
+   tell('В очереди · '+orders().length+' · '+types[a.kind].name)
   }
   s.started=true;refresh()
   if(id===undefined)game.village?.found(plan?.work||a.work)
@@ -200,20 +238,25 @@ export function settlement(world,p,s,game,camp){
   const nearest=out.nodes.filter(v=>out.seek<0||out.seek===v.kind).sort((a,b)=>range(p,a)-range(p,b))[0]
   const store=lots.filter(o=>o.kind==='store'&&o.progress===1&&range(o,p)<2.34).sort((a,b)=>(b.food||0)-(a.food||0))[0]
   const gather=nearest&&!data.used[nearest.id]&&range(nearest,p)<2.55
-  const canWork=a&&range(a.work,p)<3,canEat=store?.food>0&&s.food<99.5
-  out.target=a?a.work:out.seek>=0?nearest:null
-  out.message=a?types[a.kind].name+' · '+Math.floor(a.progress*100)+'%':out.seek>=0?resources[out.seek]:''
-  if(job?.node)out.message=resources[job.node.kind]+' · '+Math.floor(100*job.elapsed/1.3)+'%'
+  const seeking=out.seek>=0
+  const canWork=!seeking&&a&&range(a.work,p)<3,canEat=!seeking&&store?.food>0&&s.food<99.5
+  const need=a&&remaining(a)
+  const missing=need?.findIndex((n,i)=>stock[i]<n)
+  const ready=missing===-1
+  const laborLabel=a?.paid?'Достроить':ready?'Построить':need?.some((n,i)=>n&&stock[i])?'Доставить':'Искать · '+resources[missing]
+  out.target=seeking?nearest:a?.work
+  out.message=seeking?resources[out.seek]:a?types[a.kind].name+' · '+(a.paid?floor(a.progress*100)+'%':ready?'всё есть':resources[missing]+' +'+(need[missing]-stock[missing])):''
+  if(job?.node)out.message=resources[job.node.kind]+' · '+floor(100*job.elapsed/1.3)+'%'
   if(out.target&&!job)out.message+=' · '+Math.round(range(out.target,p))+' м'
-  if(out.seek>=0&&!nearest)out.message+=' · ищите на суше'
-  out.action=job?'Прервать':canWork?'Достроить':canEat?'Поесть · '+Math.ceil(store.food)+'%':gather?'Собрать · '+resources[nearest.kind]:out.seek>=0?'Снять метку':''
+  if(seeking&&!nearest)out.message+=' · ищите на суше'
+  out.action=job?'Прервать':canWork?laborLabel:canEat?'Поесть · '+Math.ceil(store.food)+'%':gather?'Собрать · '+resources[nearest.kind]:seeking?'Снять метку':''
   if(!out.message&&store)out.message='Тайник · '+Math.ceil(store.food||0)+'/40%'
   if(!out.message&&s.resting)out.message='Отдых · расход сил −50%'
   if(!out.message&&s.protected)out.message='Под навесом'
   const moving=abs(input.forward)+abs(input.turn)>.12
   if(job&&(moving||input.labor)){job=null;tell('Работа приостановлена')}
   else if(input.labor&&!job&&!p.hunt&&!p.working&&!p.signal&&!p.climb&&!p.carry&&!s.sleeping&&!(s.meal>0)){
-   if(canWork){if(!start(a))tell('Подойдите со стороны входа')}
+   if(canWork)deliver(a)
    else if(canEat){
     const n=min(100-s.food,store.food)
     s.food+=n;store.food-=n
@@ -255,7 +298,7 @@ export function settlement(world,p,s,game,camp){
   return true
  }
  function help(a,amount){
-  if(a.progress>=1||!lots.includes(a))return
+  if(!a.paid||a.progress>=1||!lots.includes(a))return
   // Leave room for the player to walk off a foundation before it becomes solid.
   a.blocked=a.kind!=='bed'&&shape.some(([f,r])=>{
    const q=point(p,f)
@@ -267,5 +310,5 @@ export function settlement(world,p,s,game,camp){
   if(job?.a===a){job=null;p.working=false}
   refresh();tell(types[a.kind].name+' · построено вместе')
  }
- return Object.assign(out,{consider,commit,update,pending,benefits,help,collect,active:()=>!!job})
+ return Object.assign(out,{consider,commit,update,pending,orders,remaining,total,funded,benefits,help,collect,active:()=>!!job})
 }

@@ -36,6 +36,8 @@ for(const kind of ['wall','roof','bed','store']){
  assert.ok(!q.error,kind+' '+q.error)
  art.show(q);art.show(null)
  assert.equal(sim.commit(a),true)
+ assert.deepEqual(sim.data.stock,[3,5,4])
+ tick(1,{labor:true})
  tick(35)
  assert.ok(sim.pending().progress>0,kind)
  tick(1,{labor:true})
@@ -76,7 +78,7 @@ for(const kind of ['wall','roof','bed','store']){
  tick(240);assert.equal(cal.site().progress,1)
  assert.ok(!sim.commit({kind:'bed',...cal.site().work,yaw:0}))
  assert.ok(sim.commit(aim('wall')))
- tick(160)
+ tick(1,{labor:true});tick(160)
  assert.equal(s.insulation,4);assert.equal(s.sleepCost,14)
  game.life.grown=true
  assert.equal(succeed(game.snapshot(),0).life.settlement.lots.length,1)
@@ -96,4 +98,56 @@ for(const kind of ['wall','roof','bed','store']){
  tick()
  assert.ok(!sim.data.used[q.id])
  console.log('resources ok')
+}
+{
+ const {sim,tick,p,game}=setup()
+ const {stock}=sim.data
+ stock.splice(0,3,1,1,0)
+ const wall=aim('wall'),bed={kind:'bed',yaw:-3*Math.PI/4,...point({...p,yaw:-3*Math.PI/4},2.86)}
+ assert.ok(sim.commit(wall))
+ assert.ok(sim.commit(bed))
+ assert.ok(!sim.commit(bed),'overlap with unpaid order')
+ tick(40)
+ const [first,second]=sim.orders()
+ assert.deepEqual(sim.total(),[2,3,3])
+ assert.deepEqual(stock,[1,1,0])
+ sim.help(first,1)
+ assert.equal(first.progress,0)
+ sim.focus=second
+ tick(1,{labor:true});tick()
+ assert.deepEqual(second.delivered,[0,1,0])
+ assert.deepEqual(stock,[1,0,0])
+ assert.equal(sim.seek,1)
+ assert.equal(sim.target.kind,1)
+ const snapshot=structuredClone(game.snapshot())
+ const copy=setup(structuredClone(snapshot))
+ assert.deepEqual(copy.sim.total(),[2,2,3])
+ assert.ok(copy.sim.commit({...wall,kind:'remove'}))
+ assert.deepEqual(copy.sim.data.stock,[1,0,0])
+ assert.ok(copy.sim.commit({...bed,kind:'remove'}))
+ assert.deepEqual(copy.sim.data.stock,[1,1,0])
+ for(const kind of [1,2]){
+  sim.seek=kind;tick()
+  const node=sim.target
+  assert.equal(node.kind,kind)
+  Object.assign(p,{x:node.x,z:node.z})
+  tick(1,{labor:true});tick(30)
+  assert.ok(sim.data.used[node.id])
+ }
+ Object.assign(p,second.work)
+ tick(1,{labor:true});tick(110)
+ assert.equal(second.progress,1)
+ assert.equal(first.progress,0)
+ assert.deepEqual(stock,[1,3,1])
+ assert.equal(sim.pending(),first)
+ assert.deepEqual(sim.total(),[2,1,0])
+ const legacy=structuredClone(snapshot)
+ const lot=legacy.life.settlement.lots[0]
+ delete lot.paid
+ lot.progress=.5
+ const old=setup(legacy)
+ assert.ok(old.sim.orders()[0].paid)
+ assert.ok(old.sim.commit({...wall,kind:'remove'}))
+ assert.deepEqual(old.sim.data.stock,[3,1,0])
+ console.log('PASS multiple orders, partial delivery, gathering, choice of site, refunds and legacy save')
 }

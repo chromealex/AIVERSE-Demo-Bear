@@ -143,7 +143,7 @@ export function nature(world,p,s,cal,game,helpers){
     if(distance(a,p)>24||e.elapsed>a.flee)a.active=false
     return
    }
-   const cub=cubs&&i>0&&game.family[i-1].active?game.family[i-1]:null
+   const cub=cubs&&i>0&&game.family[i-1].active&&distance(game.family[i-1],p)<12?game.family[i-1]:null
    if(distance(a,p)>28&&(!cub||distance(a,cub)>24)){
     a.flee=e.elapsed+.1;a.attack=null;return
    }
@@ -231,7 +231,9 @@ export function nature(world,p,s,cal,game,helpers){
    game.fire={x:active.x,z:active.z,radius}
    if(playing&&distance(p,active)<radius&&bankDistance(p.x,p.z)>0){
     s.food=max(0,s.food-1.65*dt)
-    if(l.born&&!l.grown)l.care=max(0,l.care-.64*dt)
+   }
+   if(playing&&l.born&&!l.grown&&game.family.some(a=>a.active&&distance(a,active)<radius&&bankDistance(a.x,a.z)>0)){
+    l.care=max(0,l.care-.64*dt)
    }
   }
   s.blaze=game.fire

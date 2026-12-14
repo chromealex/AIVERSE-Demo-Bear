@@ -13,7 +13,7 @@ function start({solo=false,cover=false}={}){
  const p=Object.assign(player(w).p,save.player)
  const s=save.stats,l=save.life
  s.protected=cover
- if(solo){Object.assign(l,{alert:'wolf',born:1,winters:1,care:100});l.nature.active=null}
+ if(solo){Object.assign(l,{alert:'wolf',following:true,born:1,winters:1,care:100});l.nature.active=null}
  const cal=camp(new T.Scene(),w,ui,null,save.camp),g=campaign(w,p,s,cal,l)
  const step=(t,action=false)=>{for(let i=0;i<Math.round(t*60);i++){p.clock+=1/60;g.step(1/60,action&&i===0)}}
  step(.05)

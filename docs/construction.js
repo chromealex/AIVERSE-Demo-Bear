@@ -36,26 +36,46 @@ export function construction(scene,world,camera,canvas,p,s,game,camp,control){
   b.innerHTML='<svg viewBox="0 0 48 40" aria-hidden="true"><path d="'+paths[i]+'"/></svg><span>'+types[kind].name+'</span>'
   b.onclick=()=>choose(kind);buttons.push(b);list.append(b)
  })
+ function queue(){
+  const orders=sim.orders(),need=sim.total()
+  const tray=$('#orders')
+  tray.hidden=!orders.length
+  counts.forEach((b,i)=>{
+   b.textContent=sim.data.stock[i]+(orders.length?'/'+need[i]:'')
+   b.parentNode.classList.toggle('short',need[i]>sim.data.stock[i])
+  })
+  caption($('#stockHint'),orders.length?'В запасе / нужно ещё · нажмите для поиска':'Нажмите на материал, чтобы найти его')
+  caption($('#finishPlan'),'К стройке · '+orders.length)
+  $('#orderList').replaceChildren(...orders.map((a,i)=>{
+   const b=document.createElement('button')
+   const status=a.paid?Math.floor(a.progress*100)+'%':Math.round(range(p,a.work))+' м'
+   b.textContent=(i+1)+'. '+types[a.kind].name+' · '+status
+   b.onclick=()=>{sim.focus=a;finishPlan()}
+   return b
+  }))
+ }
+ function finishPlan(){
+  sim.seek=-1
+  close()
+  s.story='Идите по стрелке. У площадки доставьте материалы или начните стройку';s.storyUntil=p.clock+4
+ }
  function preview(){
   check=sim.consider(aim)
-  const {a,error,missing,id}=check,d=types[a.kind]
+  const {a,error,id}=check,d=types[a.kind]
   const recycle=id!==undefined&&id>=0
   reason.classList.toggle('bad',!!error)
   caption(reason,error||(recycle?'Разобрать · '+d.name:a.snap?'Стыкуется с заслоном':a.kind==='den'?(check.plan.roots?'Под корнями · место подходит':'Сухой склон · место подходит'):'Место свободно'))
-  const cost=d.cost?.map((n,i)=>n?resources[i]+' '+n:'').filter(Boolean).join('   ·   ')
-  caption($('#cost'),a.shared?(a.paid?'Вернётся в общий запас':'Материалы ещё не потрачены'):cost?(recycle?'Вернётся · ':'')+cost:a.kind==='den'?'Нужны только лапы':'')
-  ok.disabled=!!error&&missing===undefined
-  caption(ok,missing!==undefined?'Искать · '+resources[missing]:recycle?'Разобрать':a.kind==='den'?(check.plan&&range(p,check.plan.work)<=denReach?'Начать копку':'Разметить вход'):'Строить')
+  const cost=(recycle&&!a.paid?a.delivered:d.cost)?.map((n,i)=>n?resources[i]+' '+n:'').filter(Boolean).join('   ·   ')
+  caption($('#cost'),recycle&&!a.paid&&!cost?'Материалы ещё не потрачены':a.shared?'Вернётся в общий запас':cost?(recycle?'Вернётся · ':'')+cost:a.kind==='den'?'Нужны только лапы':'')
+  ok.disabled=!!error
+  caption(ok,recycle?(a.progress<1?'Отменить заказ':'Разобрать'):a.kind==='den'?(check.plan&&range(p,check.plan.work)<=denReach?'Начать копку':'Разметить вход'):'В очередь')
   art.show(check)
  }
  function choose(kind){
   if(kind==='den'&&camp.site())return
   const d=types[kind]
   buttons.forEach((b,i)=>{b.setAttribute('aria-pressed',String(kind===ids[i]));b.disabled=i===0&&!!camp.site()})
-  counts.forEach((b,i)=>{
-   b.textContent=String(sim.data.stock[i])
-   b.parentNode.classList.toggle('short',!!d.cost&&d.cost[i]>sim.data.stock[i])
-  })
+  queue()
   caption($('#planInfo'),d.info)
   const turns=kind!=='remove'
   $('#leftTurn').disabled=$('#rightTurn').disabled=!turns
@@ -64,14 +84,14 @@ export function construction(scene,world,camera,canvas,p,s,game,camp,control){
   const pos=den||closest||point(p,2.7)
   aim={kind,x:pos.x,z:pos.z,yaw:den?.yaw??p.yaw}
   if(turns&&sim.consider(aim).error){
-   for(let i=1;i<=16;i++){
+   for(let i=1;i<=(kind==='den'?16:48);i++){
     const yaw=p.yaw+Math.ceil(i/2)*(i%2?-1:1)*PI/8
-    const test={kind,...point({...p,yaw},kind==='den'?2.52:2.86),yaw}
+    const test={kind,...point({...p,yaw},kind==='den'?2.52:2.86+1.4*Math.floor((i-1)/16)),yaw}
     const q=sim.consider(test)
-    if(!q.error||q.missing!==undefined){aim=test;break}
+    if(!q.error){aim=test;break}
    }
   }
-  if(kind==='den'&&sim.consider(aim).error&&!sim.pending()){
+  if(kind==='den'&&sim.consider(aim).error){
    // The bear may be facing a finished wall. Try dry spots one step away.
    for(let i=0;i<8;i++){
     const q=point({...p,yaw:p.yaw+i*PI/4},-1.08)
@@ -99,7 +119,7 @@ export function construction(scene,world,camera,canvas,p,s,game,camp,control){
   }
   control.release()
   mode=state.planning=true;panel.hidden=false;viewer.classList.add('planning')
-  choose(sim.pending()?'remove':camp.site()?'wall':'den')
+  choose(sim.pending()?.kind||(camp.site()?'wall':'den'))
   view()
  }
  function close(){
@@ -115,9 +135,9 @@ export function construction(scene,world,camera,canvas,p,s,game,camp,control){
  }
  function confirm(){
   if(!mode||ok.disabled)return
-  if(check.missing!==undefined){seek(check.missing);return}
   if(!sim.commit(aim)){preview();return}
-  close()
+  if(aim.kind==='den')close()
+  else choose(aim.kind)
  }
  function rotate(sign){if(aim.kind!=='remove'){aim.yaw+=sign*PI/8;preview()}}
  function key(code){
@@ -155,6 +175,7 @@ export function construction(scene,world,camera,canvas,p,s,game,camp,control){
  $('#leftTurn').onclick=()=>rotate(1);$('#rightTurn').onclick=()=>rotate(-1)
  ok.onclick=confirm
  $('#closePlan').onclick=close
+ $('#finishPlan').onclick=()=>{sim.focus=null;finishPlan()}
  $('#buildMenu').onclick=open
  labor.onclick=()=>{pulse=true;labor.blur()}
  const town=game.village,badge=$('#village'),map=$('#hamlet'),jobs=$('#workers')
@@ -193,7 +214,7 @@ export function construction(scene,world,camera,canvas,p,s,game,camp,control){
   camera.lookAt(center);camera.updateMatrixWorld()
   caption($('#villageGoal'),town.describe())
   caption($('#townClock'),$('#season').textContent+' · Сытость '+Math.ceil(s.food)+'%')
-  caption($('#villageStats'),game.life.paired?'Семья помогает со строительством':'Здесь может помогать ваша семья')
+  caption($('#villageStats'),game.life.following?'Отпустите семью для работы в лагере':game.life.paired?'Семья помогает со строительством':'Здесь может помогать ваша семья')
   caption($('#communal'),resources.map((r,i)=>r+' '+v.stock[i]).join('  ·  '))
   const team=town.team
   if(jobs.children.length!==team.length){

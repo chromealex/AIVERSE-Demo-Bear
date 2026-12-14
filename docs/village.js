@@ -91,12 +91,13 @@ export function village(world,p,s,game,camp,sim){
  }
  function describe(){
   if(!v)return 'Семейный лагерь'
+  if(l.following)return 'Семья в походе'
   if(!v.enabled)return 'Стройка на паузе'
   if(site?.blocked)return 'Освободите площадку'
   if(camp.activity()==='dig')return 'Копка · '+floor(camp.site().progress*100)+'%'
   if(camp.activity()==='line')return 'Подстилка'
-  const a=sim.pending()||site
-  if(a&&a.progress<1)return types[a.kind].name+' · '+(a.shared&&!a.paid?'сбор':floor(a.progress*100)+'%')
+  const a=sim.funded()||site||sim.pending()
+  if(a&&a.progress<1)return types[a.kind].name+' · '+(!a.paid?'сбор':floor(a.progress*100)+'%')
   return 'Готово построек · '+data.lots.filter(a=>a.progress===1).length
  }
  function reset(a){
@@ -143,15 +144,13 @@ export function village(world,p,s,game,camp,sim){
   if(!v&&s.started&&camp.site()&&!p.climb&&!p.swim)found(camp.site().work)
   if(!v)return
   const rest=s.sleeping||!v.enabled||s.lost
-  const atHome=range(p,v)<16
-  const familyBusy=l.alert||called||p.hunt||p.climb||p.swim
+  const familyBusy=l.alert||called
   const helpers=crew.filter((a,i)=>{
    if(!a.active||a===game.partner&&(!l.paired||l.greeting))return false
    reset(a)
    const mother=a.role==='mother'
    a.name=mother?'Мама':a===game.partner?'Пара':l.cubs[i-1]
-   if(rest||!atHome||familyBusy||a.tree||mother&&l.age>=2||a.role==='cub'&&l.grown){
-    if(a.haul!=null){v.stock[a.haul]+=load[a.haul];a.haul=null}
+   if(rest||familyBusy||a.tree||mother&&l.age>=2||a.role==='cub'&&l.grown){
     a.node=null
     return false
    }
@@ -180,7 +179,7 @@ export function village(world,p,s,game,camp,sim){
     }
    }
   }
-  const pending=sim.pending(),den=camp.site()
+  const pending=sim.funded(),den=camp.site()
   const digging=den&&['dig','line'].includes(camp.activity())
   const want=site&&!site.paid?types[site.kind].cost:[0,0,0]
   const booked=new Set(),incoming=[0,0,0]
@@ -196,20 +195,23 @@ export function village(world,p,s,game,camp,sim){
    const young=a.role==='cub'&&!l.grown
    const companion=a.role==='mother'||young
    const scale=young?.46:1
-   const nearby=target=>range(a,target)<17&&(!companion||range(target,p)<8)
-   const home=companion?p:v
+   const nearby=target=>range(target,v)<17&&(!companion||range(target,v)<9)
    const target=digging&&nearby(den)?den:pending&&nearby(pending)?pending:null
    const shift=target&&workPlaces(target)[assigned+1]
    const slot=site?.paid&&site.progress<1&&nearby(site)&&workPlaces(site)[builders]
    const idle=()=>{
+    const shift=floor(p.clock/10)+index
+    const yaw=v.yaw+index*2.4+shift*.7
     a.task='Обходит лагерь'
-    const yaw=v.yaw+index*2.4+floor(p.clock/10)*.7
-    walk(a,point({...home,yaw},2.4+(index%3)*.65),dt,.65)
+    if(walk(a,point({...v,yaw},2.4+(index%3)*.65),dt,.65)){
+     a.task=shift%2?'Ищет ягоды':'Отдыхает'
+     a.noseDown=shift%2?.54+.23*sin(a.clock*3):.12
+    }
    }
    if(a.haul!=null){
     const kind=a.haul
     a.carry=true;a.task='Несёт '+cargo[kind]
-    const dest=site&&!site.paid&&(!companion||range(site,p)<8)?site.work:v
+    const dest=site&&!site.paid&&(!companion||range(site,v)<8)?site.work:v
     if(walk(a,dest,dt,1.03)){
      v.stock[kind]+=load[kind];a.haul=null;a.carry=false;game.dirty=true
     }
@@ -238,7 +240,7 @@ export function village(world,p,s,game,camp,sim){
      let best=Infinity
      for(const q of forest){
       if(data.used[q.id]||booked.has(q.id)||sim.target?.id===q.id||v.stock[q.kind]+incoming[q.kind]>=reserve[q.kind])continue
-      if(companion&&(range(q,p)>7.8||young&&q.kind===0))continue
+      if(companion&&(range(q,v)>7.8||young&&q.kind===0))continue
       const value=score(q)
       if(value<best){best=value;a.node={...q,year:l.winters}}
      }
@@ -249,7 +251,7 @@ export function village(world,p,s,game,camp,sim){
     }
     const node=a.node
     if(!node)idle()
-    else if(p.clock>a.deadline||companion&&range(node,p)>9){
+    else if(p.clock>a.deadline||companion&&range(node,v)>9){
      a.node=null;idle()
     }else{
      a.task='Ищет '+cargo[node.kind]
