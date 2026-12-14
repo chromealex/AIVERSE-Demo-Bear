@@ -628,7 +628,7 @@ private:
     }
     static bool tripFish(Simulation& sim, V2 at) {
         const auto* t = sim.world().resourceConst<taiga::stage4::Trip>();
-        return t && t->trail == 0 && taiga::steer::dist(V2{t->x, t->z}, at) < fx(9);
+        return t && t->trail == 0 && taiga::steer::dist(V2{t->goalX, t->goalZ}, at) < fx(9);
     }
     static taiga::stage3::Hunter& hunter(Simulation& sim, Entity bear) {
         auto* h = sim.world().tryGet<taiga::stage3::Hunter>(bear);
