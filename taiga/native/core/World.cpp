@@ -289,6 +289,7 @@ void World::breakTree(Flex& f, const Block& tree) {
     f.stump = stump.get();
     broken_[{tree.x, tree.z}] = std::move(stump);
     bins_.clear();
+    edits_.insert(edits_.end(), {1, tree.x, tree.z});
 }
 void World::landTree(Flex& f) {
     const double x = f.x, z = f.z, dx = f.dx, dz = f.dz, r = f.width, h = f.h;
@@ -305,6 +306,31 @@ void World::landTree(Flex& f) {
     f.log = L;
     fallen_.push_back(std::move(log));
     bins_.clear();
+    edits_.insert(edits_.end(), {2, x, z, dx, dz, r, h});
+}
+const Block* World::find(Kind kind, double x, double z) {
+    for (const Block* b : near(x, z))
+        if (b->kind == kind && b->x == x && b->z == z) return b;
+    if (kind == Kind::Tree)   // a broken trunk is listed as its stump: the tree itself is in its patch
+        for (int i = int(std::floor(x / kSpan)) - 1; i <= int(std::floor(x / kSpan)) + 1; i++)
+            for (int j = int(std::floor(z / kSpan)) - 1; j <= int(std::floor(z / kSpan)) + 1; j++)
+                for (const auto& b : patch(i, j).blocks)
+                    if (b->kind == kind && b->x == x && b->z == z) return b.get();
+    return nullptr;
+}
+void World::replay(const std::vector<double>& log) {
+    for (size_t i = 0; i < log.size();) {
+        if (log[i] == 1 && i + 3 <= log.size()) {
+            Flex f;
+            if (const Block* tree = find(Kind::Tree, log[i + 1], log[i + 2])) breakTree(f, *tree);
+            i += 3;
+        } else if (log[i] == 2 && i + 7 <= log.size()) {
+            Flex f;
+            f.x = log[i + 1]; f.z = log[i + 2]; f.dx = log[i + 3]; f.dz = log[i + 4]; f.width = log[i + 5]; f.h = log[i + 6];
+            landTree(f);
+            i += 7;
+        } else break;
+    }
 }
 void World::setDen(const DenSite* site) {
     if (!site) den_.reset();

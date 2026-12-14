@@ -69,6 +69,10 @@ public:
     void place(World& world, double x, double z, double yaw) { p.x = x; p.z = z; p.yaw = yaw; p.y = world.footing(x, z); }
     // step(dt, input): ceil(dt * 90) substeps, like the JS frame loop
     void step(World& world, double dt, const Input& input);
+    // Saves: the whole controller as numbers (block references by kind and position); load() needs the world with
+    // its edits replayed first. load returns false on a malformed record (the controller is left as it was).
+    std::vector<double> save() const;
+    bool load(World& world, const std::vector<double>& data);
 
 private:
     void tick(World& world, double dt, const Input& input);
