@@ -2,6 +2,7 @@
 // orders a wall next to the bear, delivers and builds it, starts and cancels an expedition, and checks that a
 // serialized save restores the modules' state bit for bit. Build target taiga_stage4_match (native/CMakeLists.txt);
 // run: taiga_stage4_match <project dir>.
+#include "../shared/TaigaOthers.h"
 #include <cmath>
 #include "../construction/Ecs.h"
 #include "../construction/Planning.h"
@@ -64,11 +65,6 @@ static void steer(Simulation& sim, int angle, int mag) {
 }
 static taiga::build::Settlement camp2(game::GameCore& game, Simulation& sim) {   // the camp as the World holds it
     return taiga::build::load(game, sim, taiga::findBear(game, sim));
-}
-static Real var(game::GameCore& game, Simulation& sim, const char* name) {
-    const auto& v = game.state(sim).trig.vars;
-    const auto it = v.find(name);
-    return it == v.end() ? Real{} : it->second;
 }
 
 int main(int argc, char** argv) {
@@ -229,8 +225,9 @@ int main(int argc, char** argv) {
     gameKey(sim, "TaigaPlan");
     sim.step(); sim.step();
     CHECK(!camp2(game, sim).plan);
-    std::printf("den placed: %d\n", int(var(game, sim, "taiga_den").floorInt()));
-    if (var(game, sim, "taiga_den") == Real{}) {   // B before the den has a site: the plan (main.js openPlan), B closes it
+    const bool denPlaced = taiga::others::read(sim, taiga::findBear(game, sim)).den.placed;
+    std::printf("den placed: %d\n", int(denPlaced));
+    if (!denPlaced) {   // B before the den has a site: the plan (main.js openPlan), B closes it
         gameKey(sim, "TaigaBuild");
         sim.step(); sim.step();
         CHECK(camp2(game, sim).plan);

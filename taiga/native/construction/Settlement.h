@@ -169,7 +169,7 @@ inline Settlement read(const aiverse::game::NativeState& st) {
 }
 
 // ---- one tick
-struct Facts {                    // from the bus (TaigaBus.h) and the bear
+struct Facts {                    // from the other stages' components (TaigaOthers.h) and the bear
     Bear bear;
     bool moving = false;          // the player steers the bear this tick
     Real food{};                  // taiga_food

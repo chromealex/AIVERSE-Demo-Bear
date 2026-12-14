@@ -1,6 +1,7 @@
 // Stage 4's public camp state (taiga_construction), for the other modules. No trigger variables between modules
 // (core/Components.h): each field has one writer, named below; positions are map metres (the Transform frame).
 //   - CampEffect on the bear: what the camp does for it this tick (building.js effects);
+//   - CampUi on the bear: the planning panel and the view's modal screen (they take the keys);
 //   - Village (ECS resource): the family camp (village.js found / centre) and the family's help at the den;
 //   - CampTask on a family member's entity while it works for the camp (village.js crew): stage 3 puts it on the
 //     member and writes slot / role / at, taiga_construction writes the task and its target. The member's position is
@@ -19,6 +20,14 @@ struct CampEffect {
     bool resting = false;       // at a finished bed: halves the satiety drain
     bool sheltered = false;     // under a finished shelter (JS s.protected): bites x0.3
     friend void io(aiverse::Archive& a, CampEffect& v) { a(v.insulation, v.resting, v.sheltered); }
+};
+
+// On the bear entity, written every tick by taiga_construction: the screens that take the keys (main.js keydown).
+// Stage 2 drops B while either is open.
+struct CampUi {
+    bool plan = false;          // the planning panel is open (construction.js)
+    int32_t modal = 0;          // the view's modal screen: 0 none, 1 field book, 2 camp overview
+    friend void io(aiverse::Archive& a, CampUi& v) { a(v.plan, v.modal); }
 };
 
 // ECS resource, written every tick by taiga_construction.
@@ -43,9 +52,13 @@ struct CampTask {
     friend void io(aiverse::Archive& a, CampTask& v) { a(v.slot, v.role, v.at, v.task, v.x, v.z, v.face, v.faceX, v.faceZ); }
 };
 
+// CampTask may be registered first by taiga_family (it adds the component): each registers it only once.
 inline void registerCamp(aiverse::Simulation& sim) {
     sim.registerPersistentComponent<CampEffect>("taiga.stage4.camp_effect", 1);
-    sim.registerPersistentComponent<CampTask>("taiga.stage4.camp_task", 1);
+    sim.registerPersistentComponent<CampUi>("taiga.stage4.camp_ui", 1);
+    aiverse::PersistentEcsRegistry::ComponentValue probe;
+    if (!sim.persistentEcs().componentDefault("taiga.stage4.camp_task", probe))
+        sim.registerPersistentComponent<CampTask>("taiga.stage4.camp_task", 1);
     sim.registerPersistentResource<Village>("taiga.stage4.village", 1);
     if (!sim.world().resource<Village>()) sim.world().setResource<Village>(Village{});
 }

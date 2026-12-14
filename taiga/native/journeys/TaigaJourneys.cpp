@@ -4,9 +4,8 @@
 // commands trip_<trail> and end with trip_cancel or by returning to the start with the trail's reward.
 // Other modules (no trigger variables between modules): publishes Skills on the bear, the Trip resource and the
 // HuntArea entities (Components.h), sends expedition rewards to taiga_construction's BuilderData::stockAdd and takes
-// strength strokes from JourneyData::scoops. Keys J / X / N arrive as this module's command. Until stages 2 and 3
-// publish their components it reads their trigger variables (TaigaBus.h: fish, game, marks, alert, sleeping, lost,
-// hunting, surge, den, scent).
+// strength strokes from JourneyData::scoops; reads the other stages' components (TaigaOthers.h). Keys J / X / N
+// arrive as this module's command.
 // State (Ecs.h): JourneyData on the bear entity, hunting areas as "hunt_area" entities with HuntArea.
 #include "Ecs.h"
 #include "Guide.h"
@@ -14,7 +13,7 @@
 #include "../shared/TaigaHero.h"
 #include "../save/Migrations.h"
 #include "../shared/TaigaSite.h"
-#include "../survival/TaigaBus.h"
+#include "../shared/TaigaOthers.h"
 #include "engine/game/Script.h"
 #include <memory>
 
@@ -24,7 +23,6 @@ using namespace aiverse::game;
 namespace t = taiga::trips;
 namespace sk = taiga::skills;
 namespace m = taiga::m;
-namespace bus = taiga::bus;
 
 // The module's command (rules.json) carries the game keys (game.json topDown.moduleActions): param = key.
 enum Key : int { kKeyJournal = 0, kKeyExpeditions = 1, kKeyTrack = 2 };
@@ -63,7 +61,7 @@ public:
             ok = true;
         }
         else if (def.id.rfind("trip_", 0) == 0) {
-            if (bus::flag(game, sim, bus::kLost) || bus::flag(game, sim, bus::kSleeping) || bus::flag(game, sim, bus::kAlert)) return false;
+            if (others(game, sim).lost || others(game, sim).sleeping || (others(game, sim).alert != 0)) return false;
             for (int trail = 0; trail < t::kTrails; ++trail) {
                 if (def.id != std::string("trip_") + t::trails()[size_t(trail)].id) continue;
                 const m::P from = home(game, sim, *me);
@@ -95,8 +93,8 @@ public:
         const Real moved = seenBear ? m::min(m::hypot(me->x - lastX, me->z - lastZ), dt * 6_fx) : Real{};
         const Real speed = dt > Real{} ? moved / dt : Real{};
 
-        const int64_t fish = bus::get(game, sim, bus::kFish).floorInt(), meat = bus::get(game, sim, bus::kGame).floorInt();
-        const int64_t marks = bus::get(game, sim, "taiga_marks").floorInt();
+        const int64_t fish = others(game, sim).fish, meat = others(game, sim).game;
+        const int64_t marks = others(game, sim).marks;
         if (!j.seen) { j.fishSeen = fish; j.gameSeen = meat; j.marksSeen = marks; j.seen = true; }
         const Real scoops = std::exchange(t::data(sim, hero).scoops, Real{});
         std::vector<std::string> notes;
@@ -104,14 +102,14 @@ public:
             const int lvl = sk::train(j.skills, s, value);
             if (lvl > 0) notes.push_back(std::string(sk::defs()[size_t(s)].name) + " · уровень " + std::to_string(lvl));
         };
-        const bool paused = bus::flag(game, sim, bus::kSleeping) || bus::flag(game, sim, bus::kLost);
+        const bool paused = others(game, sim).sleeping || others(game, sim).lost;
         const bool caught = fish > j.fishSeen;
         if (!paused) {
             // journeys.js step(): swimming in deep water, running on land, strokes of digging and building,
             // tree marks, and every catch.
             const Real ground = taiga::site::ground(game, sim, frame, me->x, me->z);
             // world.js level(): the water line .48 m, raised by a flood surge (taiga_survival).
-            const Real level = m::k(.48) + bus::get(game, sim, bus::kSurge);
+            const Real level = m::k(.48) + others(game, sim).surge;
             const bool deep = taiga::site::bank(game, sim, frame, me->x, me->z) < Real{} && ground < level - m::k(.4);
             const Real maxSpeed = m::k(2.6);
             if (deep && moved > Real{}) train(sk::kSwimming, moved * m::k(.86));
@@ -121,9 +119,9 @@ public:
             if (caught || meat > j.gameSeen) train(sk::kHunting, 10_fx);
         }
         // Hunting pressure (atlas.areas): cleared each winter, decays while the year runs, loaded by every catch.
-        const int64_t winters = bus::get(game, sim, bus::kWinters).floorInt();
+        const int64_t winters = others(game, sim).winters;
         if (j.areasYear != winters) { j.areas.clear(); j.areasYear = winters; }
-        if (bus::flag(game, sim, bus::kStarted)) taiga::areas::decay(j.areas, dt);
+        if (others(game, sim).started) taiga::areas::decay(j.areas, dt);
         const taiga::trips::Scent scent = scentOf(game, sim);
         if (!paused) {
             if (j.tracking && scent.present) train(sk::kScent, moved * m::k(.42));
@@ -151,8 +149,8 @@ public:
         }
 
         t::Notes out;
-        t::BearState b{me->x, me->z, speed, speed > m::k(2.6) * m::k(.85), bus::flag(game, sim, bus::kHunting)};
-        if (!paused && !bus::flag(game, sim, bus::kAlert)) t::step(world(game, sim, frame), j.atlas, b, dt, caught, sim.tick(), out);
+        t::BearState b{me->x, me->z, speed, speed > m::k(2.6) * m::k(.85), others(game, sim).hunting};
+        if (!paused && !(others(game, sim).alert != 0)) t::step(world(game, sim, frame), j.atlas, b, dt, caught, sim.tick(), out);
         if (out.completed) {
             const auto& def = t::trails()[size_t(out.trail)];
             for (int i = 0; i < 3; ++i) taiga::build::builder(sim, hero).stockAdd[i] += def.reward[size_t(i)];
@@ -197,8 +195,8 @@ public:
         for (auto c : j.atlas.counts) total += c;
         const auto hutList = huts(game, sim);
         out.set("tripStats", Json::string("Завершено за весь род · " + std::to_string(total) + "\u00A0\u00A0 Стоянки · " + std::to_string(hutList.size())));
-        const bool blocked = bus::flag(game, sim, bus::kSleeping) || bus::flag(game, sim, bus::kLost) || bus::flag(game, sim, bus::kAlert);
-        out.set("alert", Json::fromBool(bus::flag(game, sim, bus::kAlert)));
+        const bool blocked = others(game, sim).sleeping || others(game, sim).lost || (others(game, sim).alert != 0);
+        out.set("alert", Json::fromBool((others(game, sim).alert != 0)));
         out.set("blocked", Json::fromBool(blocked));
         const m::P from = home(game, sim, *me);
         out.set("home", mapPoint(j.atlas.trip.active ? j.atlas.trip.originX : from.x, j.atlas.trip.active ? j.atlas.trip.originZ : from.z));
@@ -272,8 +270,8 @@ private:
     }
     // journeys.js home(): the finished den, else the camp, else where the family started (world origin).
     static m::P home(GameCore& game, Simulation& sim, m::P) {
-        const auto frame = taiga::site::Frame::of(game);  // bus positions are map metres
-        if (bus::flag(game, sim, bus::kDenReady)) return frame.toWorld({bus::get(game, sim, bus::kDenX), Real{}, bus::get(game, sim, bus::kDenZ)});
+        const auto frame = taiga::site::Frame::of(game);  // the village is in map metres, the den in world metres
+        if (const auto o = others(game, sim); o.den.ready) return {o.den.x, o.den.z};
         if (const auto* v = sim.world().resourceConst<taiga::stage4::Village>(); v && v->founded)
             return frame.toWorld({v->x, Real{}, v->z});
         return {Real{}, Real{}};
@@ -292,16 +290,18 @@ private:
             if (a.kind == taiga::build::kHut && a.progress >= 1_fx) out.push_back({a.workX, a.workZ, a.food});
         return out;
     }
+    static taiga::others::Facts others(GameCore& game, Simulation& sim) { return taiga::others::read(sim, taiga::findBear(game, sim)); }
     static t::Scent scentOf(GameCore& game, Simulation& sim) {
         t::Scent s;
-        s.present = bus::flag(game, sim, "taiga_scent");
-        const m::P at = taiga::site::Frame::of(game).toWorld({bus::get(game, sim, "taiga_scent_x"), Real{}, bus::get(game, sim, "taiga_scent_z")});
+        const auto o = others(game, sim);
+        s.present = o.scent;
+        const m::P at = taiga::site::Frame::of(game).toWorld({o.scentX, Real{}, o.scentZ});
         s.x = at.x; s.z = at.z;
-        s.kind = int(bus::get(game, sim, "taiga_scent_kind").floorInt());
+        s.kind = o.scentKind;
         return s;
     }
     static t::Guide guideOf(GameCore& game, Simulation& sim, const t::Journeys& j, const t::BearState& b) {
-        return t::guide(j, b, bus::flag(game, sim, bus::kAlert), scentOf(game, sim), j.skills.levelOf(sk::kScent));
+        return t::guide(j, b, (others(game, sim).alert != 0), scentOf(game, sim), j.skills.levelOf(sk::kScent));
     }
     static void publish(GameCore& game, Simulation& sim, const t::Journeys& j, m::P me) {
         const auto frame = taiga::site::Frame::of(game);
