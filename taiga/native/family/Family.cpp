@@ -1,0 +1,735 @@
+// taiga_family (stage 3): the bear's life and lineage, its family, wolves and the fights with them.
+// Ported from docs/dynasty.js (campaign: mother, partner, cubs, lessons, rival, succession), docs/events.js (nature():
+// yearly outlook and incidents, the wolf pack, wolf attacks, swat and roar) and docs/family.js (what is drawn).
+//
+// Engine features used: MobBehaviour.h (boss-encounters) steers the wolves' approach with pack spacing; Melee.h
+// times the wolves' wind-up -> leap and the bear's swat (a queued swat waits as the original's 2.2 s guard and
+// starts only when a wolf is in reach); everything else is game code over GameCore units moved kinematically.
+// Player input arrives as hero abilities of the bear (InputFlow -> direct-control ability buttons and keys):
+//   act  (context: pair / mark a tree / roar / teach the cubs to climb), swat, call (family follows or stays)
+// and the rules command "heir" (choose the successor once the cubs are grown).
+#include "Life.h"
+#include "../wildlife/TaigaBus.h"
+#include "../wildlife/TaigaGround.h"
+#include "../core/TaigaWorld.h"
+#include "engine/game/Script.h"
+#include "engine/sim/CommonComponents.h"
+#include <memory>
+#include <span>
+#include <stdexcept>
+
+namespace {
+using namespace aiverse;
+using namespace aiverse::game;
+namespace mech = aiverse::lib::mechanics;
+namespace st = taiga::steer;
+using taiga::family::Actor;
+using taiga::family::Life;
+using st::fx;
+using st::V2;
+using Mover = st::Body;
+
+enum Ability { kAct, kSwat, kCall, kAbilityCount };
+const char* const kAbilityIds[] = {"act", "swat", "call"};
+enum Gesture : int64_t { gNone = 0, gMark, gRoar, gPair, gSwat, gClimb };
+
+// The bear, as the original's `p`.
+struct Hero { Entity e = kNullEntity; Mover b; bool swim = false; };
+
+// Everything one tick needs, so the helpers below stay small.
+struct Ctx {
+    GameCore& game; Simulation& sim; NativeState& state; Life& l; const taiga::MapGround& ground;
+    Hero& p; Fixed dt, now;
+    bool started, sleeping, lost;
+    int rate;
+};
+
+Fixed var(Ctx& c, const char* name) { return taiga::bus::get(c.game, c.sim, name); }
+void say(Ctx& c, const std::string& text) { c.game.postMessage(c.sim, 1, text, {}, 4.4f); }
+bool adult(const Life& l) { return l.age >= 2; }
+bool wild(const Life& l) { return l.born && !l.grown; }
+Fixed dist(const Actor& a, V2 b) { return st::dist(a.b.p, b); }
+
+int typeOf(Ctx& c, int64_t role) {
+    const char* k = role == taiga::family::kCub ? "cubType" : role == taiga::family::kWolf || role == taiga::family::kPackWolf ? "wolfType" : "adultType";
+    return int(c.state.values.at(k));
+}
+// Spawn the actor's unit on first use, remove it when the actor leaves; place it every tick.
+void sync(Ctx& c, Actor& a) {
+    Entity e = a.entity ? Entity::fromPacked(a.entity) : kNullEntity;
+    if (!a.active) {
+        if (e != kNullEntity) taiga::removeUnit(c.sim, e);
+        a.entity = 0;
+        return;
+    }
+    if (!taiga::unitAlive(c.sim, e)) {
+        e = c.game.spawn(c.sim, uint16_t(typeOf(c, a.role)), 0, Vec3{a.b.p.x, a.b.y, a.b.p.y});
+        a.entity = e.packed();
+    }
+    Mover shown = a.b;
+    if (a.onBark) shown.y += fx(108, 100) * st::smooth(Fixed{}, fx(13, 10), a.treeT) * (fx(1) - st::smooth(fx(17, 10), fx(3), a.treeT));
+    taiga::placeUnit(c.sim, e, shown);
+}
+void start(Ctx& c, Actor& a, int64_t role, V2 at, Fixed size) {
+    const uint64_t keep = a.entity;
+    a = Actor{};
+    a.entity = keep;
+    a.role = role; a.active = true; a.b.p = at; a.b.size = size; a.b.y = c.ground.height(at);
+    a.b.yaw = st::towards(at, c.p.b.p);
+}
+V2 base(Ctx& c) {
+    if (taiga::bus::flag(c.game, c.sim, taiga::bus::kVillage))
+        return {var(c, taiga::bus::kVillageX), var(c, taiga::bus::kVillageZ)};
+    return c.l.base;
+}
+
+// ---------------------------------------------------------------- wolves (events.js wolf / pack / stagger / repel)
+const mech::AttackSet& leapDefs(int rate) {
+    // One attack per pack slot: the wind-up grows by .32 s per slot so the pack never springs together.
+    thread_local int cached = 0;
+    thread_local mech::AttackSet defs;
+    if (cached != rate) {
+        defs.clear();
+        for (int i = 0; i < 3; ++i) {
+            mech::AttackDef d; d.id = i + 1;
+            d.windup = uint32_t((104 + 32 * i) * rate / 100); d.active = uint32_t(44 * rate / 100); d.recovery = 0;
+            d.cancelFrom = d.windup + d.active; d.bufferTicks = 0;
+            defs[d.id] = d;
+        }
+        cached = rate;
+    }
+    return defs;
+}
+mech::MobBehaviourConfig wolfMob() {
+    mech::MobBehaviourConfig m;
+    m.aggroRange = fx(40); m.loseRange = fx(40); m.stopDistance = fx(21, 10); m.wander = false;
+    m.spacingMilli = 1600; m.correctionMilli = 600; m.maxNeighbours = 3;
+    return m;
+}
+bool safeFrom(Ctx& c, V2 goal, bool cub, const Actor* cubActor) {
+    if (c.ground.wet(goal)) return true;
+    if (cub && cubActor && (cubActor->b.swim || cubActor->onBark)) return true;
+    return !cub && c.p.swim;
+}
+// Recoil after a swat: 1.12 m along the hit with a cubic ease over .48 s, blocked by trunks.
+bool stagger(Ctx& c, Actor& a) {
+    if (a.staggerT < Fixed{}) return false;
+    const Fixed t = a.staggerT, t2 = aiverse::fxClamp(t + c.dt / fx(48, 100), Fixed{}, fx(1));
+    auto cube = [](Fixed u) { const Fixed v = fx(1) - u; return v * v * v; };
+    const V2 q = a.b.p + a.staggerDir * (fx(112, 100) * (cube(t) - cube(t2)));
+    std::vector<st::Circle> near; c.ground.near(q, near);
+    bool blocked = false;
+    for (const auto& o : near) if (!o.low && st::clearance(o, q) < fx(32, 100)) blocked = true;
+    if (!blocked) a.b.p = q;
+    st::move(c.ground, a.b, a.b.p, Fixed{}, c.dt);
+    a.staggerT = t2 >= fx(1) ? Fixed::fromInt(-1) : t2;
+    return true;
+}
+void repel(Ctx& c, Actor& a, int64_t side) {
+    a.leap = {};
+    a.flee = c.now + fx(5);
+    c.l.repelled++;
+    if (side) {
+        const Fixed ang = st::towards(c.p.b.p, a.b.p) + st::rad(330) * side;
+        a.staggerT = Fixed{}; a.staggerDir = st::forward(ang); a.staggerSide = side;
+    }
+}
+// One wolf against its goal (the bear or a cub): circle, commit to a point, wind up, leap, bite unless dodged,
+// roared at or behind a trunk, then rest and circle out.
+void wolf(Ctx& c, Actor& a, V2 goal, bool cub, int i, const Actor* cubActor, std::span<const mech::MobNeighbour> pack) {
+    auto& l = c.l;
+    if (safeFrom(c, goal, cub, cubActor) || a.flee > Fixed{} || c.sleeping || c.lost || !c.started) {
+        a.leap = {}; st::move(c.ground, a.b, a.b.p, Fixed{}, c.dt); return;
+    }
+    const Fixed gap = st::dist(a.b.p, goal);
+    a.rest = aiverse::fxMax(Fixed{}, a.rest - c.dt);
+    const auto& defs = leapDefs(c.rate);
+    const auto phase = mech::attackPhase(defs, a.leap, c.sim.tick());
+    if (phase == mech::AttackPhase::Idle && a.rest > fx(175, 100)) {
+        const Fixed f = st::towards(goal, a.b.p) + st::rad(450) * (i == 1 ? -1 : 1);
+        st::move(c.ground, a.b, goal + st::forward(f) * fx(42, 10), fx(38, 10), c.dt);
+        return;
+    }
+    int64_t request = 0;
+    if (phase == mech::AttackPhase::Idle && gap < fx(345, 100) && a.rest == Fixed{}) {
+        request = i + 1; a.attackAt = goal; a.attackCub = cub;
+    }
+    mech::stepMelee(defs, a.leap, c.sim.tick(), request, [](int64_t) { return true; });
+    const auto now = mech::attackPhase(defs, a.leap, c.sim.tick());
+    if (now == mech::AttackPhase::Idle) {
+        // MobBehaviour: hunt the goal with pack spacing; circle in on an arc while farther than 4 m.
+        mech::MobSelf self; self.id = 10 + i; self.position = a.b.p; self.home = a.b.p; self.anchor = a.b.p; self.radius = fx(4, 10);
+        mech::MobCandidate target; target.id = cub ? 2 : 1; target.position = goal;
+        auto d = mech::stepMob(wolfMob(), a.mob, c.sim.tick(), self, std::span<const mech::MobCandidate>(&target, 1), pack, c.sim.rng(),
+                               [](V2, V2) { return true; });
+        const Fixed arc = gap > fx(4) ? fx(135, 100) : Fixed{};
+        const Fixed f = st::towards(goal, a.b.p) + st::rad(700) * (i == 1 ? -1 : 1);
+        V2 aim = goal + st::forward(f) * arc;
+        if (d && d->approach) aim = aim + d->correction * fx(2);
+        st::move(c.ground, a.b, aim, gap > fx(6) ? fx(365, 100) : fx(255, 100), c.dt, fx(21, 10));
+        return;
+    }
+    const auto& def = defs.at(a.leap.attack);
+    const uint32_t age = c.sim.tick() - a.leap.started;
+    if (now == mech::AttackPhase::Windup) {
+        st::move(c.ground, a.b, a.b.p, Fixed{}, c.dt);
+        a.b.yaw = st::wrap(st::towards(a.b.p, a.attackAt));
+        const Fixed left = Fixed::fromRatio(int64_t(def.windup - age), c.rate);
+        if (var(c, taiga::bus::kWarningT) == Fixed{} || var(c, taiga::bus::kWarningT) > left) {
+            c.game.setVar(c.sim, taiga::bus::kWarningT, left);
+            c.game.setVar(c.sim, taiga::bus::kWarningCub, a.attackCub ? fx(1) : Fixed{});
+        }
+        return;
+    }
+    // Active: the leap toward the committed point; the bite resolves on the last active tick.
+    st::move(c.ground, a.b, a.attackAt, fx(78, 10), c.dt, a.attackCub ? fx(68, 100) : fx(1), fx(6));
+    if (age + 1 < def.windup + def.active) return;
+    a.leap = {};
+    a.rest = fx(295, 100) + fx(17, 100) * i;
+    const Fixed range = st::dist(a.b.p, goal);
+    if (a.attackCub != cub || range > (cub ? fx(122, 100) : fx(166, 100)) || st::dist(goal, a.attackAt) > fx(135, 100)) return;
+    if (l.gesture == gRoar && l.gestureT > fx(26, 100)) return;
+    if (!st::lineClear(c.ground, a.b.p, goal, fx(9, 100), 3)) return;
+    const bool cover = taiga::bus::flag(c.game, c.sim, taiga::bus::kSheltered) || taiga::bus::flag(c.game, c.sim, taiga::bus::kShelter);
+    const int64_t loss = cub ? (cover ? 3 : 7) : (cover ? 2 : 5);   // ceil(7 * .3) = 3, ceil(5 * .3) = 2
+    if (cub) l.care = aiverse::fxMax(Fixed{}, l.care - Fixed::fromInt(loss));
+    else taiga::bus::add(c.game, c.sim, taiga::bus::kFoodLoss, Fixed::fromInt(loss));
+    c.sim.emit({kEvNative, 1, c.p.e, Entity::fromPacked(a.entity), cub ? 12 : 11, Vec3{goal.x, c.p.b.y, goal.y}});   // 11 bite bear, 12 bite cub
+    say(c, cub ? "Медвежонок ранен · −" + std::to_string(loss) + " сил" : "Укус волка · −" + std::to_string(loss) + "% сытости");
+}
+
+// ---------------------------------------------------------------- nature (events.js)
+const char* const kIncidentName[] = {"", "Наводнение", "Лесной пожар", "Волчья стая", "Ход лосося"};
+const char* const kIncidentTip[] = {"", "Вода затопит низкие берега", "Огонь распространяется по сухой земле",
+                                    "Волки готовят бросок", "Косяки идут вверх по реке"};
+const char* const kIncidentEnd[] = {"", "Вода вернулась в русло", "Пожар погас", "Волки отступили", "Косяки лосося ушли вверх по реке"};
+// choices per season slot (events.js uses cal.index: 0 autumn, 1 winter, 2 spring, 3 summer)
+const std::vector<int64_t> kChoices[] = {{4, 1, 2, 3}, {3}, {1, 4, 3}, {2, 3, 4, 1}};
+
+Fixed roll(Ctx& c) { auto& n = c.l.nature; return st::unit(st::hash(n.seed, n.draw++, 932)); }
+void endIncident(Ctx& c, bool message) {
+    auto& n = c.l.nature;
+    if (c.l.alert == 3) c.l.alert = 0;
+    if (message && n.kind) say(c, kIncidentEnd[n.kind]);
+    n.kind = 0; n.wait = fx(65) + roll(c) * 49;
+    for (auto& w : c.l.pack) w.active = false;
+}
+void newYear(Ctx& c) {
+    auto& n = c.l.nature;
+    n.year = c.l.winters;
+    if (!n.year) { n.outlook = 0; return; }
+    if (n.years.empty()) n.years = {1, 2, 3, 4};   // draw without replacement
+    const size_t k = size_t((roll(c) * int64_t(n.years.size())).raw >> 16);
+    n.outlook = n.years[std::min(k, n.years.size() - 1)];
+    n.years.erase(n.years.begin() + std::ptrdiff_t(std::min(k, n.years.size() - 1)));
+}
+void beginIncident(Ctx& c) {
+    auto& n = c.l.nature; auto& l = c.l;
+    const int slot = int(var(c, taiga::bus::kSeason).raw >> 16) & 3;
+    const bool dry = !c.ground.wet(c.p.b.p);
+    std::vector<int64_t> eligible;
+    for (const int64_t k : kChoices[slot]) {
+        if (k == 3 && !(l.paired && dry && !c.p.swim && n.last != 3)) continue;
+        if (k == 2 && !(dry && l.age >= 2)) continue;
+        eligible.push_back(k);
+    }
+    if (eligible.empty()) { n.wait = fx(9); return; }
+    std::vector<int64_t> available;
+    for (auto k : eligible) if (std::find(n.bag.begin(), n.bag.end(), k) == n.bag.end()) available.push_back(k);
+    if (available.empty()) {
+        n.bag.clear();
+        for (auto k : eligible) if (k != n.last) available.push_back(k);
+        if (available.empty()) available = eligible;
+    }
+    const int64_t kind = available[std::min(size_t((roll(c) * int64_t(available.size())).raw >> 16), available.size() - 1)];
+    const Fixed duration = aiverse::fxMin(kind == 3 ? fx(48) : fx(1000), fx(76) + roll(c) * 29);
+    if (kind == 2) {
+        const V2 q = st::clearing(c.ground, c.p.b.p, c.p.b.yaw + (roll(c) - fx(1, 2)) * fx(24, 100), fx(10));
+        if (st::dist(q, c.p.b.p) < fx(7)) { n.wait = fx(7); return; }
+        n.fire = q;
+    }
+    if (kind == 3) {
+        const Fixed angle = c.p.b.yaw + roll(c) / 2;
+        V2 at[3];
+        for (int i = 0; i < 3; ++i) {
+            at[i] = st::clearing(c.ground, c.p.b.p, angle + Fixed::fromRatio(i, 3), fx(12) + fx(2) * i);
+            if (st::dist(at[i], c.p.b.p) < fx(9)) { n.wait = fx(8); return; }
+            for (int j = 0; j < i; ++j) if (st::dist(at[i], at[j]) < fx(3)) { n.wait = fx(8); return; }
+        }
+        for (int i = 0; i < 3; ++i) start(c, l.pack[i], taiga::family::kPackWolf, at[i], fx(74, 100));
+        l.alert = 3;
+    }
+    n.bag.push_back(kind); n.last = kind; n.kind = kind; n.elapsed = Fixed{}; n.duration = duration; n.season = slot;
+    say(c, std::string(kIncidentName[kind]) + ". " + kIncidentTip[kind]);
+}
+void pack(Ctx& c) {
+    auto& l = c.l; auto& n = l.nature;
+    std::vector<mech::MobNeighbour> mates;
+    for (int i = 0; i < 3; ++i) if (l.pack[i].active) mates.push_back({10 + i, l.pack[i].b.p, fx(4, 10)});
+    bool any = false;
+    for (int i = 0; i < 3; ++i) {
+        Actor& a = l.pack[i];
+        if (!a.active) continue;
+        any = true;
+        if (a.flee > Fixed{}) {
+            if (stagger(c, a)) continue;
+            const Fixed ang = st::towards(c.p.b.p, a.b.p);
+            st::move(c.ground, a.b, a.b.p + st::forward(ang) * fx(8), fx(445, 100), c.dt);
+            if (st::dist(a.b.p, c.p.b.p) > fx(24) || c.now > a.flee) a.active = false;
+            continue;
+        }
+        Actor* cub = wild(l) && i > 0 && l.cub[i - 1].active && dist(l.cub[i - 1], c.p.b.p) < fx(12) ? &l.cub[i - 1] : nullptr;
+        if (st::dist(a.b.p, c.p.b.p) > fx(28) && (!cub || dist(*cub, a.b.p) > fx(24))) { a.flee = c.now + fx(1, 10); a.leap = {}; continue; }
+        wolf(c, a, cub ? cub->b.p : c.p.b.p, cub != nullptr, i, cub, mates);
+    }
+    if (!any && n.kind == 3) endIncident(c, false), say(c, "Стая ушла. Семья в безопасности");
+}
+void nature(Ctx& c) {
+    auto& l = c.l; auto& n = l.nature;
+    c.game.setVar(c.sim, taiga::bus::kWarningT, Fixed{});
+    if (n.year != l.winters) { newYear(c); if (n.kind) endIncident(c, false); n.wait = fx(32) + roll(c) * 20; }
+    if (n.wait < Fixed{}) n.wait = fx(32) + roll(c) * 20;
+    const int slot = int(var(c, taiga::bus::kSeason).raw >> 16) & 3;
+    if (n.kind && n.season != slot) endIncident(c, false);
+    const bool playing = c.started && !c.sleeping && !c.lost;
+    if (!n.kind && playing) {
+        n.wait = aiverse::fxMax(Fixed{}, n.wait - c.dt);
+        if (n.wait == Fixed{} && !l.alert && !l.gesture && !taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting)) beginIncident(c);
+    }
+    if (n.kind == 3 && l.alert != 3) endIncident(c, false);
+    else if (n.kind && playing) {
+        n.elapsed += c.dt;
+        if (n.elapsed >= n.duration) endIncident(c, true);
+        else if (n.kind == 3) pack(c);
+    }
+    c.game.setVar(c.sim, taiga::bus::kOutlook, Fixed::fromInt(n.outlook));
+    c.game.setVar(c.sim, taiga::bus::kIncident, Fixed::fromInt(n.kind));
+    c.game.setVar(c.sim, taiga::bus::kIncidentT, n.kind ? n.elapsed : Fixed{});
+    c.game.setVar(c.sim, taiga::bus::kIncidentLeft, n.kind ? n.duration - n.elapsed : Fixed{});
+    Fixed radius{};
+    if (n.kind == 2) {
+        radius = (fx(115, 100) + fx(88, 10) * st::smooth(Fixed{}, fx(48), n.elapsed)) * st::smooth(Fixed{}, fx(15), n.duration - n.elapsed);
+        if (playing && st::dist(c.p.b.p, n.fire) < radius && !c.p.swim) taiga::bus::add(c.game, c.sim, taiga::bus::kFoodLoss, fx(165, 100) * c.dt);
+        if (playing && wild(l))
+            for (auto& cub : l.cub) if (cub.active && dist(cub, n.fire) < radius && !cub.b.swim) { l.care = aiverse::fxMax(Fixed{}, l.care - fx(64, 100) * c.dt); break; }
+    }
+    c.game.setVar(c.sim, taiga::bus::kFireX, n.fire.x);
+    c.game.setVar(c.sim, taiga::bus::kFireZ, n.fire.y);
+    c.game.setVar(c.sim, taiga::bus::kFireR, radius);
+}
+
+// ---------------------------------------------------------------- family and lineage (dynasty.js)
+void danger(Ctx& c, int64_t kind) {
+    auto& l = c.l;
+    l.alert = kind; l.pressure = Fixed{}; l.visitor.active = false;
+    const bool w = kind == 1;
+    const V2 from = w ? c.p.b.p : (l.marks.empty() ? c.p.b.p : l.marks.back().p);
+    start(c, l.visitor, w ? taiga::family::kWolf : taiga::family::kRival, st::clearing(c.ground, from, c.p.b.yaw + fx(16, 100), w ? fx(9) : fx(4)), w ? fx(73, 100) : fx(113, 100));
+    say(c, w ? "Волк идёт по следу. Подойдите и зарычите" : "Медведь у метки. Отгоните соперника");
+}
+bool together(Ctx& c) {
+    for (auto& a : c.l.cub) if (!a.active || a.role != taiga::family::kCub || dist(a, c.p.b.p) >= fx(8)) return false;
+    return true;
+}
+void roam(Ctx& c, Actor& a, int slot) {
+    const int64_t cycle = int64_t(c.now.raw >> 16) / 9 + slot;
+    if (a.cycle != cycle) { a.cycle = cycle; a.patch = st::clearing(c.ground, base(c), Fixed::fromRatio(cycle * 2400 + slot * 1000, 6283), fx(2) + fx(85, 100) * slot); }
+    st::move(c.ground, a.b, c.started && !c.sleeping ? a.patch : a.b.p, dist(a, base(c)) > fx(10) ? fx(38, 10) : fx(115, 100), c.dt, fx(4, 10));
+}
+void milestone(Ctx& c) {
+    auto& l = c.l;
+    l.following = false; l.winters++; l.age = adult(l) ? l.age + 1 : 1; l.contested = false;
+    say(c, std::string(l.winters % 10 == 0 ? "Юбилейная весна" : "Новая весна") + " · позади зим: " + std::to_string(l.winters));
+    if (l.paired && !l.born) {
+        l.born = l.winters; l.care = fx(90);
+        say(c, std::string("В берлоге родились ") + taiga::family::kNames[l.cubs[0]] + " и " + taiga::family::kNames[l.cubs[1]]);
+    }
+}
+void prepare(Ctx& c) {
+    auto& l = c.l;
+    const int64_t role = !adult(l) ? taiga::family::kMother : wild(l) ? taiga::family::kCub : taiga::family::kNone;
+    if (role == taiga::family::kMother && !l.mother.active)
+        start(c, l.mother, role, st::clearing(c.ground, base(c), c.p.b.yaw - fx(73, 1000), fx(31, 10)), fx(104, 100));
+    if (role == taiga::family::kCub && !l.cub[0].active)
+        for (int i = 0; i < 2; ++i) start(c, l.cub[i], role, st::clearing(c.ground, base(c), c.p.b.yaw + fx(334, 1000) + Fixed::fromRatio(i * 2000, 6283), fx(17, 10)), fx(43, 100));
+    // Partner: after leaving the start, the scent of another bear leads to a glade 52..61 m away (findGlade).
+    if (adult(l) && !l.partner.active) {
+        if (l.paired) start(c, l.partner, taiga::family::kPartner, st::clearing(c.ground, base(c), c.p.b.yaw + fx(1, 2), fx(3)), fx(1));
+        else {
+            if (!l.searching) { l.searching = true; l.origin = c.p.b.p; }
+            if (!l.glade && st::dist(c.p.b.p, l.origin) >= fx(14) && !l.alert && !c.sleeping && l.retry <= c.now) {
+                for (int i = 0; i < 48 && !l.glade; ++i) {
+                    const Fixed yaw = c.p.b.yaw + Fixed::fromRatio((i % 2 ? 1 : -1) * (180 + 210 * i), 6283);
+                    const Fixed r = fx(52) + fx(9) * st::unit(st::hash(l.generation, uint64_t(i), 51));
+                    const V2 q = c.p.b.p + st::forward(yaw) * r;
+                    if (!c.ground.inside(q, fx(6)) || c.ground.wet(q)) continue;
+                    const V2 g = st::clearing(c.ground, q, yaw, fx(24, 10));
+                    if (st::dist(g, q) > Fixed{}) { l.glade = true; l.gladeAt = g; }
+                }
+                if (l.glade) say(c, "Ветер принёс запах другого медведя. Идите по следу");
+                else l.retry = c.now + fx(5);
+            }
+            if (l.glade) start(c, l.partner, taiga::family::kMate, l.gladeAt, fx(1));
+        }
+    }
+}
+void companions(Ctx& c) {
+    auto& l = c.l; auto& p = c.p.b;
+    auto follow = [&](Actor& a, Fixed forward, Fixed offset, Fixed pace) {
+        const V2 goal = p.p + st::forward(p.yaw) * forward + st::right(p.yaw) * offset;
+        st::move(c.ground, a.b, c.started ? goal : a.b.p, pace, c.dt);
+    };
+    if (l.mother.active) {
+        if (adult(l) && c.now > l.retire) l.mother.active = false;
+        else if (adult(l)) follow(l.mother, fx(14), fx(-8), fx(3));
+        else if (!l.following) roam(c, l.mother, 0);
+        else follow(l.mother, fx(188, 100), fx(16, 10), dist(l.mother, p.p) > fx(5) ? fx(66, 10) : fx(4));
+    }
+    for (int i = 0; i < 2; ++i) {
+        Actor& a = l.cub[i];
+        if (!a.active) continue;
+        const Fixed side = i ? fx(1) : fx(-1);
+        a.b.size = st::damp(a.b.size, l.grown ? fx(88, 100) : aiverse::fxMin(fx(75, 100), fx(42, 100) + fx(61, 1000) * l.feeds + fx(14, 100) * (l.winters - l.born)), fx(16, 10), c.dt);
+        if (l.grown) {
+            if (c.now > l.retire) { a.active = false; continue; }
+            follow(a, fx(14), side * 8, fx(3));
+            continue;
+        }
+        if (a.treeT >= Fixed{}) {
+            // Climbing lesson: walk to the trunk, up and down over 3 s.
+            const V2 spot = a.tree + st::forward(st::towards(a.tree, p.p) + side / 4) * (a.treeR + fx(24, 100));
+            if (a.treeT > Fixed{} || st::dist(a.b.p, spot) < fx(55, 100)) a.treeT += c.dt;
+            st::move(c.ground, a.b, spot, fx(4), c.dt);
+            a.onBark = a.treeT > Fixed{};
+            if (a.treeT > fx(3)) {
+                a.treeT = Fixed::fromInt(-1); a.onBark = false;
+                if (!l.climbed && l.cub[0].treeT < Fixed{} && l.cub[1].treeT < Fixed{}) { l.climbed = true; say(c, "Медвежата освоили лазание"); }
+            }
+            continue;
+        }
+        if (!l.following) { roam(c, a, i); continue; }
+        follow(a, fx(-143, 100), side * fx(104, 100), dist(a, p.p) > fx(5) ? fx(66, 10) : fx(4));
+    }
+    // Partner / mate.
+    Actor& m = l.partner;
+    if (m.active) {
+        if (l.paired) {
+            if (!l.following) roam(c, m, 2);
+            else follow(m, fx(-16, 10), wild(l) ? fx(245, 100) : fx(175, 100), dist(m, p.p) > fx(5) ? fx(7) : fx(4));
+        } else if (dist(m, p.p) < fx(8)) {
+            if (!l.seen) { l.seen = true; say(c, "Медведь заметил вас. Подойдите на три метра"); }
+            st::move(c.ground, m.b, m.b.p, Fixed{}, c.dt);
+            m.b.yaw = st::wrap(m.b.yaw + st::turn(m.b.yaw, st::towards(m.b.p, p.p)) * st::blend(fx(2), c.dt));
+        } else if (dist(m, l.gladeAt) > fx(4)) st::move(c.ground, m.b, l.gladeAt, fx(63, 100), c.dt, fx(35, 100));
+        else st::move(c.ground, m.b, m.b.p, Fixed{}, c.dt);
+    }
+    // Visitor: the lone wolf after the cubs or the rival at the last mark.
+    Actor& a = l.visitor;
+    if (!a.active) return;
+    const Fixed gap = dist(a, p.p);
+    if (a.flee > Fixed{}) {
+        if (stagger(c, a)) return;
+        st::move(c.ground, a.b, a.b.p + st::forward(st::towards(p.p, a.b.p)) * fx(10), fx(4), c.dt);
+        if (gap > fx(21) || c.now > a.flee) a.active = false;
+        return;
+    }
+    if (a.role == taiga::family::kWolf) {
+        if (!l.cub[0].active) { a.active = false; l.alert = 0; return; }
+        wolf(c, a, l.cub[0].b.p, true, 0, &l.cub[0], {});
+        if (gap > fx(28) && dist(a, l.cub[0].b.p) > fx(24)) { a.active = false; l.alert = 0; l.guarded = true; say(c, "Вы увели медвежат от волка"); }
+        return;
+    }
+    if (l.marks.empty()) { a.active = false; l.alert = 0; return; }
+    const V2 goal = l.marks.back().p;
+    st::move(c.ground, a.b, c.started ? goal : a.b.p, fx(155, 100), c.dt, fx(135, 100));
+    if (st::dist(a.b.p, goal) < fx(25, 10) && !c.sleeping && c.started) {
+        l.pressure += c.dt;
+        if (l.pressure > fx(68)) { l.marks.pop_back(); l.alert = 0; a.flee = c.now + fx(5); l.pressure = Fixed{}; say(c, "Соперник стёр одну из меток"); }
+    }
+}
+void progress(Ctx& c) {
+    auto& l = c.l;
+    const int64_t year = var(c, taiga::bus::kYear).raw >> 16;
+    if (l.lastYear < 0) l.lastYear = year;
+    if (year != l.lastYear) { l.lastYear = year; milestone(c); }
+    const int64_t fish = var(c, taiga::bus::kFish).raw >> 16, game = var(c, taiga::bus::kGame).raw >> 16;
+    if (fish + game > l.hits) {
+        l.kills++;
+        if (wild(l) && together(c)) {
+            l.feeds++; l.care = aiverse::fxMin(fx(100), l.care + fx(38));
+            if (fish > l.fish) l.fished = true;
+            say(c, fish > l.fish ? "Медвежата научились ловить рыбу" : "Вы поделились добычей с медвежатами");
+        }
+        l.hits = fish + game; l.fish = fish;
+    }
+    if (!adult(l) && fish > 0 && game > 0) { l.following = false; l.age = 2; l.retire = c.now + fx(7); say(c, "Вы выросли. Исследуйте лес в поисках пары"); }
+    if (wild(l)) {
+        bool far = false;
+        for (auto& a : l.cub) far |= a.active && dist(a, c.p.b.p) > fx(12);
+        if (!c.sleeping && c.started) l.care = aiverse::fxMax(Fixed{}, l.care - c.dt * (l.following && far ? fx(42, 100) : fx(13, 100)));
+        if (together(c) && l.cub[0].b.swim && l.cub[1].b.swim && c.p.swim) l.swim += c.dt;
+        if (l.swim > fx(13, 10) && !l.swam) { l.swam = true; say(c, "Медвежата держатся на воде"); }
+        if (together(c) && !l.guarded && !l.alert && l.feeds >= 1 && !c.ground.wet(c.p.b.p)) danger(c, 1);
+        if (l.care == Fixed{}) {
+            l.born = 0; l.feeds = 0; l.swam = l.fished = l.climbed = l.guarded = false;
+            for (auto& a : l.cub) a.active = false;
+            if (l.alert == 1) { l.alert = 0; l.visitor.active = false; }
+            say(c, "Вы потеряли выводок. Следующей весной можно попробовать снова");
+        } else if (l.winters > l.born && l.feeds >= 2 && l.fished && l.swam && l.climbed && l.guarded) {
+            l.grown = true; l.retire = c.now + fx(7);
+            say(c, "Наследники выросли. Выберите наследника, чтобы передать владения");
+        }
+    }
+    if (!l.alert && !l.contested && l.marks.size() >= 3 && !wild(l) && !c.sleeping && !c.lost) danger(c, 2);
+}
+
+// Nearest big trunk the bear can mark (dynasty.js scanTrees: width >= .28, 4.5 m from other marks).
+bool markable(Ctx& c, V2& tree, Fixed& r) {
+    std::vector<st::Circle> near; c.ground.near(c.p.b.p, near);
+    Fixed best = fx(1000);
+    for (const auto& o : near) {
+        if (o.low || o.r < fx(24, 100) || o.r > fx(4, 10)) continue;   // pines and old pines, not rocks
+        bool used = false;
+        for (const auto& m : c.l.marks) used |= st::dist(m.p, o.p) < fx(45, 10);
+        if (used) continue;
+        const Fixed d = st::dist(o.p, c.p.b.p);
+        if (d < o.r + fx(208, 100) && d < best) { best = d; tree = o.p; r = o.r; }
+    }
+    return best < fx(1000);
+}
+Actor* threat(Ctx& c) {
+    auto& l = c.l;
+    if (l.alert == 3) {
+        Actor* best = nullptr;
+        for (auto& w : l.pack) if (w.active && w.flee == Fixed{} && (!best || dist(w, c.p.b.p) < dist(*best, c.p.b.p))) best = &w;
+        return best;
+    }
+    if ((l.alert == 1 || l.alert == 2) && l.visitor.active && l.visitor.flee == Fixed{}) return &l.visitor;
+    return nullptr;
+}
+bool busy(Ctx& c) { return c.l.gesture || c.sleeping || c.lost || taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting); }
+
+void act(Ctx& c) {
+    auto& l = c.l;
+    if (busy(c)) return;
+    Actor* who = threat(c);
+    V2 tree{}; Fixed r{};
+    if (who && dist(*who, c.p.b.p) <= fx(6)) { l.gesture = gRoar; l.gestureLen = fx(104, 100); l.gestureAt = who->b.p; }
+    else if (!l.paired && adult(l) && l.partner.active && dist(l.partner, c.p.b.p) <= fx(335, 100)) { l.gesture = gPair; l.gestureLen = fx(104, 100); l.gestureAt = l.partner.b.p; }
+    else if (wild(l) && !l.climbed && l.following && markable(c, tree, r)) {
+        for (auto& a : l.cub) if (a.active && dist(a, c.p.b.p) < fx(7)) { a.tree = tree; a.treeR = r; a.treeT = Fixed{}; }
+        l.gesture = gClimb; l.gestureLen = fx(1); l.gestureAt = tree;
+    } else if (adult(l) && l.marks.size() < 12 && markable(c, tree, r)) { l.gesture = gMark; l.gestureLen = fx(132, 100); l.gestureAt = tree; }
+    else return;
+    l.gestureT = Fixed{};
+}
+bool inReach(Ctx& c, const Actor& w) {
+    if (!w.active || w.flee > Fixed{} || w.b.swim) return false;
+    if (dist(w, c.p.b.p) > fx(238, 100) * var(c, taiga::bus::kBearSize) || aiverse::fxAbs(w.b.y - c.p.b.y) > fx(92, 100)) return false;
+    return st::lineClear(c.ground, c.p.b.p, w.b.p, fx(1, 10), 8);
+}
+const mech::AttackSet& swatDefs(int rate, int strength) {
+    thread_local int cached = -1;
+    thread_local mech::AttackSet defs;
+    if (cached != rate * 16 + strength) {
+        mech::AttackDef d; d.id = 1;
+        d.windup = uint32_t(26 * rate / 100); d.active = std::max<uint32_t>(1, uint32_t(5 * rate / 100)); d.recovery = uint32_t(41 * rate / 100);
+        d.cancelFrom = d.windup + d.active + d.recovery; d.bufferTicks = uint32_t((220 + 20 * strength) * rate / 100);   // the guard
+        defs.clear(); defs[1] = d; cached = rate * 16 + strength;
+    }
+    return defs;
+}
+// The swat: a press queues it for the guard window; it starts when a wolf is in reach and lands on the active tick.
+void swat(Ctx& c, bool pressed) {
+    auto& l = c.l;
+    const int strength = int(var(c, taiga::bus::kSkillStrength).raw >> 16);
+    const auto& defs = swatDefs(c.rate, strength);
+    const bool canSwat = (l.alert == 1 || l.alert == 3) && threat(c) && !c.p.swim && !busy(c);
+    auto candidates = [&](Actor*& target, int64_t& index) {
+        target = nullptr; index = -2;
+        if (l.alert == 1 && inReach(c, l.visitor)) { target = &l.visitor; index = -1; return; }
+        if (l.alert != 3) return;
+        for (int i = 0; i < 3; ++i) {
+            Actor& w = l.pack[i];
+            if (w.rest > fx(175, 100) && dist(w, c.p.b.p) > fx(152, 100)) continue;   // never spend it on a wolf backing out
+            if (inReach(c, w) && (!target || dist(w, c.p.b.p) < dist(*target, c.p.b.p))) { target = &w; index = i; }
+        }
+    };
+    const int64_t request = pressed && (canSwat || l.gesture == gSwat) ? 1 : 0;
+    mech::stepMelee(defs, l.swat, c.sim.tick(), request, [&](int64_t) {
+        if (!canSwat) return false;
+        Actor* t; int64_t i; candidates(t, i);
+        if (!t) return false;
+        l.swatTarget = i;
+        const Fixed gap = st::turn(c.p.b.yaw, st::towards(c.p.b.p, t->b.p));
+        l.swatSide = aiverse::fxAbs(gap) < fx(32, 1000) ? -l.swatSide : gap < Fixed{} ? 1 : -1;
+        return true;
+    });
+    const auto phase = mech::attackPhase(defs, l.swat, c.sim.tick());
+    if (phase == mech::AttackPhase::Idle) { if (l.gesture == gSwat) l.gesture = gNone; return; }
+    l.gesture = gSwat;
+    Actor* target = l.swatTarget == -1 ? &l.visitor : l.swatTarget >= 0 ? &l.pack[l.swatTarget] : nullptr;
+    if (target && phase == mech::AttackPhase::Windup) c.p.b.yaw = st::wrap(c.p.b.yaw + st::turn(c.p.b.yaw, st::towards(c.p.b.p, target->b.p)) * st::blend(fx(20), c.dt));
+    if (phase == mech::AttackPhase::Active && c.sim.tick() - l.swat.started == defs.at(1).windup) {   // first active tick
+        const bool valid = target && (l.swatTarget == -1 ? l.alert == 1 : l.alert == 3);
+        if (valid && inReach(c, *target) && mech::recordMeleeHit(defs, l.swat, c.sim.tick(), l.swatTarget + 2)
+            && aiverse::fxAbs(st::turn(c.p.b.yaw, st::towards(c.p.b.p, target->b.p))) < fx(137, 1000)) {
+            repel(c, *target, l.swatSide);
+            if (l.alert == 1) l.alert = 0;
+            int left = 0;
+            if (l.alert == 3) for (auto& w : l.pack) left += w.active && w.flee == Fixed{};
+            if (!left && wild(l)) l.guarded = true;
+            c.sim.emit({kEvNative, 1, c.p.e, Entity::fromPacked(target->entity), 21, {}});   // 21 swat hit
+            say(c, left ? "Удар лапой · волк отбит · осталось " + std::to_string(left) : "Волк отбит · семья в безопасности");
+        } else {
+            c.sim.emit({kEvNative, 1, c.p.e, kNullEntity, 22, {}});   // 22 swat missed
+            say(c, "Волк увернулся");
+        }
+    }
+}
+void gesture(Ctx& c) {
+    auto& l = c.l;
+    if (!l.gesture || l.gesture == gSwat) return;
+    const Fixed before = l.gestureT;
+    l.gestureT += c.dt;
+    c.p.b.yaw = st::wrap(c.p.b.yaw + st::turn(c.p.b.yaw, st::towards(c.p.b.p, l.gestureAt)) * st::blend(fx(10), c.dt));
+    const Fixed at = l.gestureLen * fx(3, 10);
+    if (before < at && l.gestureT >= at) {
+        switch (l.gesture) {
+        case gMark:
+            l.marks.push_back({l.gestureAt, st::towards(l.gestureAt, c.p.b.p)});
+            taiga::bus::add(c.game, c.sim, taiga::bus::kMarks, fx(1));
+            say(c, "Дерево помечено · " + std::to_string(l.marks.size()) + (l.marks.size() <= 3 ? " из 3" : " из 12"));
+            break;
+        case gRoar:
+            if (l.alert == 3) {
+                for (auto& w : l.pack) if (w.active && w.flee == Fixed{} && dist(w, c.p.b.p) <= fx(64, 10)) repel(c, w, 0);
+                int left = 0;
+                for (auto& w : l.pack) left += w.active && w.flee == Fixed{};
+                if (!left) { if (wild(l)) l.guarded = true; say(c, "Вы прогнали стаю"); }
+                else say(c, "Осталось волков · " + std::to_string(left));
+            } else if (l.alert) {
+                if (l.alert == 1) l.guarded = true; else l.contested = true;
+                l.alert = 0; l.repelled++; l.visitor.leap = {}; l.visitor.flee = c.now + fx(5);
+                say(c, "Опасность миновала");
+            }
+            break;
+        case gPair:
+            l.paired = true; l.partner.role = taiga::family::kPartner; l.base = l.partner.b.p; l.glade = false; l.searching = false;
+            say(c, "Теперь вы вместе. Подготовьте берлогу к зиме, весной появятся медвежата");
+            break;
+        default: break;
+        }
+        c.sim.emit({kEvNative, 1, c.p.e, kNullEntity, 30 + l.gesture, {}});   // 31 mark, 32 roar, 33 pair, 35 climb (sounds)
+    }
+    if (l.gestureT >= l.gestureLen) l.gesture = gNone;
+}
+
+class Family final : public NativeModule {
+public:
+    void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
+        for (const auto& [k, def] : {std::pair{"cub", "bear_cub"}, {"adult", "bear_adult"}, {"wolf", "wolf"}, {"bear", "bear"}}) {
+            const std::string type = config.getStr(k, def);
+            if (game.rules().findType(type) < 0) throw std::runtime_error("native module 'taiga_family': unknown type '" + type + "'");
+            state.values[std::string(k) + "Type"] = game.rules().findType(type);
+        }
+        const auto& abilities = game.rules().types[size_t(state.values["bearType"])].abilities;
+        for (int a = 0; a < kAbilityCount; ++a) {
+            int64_t index = -1;
+            for (size_t i = 0; i < abilities.size(); ++i) if (abilities[i].id == kAbilityIds[a]) index = int64_t(i);
+            if (index < 0) throw std::runtime_error(std::string("native module 'taiga_family': the bear has no ability '") + kAbilityIds[a] + "'");
+            state.values[std::string("ability_") + kAbilityIds[a]] = index;
+        }
+        taiga::buildGround(game.mapData(), state);
+        Life l;
+        l.nature.seed = uint64_t(config.getInt("seed", 4242));
+        l.base = {Fixed::fromInt(config.getInt("baseX", 64)), Fixed::fromInt(config.getInt("baseZ", 96))};
+        l.care = Fixed{};
+        lib::runtime::storeBytes(state, "life", taiga::family::saveLife(l));
+        (void)sim;
+    }
+
+    void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
+        Life l;
+        if (auto bytes = lib::runtime::loadBytes(state, "life")) taiga::family::loadLife(*bytes, l);
+        Hero p;
+        p.e = taiga::findBear(game, sim);
+        auto* t = p.e == kNullEntity ? nullptr : sim.world().tryGet<Transform>(p.e);
+        if (!t) return;
+        p.b.p = {t->pos.x, t->pos.z}; p.b.y = t->pos.y; p.b.yaw = t->yaw;
+        taiga::MapGround ground(game, sim, state);
+        p.swim = ground.wet(p.b.p);
+        const int rate = int(sim.tickRate());
+        auto& v = state.values;
+        if (!v["moved"] && v.contains("lastX") && (v["lastX"] != p.b.p.x.raw || v["lastZ"] != p.b.p.y.raw)) v["moved"] = 1;
+        v["lastX"] = p.b.p.x.raw; v["lastZ"] = p.b.p.y.raw;
+        Ctx c{game, sim, state, l, ground, p, Fixed::fromRatio(1, rate), Fixed::fromRatio(int64_t(sim.tick()), rate),
+              taiga::bus::flag(game, sim, taiga::bus::kStarted) || v["moved"] != 0,
+              taiga::bus::flag(game, sim, taiga::bus::kSleeping), taiga::bus::flag(game, sim, taiga::bus::kLost), rate};
+        if (l.base == V2{}) l.base = p.b.p;
+
+        bool pressAct = false, pressSwat = false, pressCall = false;
+        for (const auto& e : sim.events()) {
+            if (e.type != kEvAbility || e.a != p.e) continue;
+            pressAct |= e.value == v["ability_act"];
+            pressSwat |= e.value == v["ability_swat"];
+            pressCall |= e.value == v["ability_call"];
+        }
+        // Flee timers are absolute times; a value in the past means the actor is free again.
+        for (Actor* a : {&l.visitor, &l.pack[0], &l.pack[1], &l.pack[2]}) if (a->flee > Fixed{} && !a->active) a->flee = Fixed{};
+
+        // dynasty.js conditions(): yield of game for the wildlife module and the sharing rule.
+        bool marked = false;
+        for (const auto& m : l.marks) marked |= st::dist(m.p, p.b.p) < fx(25);
+        const bool sharing = wild(l) && together(c) && (!l.fished || l.feeds < 2 || l.care < fx(75));
+        const bool dry = l.nature.outlook == 3;
+        game.setVar(sim, taiga::bus::kYield, (marked ? fx(114, 100) : fx(1)) * (dry ? fx(75, 100) : fx(1)) * (sharing ? fx(81, 100) : fx(1)));
+        game.setVar(sim, taiga::bus::kSharing, sharing ? fx(1) : Fixed{});
+
+        nature(c);
+        if (!c.lost) {
+            progress(c);
+            prepare(c);
+            if (pressCall && !(adult(l) && !l.paired) && !l.alert && !busy(c)) {
+                l.following = !l.following;
+                say(c, l.following ? "Семья идёт на зов" : "Семья возвращается на поляну");
+            }
+            companions(c);
+            if (pressAct) act(c);
+            swat(c, pressSwat);
+            gesture(c);
+            if (c.l.gesture) t->yaw = p.b.yaw;
+        }
+
+        for (Actor* a : {&l.mother, &l.cub[0], &l.cub[1], &l.partner, &l.visitor, &l.pack[0], &l.pack[1], &l.pack[2]}) sync(c, *a);
+        const Fixed mass = adult(l) ? fx(1) + aiverse::fxMin(fx(1, 10), fx(16, 1000) * l.winters)
+                                    : fx(64, 100) + (l.hits > 0 ? fx(115, 1000) : Fixed{}) + fx(7, 100) * l.age;
+        game.setVar(sim, taiga::bus::kBearSize, mass);
+        game.setVar(sim, taiga::bus::kCare, wild(l) ? l.care : Fixed{});
+        game.setVar(sim, taiga::bus::kGeneration, Fixed::fromInt(l.generation));
+        game.setVar(sim, taiga::bus::kWinters, Fixed::fromInt(l.winters));
+        game.setVar(sim, taiga::bus::kAlert, Fixed::fromInt(l.alert));
+        game.setVar(sim, taiga::bus::kGrown, l.grown ? fx(1) : Fixed{});
+        lib::runtime::storeBytes(state, "life", taiga::family::saveLife(l));
+    }
+
+    // Rules command "heir" (index 0 / 1): the grown cub becomes the hero (dynasty.js succeed).
+    bool scriptCommand(GameCore& game, Simulation& sim, NativeState& state, const ScriptCommandDef& def, const Command& cmd) const override {
+        if (def.id != "heir") return false;
+        Life l;
+        if (auto bytes = lib::runtime::loadBytes(state, "life")) taiga::family::loadLife(*bytes, l);
+        if (!l.grown) return false;
+        const int k = scriptArgIndex(def, "cub");
+        const int index = k >= 0 && size_t(k) < cmd.args.size() ? int(cmd.args[size_t(k)]) : 0;
+        if (index < 0 || index > 1) return false;
+        for (Actor* a : {&l.mother, &l.cub[0], &l.cub[1], &l.partner, &l.visitor, &l.pack[0], &l.pack[1], &l.pack[2]})
+            if (a->entity) taiga::removeUnit(sim, Entity::fromPacked(a->entity));
+        Life child = taiga::family::succeed(l, index);
+        game.postMessage(sim, 1, std::string("Наследство рода — метки и угодья. Предок — ") + taiga::family::kNames[l.name], {}, 5.f);
+        lib::runtime::storeBytes(state, "life", taiga::family::saveLife(child));
+        return true;
+    }
+};
+}  // namespace
+
+std::unique_ptr<aiverse::game::NativeModule> createTaigaFamily() { return std::make_unique<Family>(); }

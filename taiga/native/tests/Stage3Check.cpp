@@ -1,0 +1,232 @@
+// Headless checks of stage 3 (taiga_wildlife, taiga_family) on the real project: the engine's Simulation + GameCore
+// load taiga/game.json, rules.json and the map, then the scenarios below drive the bear and read the results.
+//   taiga_stage3_check <taiga project dir>
+// Built only with -DTAIGA_STAGE3_CHECK=ON (see native/CMakeLists.txt); exit code 0 = every check passed.
+#include "../family/Life.h"
+#include "../wildlife/TaigaBus.h"
+#include "../core/TaigaWorld.h"
+#include "engine/core/NativeBytes.h"
+#include "engine/data/JsonCompose.h"
+#include "engine/game/GameCore.h"
+#include "engine/game/MapGrid.h"
+#include "engine/game/Tiles.h"
+#include "engine/game/Script.h"
+#include "engine/sim/CommonComponents.h"
+#include "engine/sim/Simulation.h"
+#include <cstdio>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <string>
+
+using namespace aiverse;
+using namespace aiverse::game;
+namespace st = taiga::steer;
+using st::fx;
+
+static int failures = 0;
+#define CHECK(cond, ...) do { if (!(cond)) { ++failures; std::printf("FAIL %s:%d %s | ", __FILE__, __LINE__, #cond); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+struct Match {
+    std::unique_ptr<Simulation> sim;
+    GameCore* game = nullptr;
+    std::string dir;
+    explicit Match(const std::string& project, uint64_t seed = 7) : dir(project) {
+        const Json manifest = Json::parseFile(project + "/game.json");
+        Json map = Json::parseFile(project + "/" + manifest["maps"][size_t(0)].getStr("file"));
+        Json rules = readComposedJson(project + "/" + manifest.getStr("rules", "rules.json"), fileReader());
+        std::string err;
+        auto read = [&](const std::string& p, std::string& out) {
+            std::ifstream f(project + "/" + p, std::ios::binary);
+            if (!f) return false;
+            out.assign(std::istreambuf_iterator<char>(f), {});
+            return true;
+        };
+        if (!applyTilesToMap(map, read, &err)) throw std::runtime_error(err);
+        if (!embedScripts(rules, map, read, &err)) throw std::runtime_error(err);
+        SimConfig cfg; cfg.seed = seed;
+        sim = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
+        sim->setup(rules, map);
+        game = static_cast<GameCore*>(&sim->module());
+    }
+    NativeState& state(const std::string& id) {
+        const auto ids = game->native().ids();
+        for (size_t i = 0; i < ids.size(); ++i) if (ids[i] == id) return sim->world().resource<NativeStore>()->modules[i];
+        throw std::runtime_error("module not loaded: " + id);
+    }
+    Real var(const char* n) { return taiga::bus::get(*game, *sim, n); }
+    void set(const char* n, Real v) { game->setVar(*sim, n, v); }
+    Entity bear() { return taiga::findBear(*game, *sim); }
+    Transform& bearT() { return sim->world().get<Transform>(bear()); }
+    std::vector<Entity> units(const char* type) { return game->unitsOf(*sim, -1, game->rules().findType(type)); }
+    void steps(Real seconds, const std::function<void()>& each = {}) {
+        const int n = int(((seconds * int64_t(sim->tickRate())).raw + 0x8000) >> 16);   // rounded
+        for (int i = 0; i < n; ++i) { if (each) each(); sim->step(); }
+    }
+    void ability(const char* id) {
+        const auto& ab = game->rules().types[size_t(game->rules().findType("bear"))].abilities;
+        for (size_t i = 0; i < ab.size(); ++i) if (ab[i].id == id) {
+            Command c; c.player = 1; c.type = kCmdDirectControlAbility; c.param = int64_t(i); c.tick = sim->tick();
+            sim->submit(c);
+        }
+    }
+    taiga::family::Life life() {
+        taiga::family::Life l;
+        if (auto b = lib::runtime::loadBytes(state("taiga_family"), "life")) taiga::family::loadLife(*b, l);
+        return l;
+    }
+    void life(const taiga::family::Life& l) { lib::runtime::storeBytes(state("taiga_family"), "life", taiga::family::saveLife(l)); }
+    // Stage 2 is not in this branch: keep its bus inputs as a fixed summer day, the mailboxes drained.
+    void survivalStub() {
+        set(taiga::bus::kStarted, fx(1));
+        if (var(taiga::bus::kFood) == Real{}) set(taiga::bus::kFood, fx(50));
+        set(taiga::bus::kFood, aiverse::fxClamp(var(taiga::bus::kFood) + var(taiga::bus::kFoodAdd) - var(taiga::bus::kFoodLoss), Real{}, fx(100)));
+        set(taiga::bus::kFoodAdd, Real{}); set(taiga::bus::kFoodLoss, Real{});
+    }
+};
+static Real dist2(Transform& a, Transform& b) { return st::dist({a.pos.x, a.pos.z}, {b.pos.x, b.pos.z}); }
+
+static void pool(const std::string& dir) {
+    Match w(dir);
+    w.steps(fx(2), [&] { w.survivalStub(); });
+    const auto hares = w.units("hare"), deer = w.units("deer");
+    CHECK(hares.size() == 9, "hares %zu", hares.size());
+    CHECK(deer.size() == 4, "deer %zu", deer.size());
+    for (auto e : hares) CHECK(dist2(w.sim->world().get<Transform>(e), w.bearT()) < fx(44), "hare too far");
+    // Hares run from the bear: put one 2 m behind it and watch the gap grow.
+    Entity h = hares.front();
+    auto& t = w.sim->world().get<Transform>(h);
+    t.pos = w.bearT().pos + Vec3{fx(2), {}, Real{}};
+    t.pos.y = w.game->groundHeight(*w.sim, t.pos);
+    w.steps(fx(1), [&] { w.survivalStub(); });
+    CHECK(dist2(w.sim->world().get<Transform>(h), w.bearT()) > fx(3), "hare did not flee: %f", dist2(w.sim->world().get<Transform>(h), w.bearT()).toDouble());
+    std::printf("pool: %zu hares, %zu deer\n", hares.size(), deer.size());
+}
+
+static void hunt(const std::string& dir) {
+    Match w(dir);
+    w.steps(fx(1), [&] { w.survivalStub(); });
+    const Real before = w.var(taiga::bus::kFood);
+    Entity h = w.units("hare").front();
+    auto place = [&] {
+        auto& b = w.bearT();
+        auto& t = w.sim->world().get<Transform>(h);
+        const st::V2 at = st::V2{b.pos.x, b.pos.z} + st::forward(b.yaw) * fx(1);
+        if (w.var(taiga::bus::kHunting) == Real{}) { t.pos = {at.x, w.game->groundHeight(*w.sim, {at.x, {}, at.y}), at.y}; }
+    };
+    for (int i = 0; i < 30 && w.var(taiga::bus::kHunting) == Real{} && w.var(taiga::bus::kGame) == Real{}; ++i) { place(); w.steps(Real::fromRatio(1, 30), [&] { w.survivalStub(); }); }
+    CHECK(w.var(taiga::bus::kHunting) > Real{} || w.var(taiga::bus::kGame) > Real{}, "no catch started");
+    w.steps(fx(3), [&] { w.survivalStub(); });
+    CHECK(w.var(taiga::bus::kGame) == fx(1), "game %f", w.var(taiga::bus::kGame).toDouble());
+    CHECK(w.var(taiga::bus::kFood) - before >= fx(28), "food %f -> %f", before.toDouble(), w.var(taiga::bus::kFood).toDouble());
+    CHECK(w.var(taiga::bus::kHunting) == Real{}, "still hunting");
+    std::printf("hunt: food %.1f -> %.1f\n", before.toDouble(), w.var(taiga::bus::kFood).toDouble());
+}
+
+static void growUp(const std::string& dir) {
+    Match w(dir);
+    w.steps(fx(1), [&] { w.survivalStub(); });
+    CHECK(w.life().age == 0, "starts as a cub");
+    CHECK(w.units("bear_adult").size() == 1, "mother %zu", w.units("bear_adult").size());
+    w.set(taiga::bus::kFish, fx(1)); w.set(taiga::bus::kGame, fx(1));
+    w.steps(fx(1), [&] { w.survivalStub(); });
+    CHECK(w.life().age == 2, "grown after fish and game: %lld", (long long)w.life().age);
+    w.steps(fx(8), [&] { w.survivalStub(); });
+    CHECK(w.units("bear_adult").empty(), "mother left");
+    std::printf("grow up: ok\n");
+}
+
+// The wolf pack incident against the bear (events.js pack + check-fight.mjs 'pack'): bites cost food, a swat drives
+// the nearest wolf off with a recoil, a roar within 6.4 m sends the rest away and ends the incident.
+static void packFight(const std::string& dir) {
+    Match w(dir);
+    w.steps(fx(1), [&] { w.survivalStub(); });
+    auto l = w.life();
+    l.age = 2; l.paired = true; l.nature.wait = Real{}; l.nature.last = 0; l.nature.bag.clear();
+    w.life(l);
+    w.set(taiga::bus::kSeason, fx(1));   // winter: the pack is the only choice
+    w.steps(Real::fromRatio(1, 10), [&] { w.survivalStub(); });
+    CHECK(w.var(taiga::bus::kIncident) == fx(3), "incident %f", w.var(taiga::bus::kIncident).toDouble());
+    CHECK(w.units("wolf").size() == 3, "wolves %zu", w.units("wolf").size());
+    const Real food = w.var(taiga::bus::kFood);
+    w.steps(fx(8), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); });
+    CHECK(w.var(taiga::bus::kFood) < food, "no bite: %f", w.var(taiga::bus::kFood).toDouble());
+    {   // the ability button reaches the module as kEvAbility of the bear
+        w.ability("call");
+        bool seen = false;
+        for (int i = 0; i < 3 && !seen; ++i) { w.sim->step(); for (auto& e : w.sim->events()) seen |= e.type == kEvAbility && e.a == w.bear(); }
+        CHECK(seen, "no kEvAbility from the bear's button");
+    }
+    // Swat as soon as a wolf is close; then roar.
+    int repelled = 0;
+    for (int tries = 0; tries < 20 && w.life().alert == 3; ++tries) {
+        w.ability("swat");
+        w.steps(fx(1), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); });
+        repelled = int(w.life().repelled);
+        if (repelled) { w.ability("act"); w.steps(fx(15, 10), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); }); }
+    }
+    CHECK(repelled >= 1, "no swat landed");
+    w.steps(fx(8), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); });
+    CHECK(w.life().alert == 0, "pack still there: alert %lld repelled %lld", (long long)w.life().alert, (long long)w.life().repelled);
+    CHECK(w.var(taiga::bus::kIncident) == Real{}, "incident not over");
+    std::printf("pack: repelled %lld, food %.1f -> %.1f\n", (long long)w.life().repelled, food.toDouble(), w.var(taiga::bus::kFood).toDouble());
+}
+
+// Cubs: born at the first spring after pairing, follow on call, a lone wolf comes for them and a roar ends it,
+// then a grown litter lets the player pass the land to an heir (dynasty.js succeed).
+static void lineage(const std::string& dir) {
+    Match w(dir);
+    w.steps(fx(1), [&] { w.survivalStub(); });
+    auto l = w.life();
+    l.age = 2; l.paired = true; l.nature.wait = fx(1000);
+    w.life(l);
+    w.set(taiga::bus::kYear, fx(1));
+    w.steps(fx(1), [&] { w.survivalStub(); });
+    l = w.life();
+    CHECK(l.born == 1 && l.winters == 1, "born %lld winters %lld", (long long)l.born, (long long)l.winters);
+    CHECK(w.units("bear_cub").size() == 2, "cubs %zu", w.units("bear_cub").size());
+    w.ability("call");
+    w.steps(fx(4), [&] { w.survivalStub(); });
+    CHECK(w.life().following, "family follows");
+    for (auto e : w.units("bear_cub")) CHECK(dist2(w.sim->world().get<Transform>(e), w.bearT()) < fx(8), "cub not near");
+    l = w.life(); l.feeds = 1; w.life(l);
+    w.steps(fx(1, 2), [&] { w.survivalStub(); });
+    CHECK(w.life().alert == 1, "lone wolf alert %lld", (long long)w.life().alert);
+    for (int i = 0; i < 40 && w.life().alert == 1; ++i) { w.ability("act"); w.steps(fx(1, 2), [&] { w.survivalStub(); }); }
+    CHECK(w.life().guarded, "cubs not guarded");
+    l = w.life(); l.fished = l.swam = l.climbed = true; l.feeds = 2; l.winters = 2; w.life(l);
+    w.steps(fx(1, 2), [&] { w.survivalStub(); });
+    CHECK(w.life().grown, "litter grown");
+    // heir: the rules command handled by taiga_family
+    Command c; c.player = 1; c.type = kCmdScript; c.tick = w.sim->tick();
+    CHECK(w.game->scripts() && w.game->scripts()->findCommand("heir") >= 0, "no heir command");
+    c.param = w.game->scripts() ? w.game->scripts()->findCommand("heir") : 0;
+    c.args = {1};
+    w.sim->submit(c);
+    w.steps(fx(1, 2), [&] { w.survivalStub(); });
+    l = w.life();
+    CHECK(l.generation == 2 && l.name == 2 && l.history.size() == 1, "generation %lld name %lld", (long long)l.generation, (long long)l.name);
+    std::printf("lineage: generation %lld, hero %s\n", (long long)l.generation, taiga::family::kNames[l.name]);
+}
+
+// Same seed, same inputs: the same outcome (fixed point, sim RNG only).
+static void determinism(const std::string& dir) {
+    auto run = [&] {
+        Match w(dir, 11);
+        w.steps(fx(20), [&] { w.survivalStub(); auto& b = w.bearT(); b.pos.x += Real::fromRatio(1, 30); b.pos.y = w.game->groundHeight(*w.sim, b.pos); });
+        return w.sim->checksum();
+    };
+    const auto a = run(), b = run();
+    CHECK(a == b, "checksums differ");
+    std::printf("determinism: %016llx\n", (unsigned long long)a);
+}
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : "taiga";
+    try {
+        pool(dir); hunt(dir); growUp(dir); packFight(dir); lineage(dir); determinism(dir);
+    } catch (const std::exception& e) { std::printf("ERROR %s\n", e.what()); return 2; }
+    std::printf(failures ? "%d FAILED\n" : "all stage 3 checks passed\n", failures);
+    return failures ? 1 : 0;
+}
