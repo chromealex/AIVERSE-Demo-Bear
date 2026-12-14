@@ -29,7 +29,7 @@ using steer::V2;
 // Names of the heirs (dynasty.js: odd generations get Искра and Кедр, even ones Роса and Гром).
 inline const char* const kNames[] = {"Бурый", "Искра", "Кедр", "Роса", "Гром"};
 
-struct Mark { V2 p{}; Fixed yaw{}; };
+struct Mark { V2 p{}; Fixed yaw{}; uint64_t tree = 0; };   // tree: Entity::packed() of the marked forest entity (0: none)
 struct Ancestor { int64_t name = 0, winters = 0, marks = 0, kills = 0, deeds = 0; };
 
 // An animal driven by this module: a cub, the mother, the partner, a lone wolf or rival, a pack wolf.
@@ -93,6 +93,7 @@ struct Life {
     V2 apFrom{}, apEnd{};
     Fixed apYaw{}, apAngle{}, apDur{}, apT{};
     int64_t swatSide = -1, swatTarget = -1;   // -1 visitor, 0..2 pack index
+    uint64_t markTree = 0;                    // the tree entity of a mark gesture
     aiverse::lib::mechanics::MeleeState swat{};
 };
 
@@ -112,7 +113,9 @@ inline void io(aiverse::Archive& a, Life::Deed& d) { a(d.year, d.fish, d.game, d
 //                    chronicle, marks, partner search, the year's nature) and the bear's start / tree scan,
 //   ActorComponent   (component "taiga.family.actor") on every cub / mother / partner / wolf unit: its role, slot and
 //                    behaviour; position and heading are the unit's Transform,
-//   GestureComponent (component "taiga.family.gesture") on the bear: mark / roar / pair / swat and the approach.
+//   GestureComponent (component "taiga.family.gesture") on the bear: mark / roar / pair / swat and the approach,
+//   MarkComponent    (component "taiga.family.mark") on a marked tree entity (stage 1's forest): its order and the
+//                    side the bear scratched it from. Life.marks is the ordered view of these.
 enum Slot : int64_t { kSlotMother = 0, kSlotCub0, kSlotCub1, kSlotPartner, kSlotVisitor, kSlotPack0, kSlotPack1, kSlotPack2, kSlots };
 inline Actor& slot(Life& l, int64_t i) {
     switch (i) {
@@ -126,14 +129,15 @@ struct LineageComponent {
     bool moved = false;           // the bear has left its start (calendar not yet running)
     V2 last{};                    // the bear's position last tick
     bool treeHas = false; V2 tree{}; Fixed treeR{};   // dynasty.js scanTrees() result
+    uint64_t treeE = 0;                               // its forest entity
 };
 inline void io(aiverse::Archive& a, LineageComponent& r) {
     Life& l = r.l;
     a(l.name, l.generation, l.winters, l.age, l.born, l.feeds, l.repelled, l.kills, l.deeds);
     a(l.paired, l.fished, l.swam, l.climbed, l.guarded, l.grown, l.contested, l.following, l.care, l.pressure, l.alert);
-    a(l.cubs[0], l.cubs[1], l.marks, l.history, l.searching, l.glade, l.seen, l.origin, l.gladeAt, l.base, l.retry, l.swim, l.retire);
+    a(l.cubs[0], l.cubs[1], l.history, l.searching, l.glade, l.seen, l.origin, l.gladeAt, l.base, l.retry, l.swim, l.retire);
     a(l.lastYear, l.hits, l.fish, l.nature, l.logs, l.deed);
-    a(r.moved, r.last, r.treeHas, r.tree, r.treeR);
+    a(r.moved, r.last, r.treeHas, r.tree, r.treeR, r.treeE);
 }
 struct ActorComponent { int64_t slot = 0; Actor a; };
 inline void io(aiverse::Archive& a, ActorComponent& c) {
@@ -143,8 +147,11 @@ inline void io(aiverse::Archive& a, ActorComponent& c) {
     aiverse::lib::mechanics::io(a, x.leap);
     a(x.mob, x.patch, x.cycle, x.tree, x.treeR, x.treeT, x.task);
 }
+struct MarkComponent { int64_t order = 0; Fixed yaw{}; };
+inline void io(aiverse::Archive& a, MarkComponent& m) { a(m.order, m.yaw); }
 struct GestureComponent {
     int64_t gesture = 0;
+    uint64_t markTree = 0;        // the tree entity a mark gesture scratches
     Fixed gestureT{}, gestureLen{}, gestureYaw{};
     V2 gestureAt{};
     bool approaching = false;
@@ -155,18 +162,18 @@ struct GestureComponent {
 };
 inline void io(aiverse::Archive& a, GestureComponent& g) {
     a(g.gesture, g.gestureT, g.gestureLen, g.gestureYaw, g.gestureAt, g.approaching, g.apFrom, g.apEnd, g.apYaw, g.apAngle, g.apDur, g.apT);
-    a(g.swatSide, g.swatTarget);
+    a(g.swatSide, g.swatTarget, g.markTree);
     aiverse::lib::mechanics::io(a, g.swat);
 }
 inline void toGesture(const Life& l, GestureComponent& g) {
     g.gesture = l.gesture; g.gestureT = l.gestureT; g.gestureLen = l.gestureLen; g.gestureYaw = l.gestureYaw; g.gestureAt = l.gestureAt;
     g.approaching = l.approaching; g.apFrom = l.apFrom; g.apEnd = l.apEnd; g.apYaw = l.apYaw; g.apAngle = l.apAngle; g.apDur = l.apDur; g.apT = l.apT;
-    g.swatSide = l.swatSide; g.swatTarget = l.swatTarget; g.swat = l.swat;
+    g.swatSide = l.swatSide; g.swatTarget = l.swatTarget; g.swat = l.swat; g.markTree = l.markTree;
 }
 inline void fromGesture(const GestureComponent& g, Life& l) {
     l.gesture = g.gesture; l.gestureT = g.gestureT; l.gestureLen = g.gestureLen; l.gestureYaw = g.gestureYaw; l.gestureAt = g.gestureAt;
     l.approaching = g.approaching; l.apFrom = g.apFrom; l.apEnd = g.apEnd; l.apYaw = g.apYaw; l.apAngle = g.apAngle; l.apDur = g.apDur; l.apT = g.apT;
-    l.swatSide = g.swatSide; l.swatTarget = g.swatTarget; l.swat = g.swat;
+    l.swatSide = g.swatSide; l.swatTarget = g.swatTarget; l.swat = g.swat; l.markTree = g.markTree;
 }
 
 // Registers the module's ECS types (setup, before any save is read).
@@ -174,6 +181,7 @@ inline void registerTypes(aiverse::Simulation& sim) {
     sim.registerPersistentComponent<LineageComponent>("taiga.family.lineage", 1);
     sim.registerPersistentComponent<ActorComponent>("taiga.family.actor", 1);
     sim.registerPersistentComponent<GestureComponent>("taiga.family.gesture", 1);
+    sim.registerPersistentComponent<MarkComponent>("taiga.family.mark", 1);
 }
 // The tick's working view from the World: the lineage resource, every unit with an ActorComponent in its slot
 // (position and heading from its Transform) and the bear's gesture.
@@ -192,6 +200,14 @@ inline Life gatherLife(aiverse::Simulation& sim, aiverse::Entity bear) {
         a.b.p = {t->pos.x, t->pos.z}; a.b.yaw = t->yaw;
     });
     if (const auto* g = bear == aiverse::kNullEntity ? nullptr : w.tryGetConst<GestureComponent>(bear)) fromGesture(*g, l);
+    std::vector<std::pair<int64_t, Mark>> marks;
+    w.eachExistingConst<MarkComponent>([&](aiverse::Entity e, const MarkComponent& m) {
+        const auto* t = w.tryGetConst<aiverse::Transform>(e);
+        if (t) marks.push_back({m.order, Mark{{t->pos.x, t->pos.z}, m.yaw, e.packed()}});
+    });
+    std::stable_sort(marks.begin(), marks.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    l.marks.clear();
+    for (auto& [o, m] : marks) l.marks.push_back(m);
     return l;
 }
 // Writes the view back: the lineage resource, each live actor's component (its unit was synced before), the gesture.
@@ -215,6 +231,20 @@ inline void storeLife(aiverse::Simulation& sim, aiverse::Entity bear, const Life
     }
     auto& g = w.has<GestureComponent>(bear) ? w.get<GestureComponent>(bear) : w.add<GestureComponent>(bear);
     toGesture(l, g);
+    // marks: exactly the trees of l.marks carry a MarkComponent, in their order
+    std::vector<aiverse::Entity> drop;
+    w.eachExistingConst<MarkComponent>([&](aiverse::Entity e, const MarkComponent&) {
+        bool kept = false;
+        for (const auto& m : l.marks) kept |= m.tree == e.packed();
+        if (!kept) drop.push_back(e);
+    });
+    for (auto e : drop) w.remove<MarkComponent>(e);
+    for (size_t i = 0; i < l.marks.size(); ++i) {
+        const aiverse::Entity e = aiverse::Entity::fromPacked(l.marks[i].tree);
+        if (!l.marks[i].tree || !w.alive(e)) continue;
+        auto& m = w.has<MarkComponent>(e) ? w.get<MarkComponent>(e) : w.add<MarkComponent>(e);
+        m.order = int64_t(i); m.yaw = l.marks[i].yaw;
+    }
 }
 
 // dynasty.js succeed(): the chosen cub becomes the hero, keeps the marks and the settlement, adds the parent to history.

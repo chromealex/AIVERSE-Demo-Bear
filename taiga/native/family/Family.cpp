@@ -581,7 +581,7 @@ void scanTrees(Ctx& c) {
         for (const auto& m : c.l.marks)
             if (std::hypot(taiga::toWorldX(m.p.x.toDouble()) - a->x, taiga::toWorldZ(m.p.y.toDouble()) - a->z) < 4.5) return;
         if (d == best && tree && (a->x > tree->x || (a->x == tree->x && a->z > tree->z))) return;   // stable tie order
-        best = d; tree = a;
+        best = d; tree = a; v.treeE = e.packed();
     });
     if (!tree) return;
     v.treeHas = true;
@@ -652,7 +652,7 @@ void act(Ctx& c) {
             say(c, "Отступите на шаг и повернитесь к дереву");
             return;
         }
-        l.gesture = gMark; l.gestureLen = fx(132, 100); l.gestureAt = tree; l.gestureYaw = yaw;
+        l.gesture = gMark; l.gestureLen = fx(132, 100); l.gestureAt = tree; l.gestureYaw = yaw; l.markTree = c.r ? c.r->treeE : 0;
     } else return;
     l.gestureT = Fixed{};
 }
@@ -742,7 +742,7 @@ void gesture(Ctx& c) {
     if (before < at && l.gestureT >= at) {
         switch (l.gesture) {
         case gMark:
-            l.marks.push_back({l.gestureAt, st::towards(l.gestureAt, c.p.b.p)});
+            l.marks.push_back({l.gestureAt, st::towards(l.gestureAt, c.p.b.p), l.markTree});
             taiga::bus::add(c.game, c.sim, taiga::bus::kMarks, fx(1));
             say(c, "Дерево помечено · " + std::to_string(l.marks.size()) + (l.marks.size() <= 3 ? " из 3" : " из 12"), true);
             break;
