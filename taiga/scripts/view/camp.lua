@@ -1,0 +1,272 @@
+-- Тайга, stage 4: the camp HUD, the planning panel and the field book of the three.js original
+-- (docs/construction.js, docs/journal.js, docs/atlas.js), drawn from the view snapshots of taiga_construction and
+-- taiga_journeys. Presentation only: every change goes through rules commands (send / view.send), which the native
+-- modules validate in the simulation. Documents: ui/hud/camp.rml, plan.rml, book.rml.
+
+local fmt = string.format
+local planOpen, bookOpen, bookPage = false, false, "trips"
+local lastBook = nil
+local drag, lastAimSend, pendingAim = false, -1, nil
+local clock = 0
+
+-- ---------------------------------------------------------------- screen helpers
+local function project(x, z, y) local sx, sy, on = view.to_screen(x, z, y or 0) return sx, sy, on end
+
+-- Rotation of an "up" arrow on screen from one map point to another (the original rotates its arrows by the bearing).
+local function arrowStyle(from, to)
+    if not from or not to then return "" end
+    local ax, ay = project(from.x, from.z)
+    local bx, by = project(to.x, to.z)
+    if not ax or not bx then return "" end
+    local deg = math.deg(math.atan(bx - ax, -(by - ay)))
+    return fmt("transform: rotate(%.1fdeg);", deg)
+end
+
+-- Window points per RmlUi pixel: the documents get pointer positions in framebuffer pixels.
+local function pixelRatio()
+    local cam = view.camera()
+    if not cam or not cam.width then return 1 end
+    local sx = project(cam.x, cam.z)
+    if not sx or sx <= 0 then return 1 end
+    return cam.width / (2 * sx)
+end
+
+-- The ground point under a window point: Newton steps on view.to_screen around the bear (the original casts a ray
+-- against world.ground; the panel only aims within 6.7 m of the bear, where the ground is close to the bear's height).
+local function groundAt(px, py, start, y)
+    local x, z = start.x, start.z
+    for _ = 1, 8 do
+        local sx, sy = project(x, z, y)
+        local ex, ey = px - sx, py - sy
+        if ex * ex + ey * ey < 0.25 then break end
+        local ax, ay = project(x + 0.5, z, y)
+        local bx, by = project(x, z + 0.5, y)
+        local j11, j21 = (ax - sx) / 0.5, (ay - sy) / 0.5
+        local j12, j22 = (bx - sx) / 0.5, (by - sy) / 0.5
+        local det = j11 * j22 - j12 * j21
+        if math.abs(det) < 1e-6 then return nil end
+        x = x + (j22 * ex - j12 * ey) / det
+        z = z + (-j21 * ex + j11 * ey) / det
+    end
+    return {x = x, z = z}
+end
+
+-- ---------------------------------------------------------------- camp HUD (always on)
+local function campHud(c, j)
+    if not c then ui.set("camp_hidden", true) return end
+    local planning = c.plan and c.plan.open
+    ui.set("camp_hidden", planning or bookOpen)
+    ui.set("camp_menu", c.buildMenu and not c.working)
+    ui.set("camp_message", c.message or "")
+    ui.set("camp_arrow", c.target and not c.working)
+    ui.set("camp_arrow_style", c.target and arrowStyle(c.bear, c.targetAt) or "")
+    ui.set("camp_action", (c.action and c.action ~= "") and (c.action .. " · G") or "")
+    local g = j and j.guide or {}
+    ui.set("guide_shown", g.shown or false)
+    ui.set("guide_title", g.title or "")
+    ui.set("guide_task", (g.task or "") .. (g.distance and (" · " .. g.distance) or ""))
+    ui.set("guide_arrow", g.target or false)
+    ui.set("guide_arrow_style", g.target and arrowStyle(c.bear, g.at) or "")
+    ui.set("village_shown", c.village and not planning)
+    if c.village then
+        local dx, dz = c.villageAt.x - c.bear.x, c.villageAt.z - c.bear.z
+        local d = math.sqrt(dx * dx + dz * dz)
+        ui.set("village_arrow", d > 12)
+        ui.set("village_arrow_style", d > 12 and arrowStyle(c.bear, c.villageAt) or "")
+        ui.set("village_job", d > 12 and (math.ceil(d) .. " м") or (c.villageTask or "Обзор лагеря"))
+    end
+end
+
+-- ---------------------------------------------------------------- planning panel
+local function ghost(p)
+    local g = p.ghost
+    if not g then return end
+    local t = g.yaw * 2 * math.pi
+    local fx, fz = math.sin(t), math.cos(t)       -- forward (depth)
+    local rx, rz = math.cos(t), -math.sin(t)      -- right (width)
+    local y = (g.y or 0) + 0.06
+    local color = g.remove and 0xff7d5aa0 or (p.enabled and 0x9fe0a590 or 0xff8c6490)
+    local function corner(a, b) return g.x + fx * a + rx * b, y, g.z + fz * a + rz * b end
+    local d, w = g.depth, g.width
+    local verts = {}
+    local function tri(a1, b1, a2, b2, a3, b3)
+        for _, ab in ipairs({{a1, b1}, {a2, b2}, {a3, b3}}) do
+            local x, yy, z = corner(ab[1], ab[2])
+            verts[#verts + 1] = x; verts[#verts + 1] = yy; verts[#verts + 1] = z; verts[#verts + 1] = color
+        end
+    end
+    tri(-d, -w, d, -w, d, w)
+    tri(-d, -w, d, w, -d, w)
+    if g.work then  -- where the bear will stand: a small diamond
+        local s = 0.25
+        for _, q in ipairs({{s, 0, 0, s, -s, 0}, {s, 0, -s, 0, 0, -s}}) do
+            for k = 1, 5, 2 do
+                verts[#verts + 1] = g.work.x + q[k]; verts[#verts + 1] = y; verts[#verts + 1] = g.work.z + q[k + 1]
+                verts[#verts + 1] = 0xffe0a6c0
+            end
+        end
+    end
+    view.draw_ground(verts, {layer = 2})
+end
+
+local function planPanel(c)
+    local p = c and c.plan
+    local open = p and p.open or false
+    if open ~= planOpen then
+        planOpen = open
+        if open then ui.open("plan") else ui.close("plan"); drag = false end
+    end
+    if not open then return end
+    -- stock tray (queue())
+    local stock, short = {}, false
+    for i = 1, 3 do
+        local need = c.need[i] or 0
+        local orders = #c.orders > 0
+        stock[i] = {index = i - 1, name = c.resources[i], count = c.stock[i] .. (orders and ("/" .. need) or ""), short = need > c.stock[i]}
+    end
+    ui.set("plan_stock", stock)
+    ui.set("plan_stock_hint", #c.orders > 0 and "В запасе / нужно ещё · нажмите для поиска" or "Нажмите на материал, чтобы найти его")
+    local buttons = {}
+    for i = 1, 7 do
+        local on = p.kind == i - 1
+        buttons[i] = {index = i - 1, name = p.names[i], on = on, off = (i == 1 and p.denPlaced),
+                      icon = "../plan" .. (i - 1) .. (on and "_on" or "") .. ".png"}
+    end
+    ui.set("plan_buttons", buttons)
+    ui.set("plan_cost", p.cost or "")
+    ui.set("plan_info", p.info or "")
+    ui.set("plan_reason", p.reason or "")
+    ui.set("plan_bad", p.bad or false)
+    ui.set("plan_ok", p.ok or "")
+    ui.set("plan_enabled", p.enabled or false)
+    ui.set("plan_turns", p.turns or false)
+    ui.set("plan_orders_shown", #c.orders > 0)
+    ui.set("plan_orders", c.orders)
+    ui.set("plan_finish", "К стройке · " .. #c.orders)
+    ghost(p)
+    -- the original's planning view: closer, steeper camera over the bear
+    view.set_camera({x = c.bear.x, z = c.bear.z, pitch = 62, zoom = 10})
+    -- a drag on the ground re-aims at most ten times a second
+    if pendingAim and clock - lastAimSend >= 0.1 then
+        view.send("plan_aim", {at = pendingAim})
+        pendingAim, lastAimSend = nil, clock
+    end
+end
+
+local function aimAt(mx, my)
+    local c = view.native_snapshot("taiga_construction")
+    if not (c and c.plan and c.plan.open) then return end
+    local r = pixelRatio()
+    local hit = groundAt(mx / r, my / r, c.plan.aim, c.plan.ghost and c.plan.ghost.y or 0)
+    if hit then pendingAim = hit end
+end
+ui.on("aim_down", function(a) drag = true; aimAt(a[1], a[2]) end)
+ui.on("aim_move", function(a) if drag then aimAt(a[1], a[2]) end end)
+ui.on("aim_up", function() drag = false end)
+ui.on("confirm", function()
+    local c = view.native_snapshot("taiga_construction")
+    local p = c and c.plan
+    if not (p and p.open and p.enabled) then return end
+    if p.kind == 0 then  -- the den: taiga_survival marks the entrance there
+        view.send("build_den", {at = {x = p.aim.x, z = p.aim.z}})
+        view.send("plan_close", {})
+    else
+        view.send("plan_confirm", {})
+    end
+end)
+
+-- ---------------------------------------------------------------- field book
+local titles = {family = "Медвежий род", trips = "Карта угодий", skills = "Навыки медведя"}
+
+local function bookData(j)
+    ui.set("book_page", bookPage)
+    ui.set("book_title", titles[bookPage])
+    local f = view.native_snapshot("taiga_family") or {}
+    ui.set("book_generation", f.generation or "")
+    ui.set("family", {subtitle = f.subtitle or "", years = f.years or "", kills = f.kills or "", deeds = f.deeds or "",
+                      questTitle = f.questTitle or "", story = f.story or "", tasks = f.tasks or {}, inherit = f.inherit or {},
+                      tales = f.tales or {}, has_tales = f.tales ~= nil and #f.tales > 0})
+    if not j then return end
+    -- map: the baked atlas.png (north up, east right), 572 dp wide, 300 dp tall, scrolled to keep the bear in view
+    local size = j.mapSize or 192
+    local k = 572 / size
+    local function v(p) return (size - p.x) * k end
+    local top = math.max(300 - 572, math.min(0, 150 - v(j.bear)))
+    local function at(p) return fmt("left:%.0fdp;top:%.0fdp;", p.z * k, v(p) + top) end
+    local goals = {}
+    for i, g in ipairs(j.goals or {}) do
+        goals[i] = {index = i, id = g.id or "", label = tostring(i), title = g.title, detail = g.detail, reward = g.reward or "",
+                    style = at(g), off = j.blocked and not j.trip}
+    end
+    local huts = {}
+    for i, h in ipairs(j.huts or {}) do huts[i] = {index = i - 1, title = h.title, detail = h.detail, style = at(h)} end
+    local hot = {}
+    for i, a in ipairs(j.areas or {}) do hot[i] = {style = at(a)} end
+    ui.set("trips", {stats = j.tripStats, mapStyle = fmt("top:%.0fdp;", top), homeStyle = at(j.home), meStyle = at(j.bear),
+                     goals = goals, huts = huts, areas = hot, alert = j.alert, active = j.trip})
+    local list = {}
+    for i, s in ipairs(j.skills or {}) do
+        list[i] = {name = s.name, points = s.points, effect = s.effect, hint = s.hint, style = fmt("width:%.0f%%;", (s.fill or 0) * 100)}
+    end
+    ui.set("skills", {list = list, scentButton = j.scentButton, localGame = j.localGame})
+end
+
+local function openBook(on)
+    if on == bookOpen then return end
+    bookOpen = on
+    if on then
+        bookData(view.native_snapshot("taiga_journeys"))
+        ui.open("book")
+        view.ui_call("game.pause")
+    else
+        ui.close("book")
+        view.ui_call("game.resume")
+    end
+end
+ui.on("book_close", function() openBook(false) end)
+ui.on("book_page", function(a) bookPage = a[1]; bookData(view.native_snapshot("taiga_journeys")) end)
+ui.on("trip_pick", function(a)
+    local j = view.native_snapshot("taiga_journeys")
+    if not j then return end
+    if j.trip then view.send("trip_navigate", {hut = -1}); openBook(false); return end
+    local g = j.goals[a[1]]
+    if g and not j.blocked then view.send("trip_" .. g.id, {}); openBook(false) end
+end)
+ui.on("trip_cancel", function() view.send("trip_cancel", {}) end)
+ui.on("hut_pick", function(a)
+    local j = view.native_snapshot("taiga_journeys")
+    local h = j and j.huts and j.huts[a[1] + 1]
+    view.send("trip_navigate", {hut = (h and h.active) and -1 or a[1]})
+    openBook(false)
+end)
+ui.on("track", function() view.send("trip_track", {}); openBook(false) end)
+
+-- Esc / Android Back: close the book or the panel first (the original's Escape in planning and in the dialog).
+ui.on("back", function()
+    if bookOpen then openBook(false) return true end
+    if planOpen then view.send("plan_close", {}) return true end
+    return false
+end)
+
+-- ---------------------------------------------------------------- frame
+for k, v in pairs({camp_hidden = true, camp_menu = false, camp_message = "", camp_arrow = false, camp_arrow_style = "",
+                   camp_action = "", guide_shown = false, guide_title = "", guide_task = "", guide_arrow = false,
+                   guide_arrow_style = "", village_shown = false, village_arrow = false, village_arrow_style = "", village_job = "",
+                   plan_stock = {}, plan_stock_hint = "", plan_buttons = {}, plan_cost = "", plan_info = "", plan_reason = "",
+                   plan_bad = false, plan_ok = "", plan_enabled = false, plan_turns = false, plan_orders_shown = false,
+                   plan_orders = {}, plan_finish = "", book_page = bookPage, book_title = "", book_generation = "",
+                   family = {tasks = {}, inherit = {}, tales = {}}, trips = {goals = {}, huts = {}, areas = {}},
+                   skills = {list = {}}}) do ui.set(k, v) end
+ui.open("camp")
+view.on_frame(function(dt)
+    clock = clock + (dt or 0)
+    local c = view.native_snapshot("taiga_construction")
+    local j = view.native_snapshot("taiga_journeys")
+    if j then
+        if lastBook ~= nil and j.book ~= lastBook then openBook(not bookOpen) end
+        lastBook = j.book
+    end
+    campHud(c, j)
+    planPanel(c)
+    if bookOpen then bookData(j) end
+end)

@@ -181,6 +181,7 @@ public:
         const m::P from = home(game, sim, *me);
         out.set("home", mapPoint(j.atlas.trip.active ? j.atlas.trip.originX : from.x, j.atlas.trip.active ? j.atlas.trip.originZ : from.z));
         out.set("bear", mapPoint(me->x, me->z));
+        out.set("mapSize", Json::number(game.mapData()["size"][size_t(0)].integer(192)));
         Json goals = Json::array();
         if (j.atlas.trip.active) {
             const auto r = t::route(j.atlas, {me->x, me->z, Real{}, false, false});

@@ -279,6 +279,7 @@ public:
             if (p.ghostShown) {
                 Json g = mapPoint(p.ghost.x, p.ghost.z);
                 g.set("yaw", num(m::engineYawFromRadians(p.ghost.yaw)));
+                g.set("y", num(q.ground(p.ghost.x, p.ghost.z)));
                 g.set("depth", num(b::depth(p.ghost.kind)));
                 g.set("width", num(b::width(p.ghost.kind)));
                 g.set("remove", Json::fromBool(p.ghostRemove));
