@@ -2,9 +2,11 @@
 // on the engine's quest-journal package. Skills grow from what the bear does (swim, run, dig/build, mark trees,
 // catch) and are published as taiga_skill_* for the modules that apply them. Expeditions start with the rules
 // commands trip_<trail> and end with trip_cancel or by returning to the start with the trail's reward.
-// Bus (TaigaBus.h): reads taiga_fish, taiga_game, taiga_marks, taiga_alert, taiga_sleeping, taiga_lost, taiga_hunting,
-// taiga_den*, taiga_village*; writes taiga_skill_*, taiga_trip, taiga_trip_x/z (the guide arrow), taiga_trip_count;
-// consumes its mailbox taiga_scoops; sends rewards to taiga_construction's taiga_stock_add_*.
+// Other modules (no trigger variables between modules): publishes Skills on the bear, the Trip resource and the
+// HuntArea entities (Components.h), sends expedition rewards to taiga_construction's BuilderData::stockAdd and takes
+// strength strokes from JourneyData::scoops. Keys J / X / N arrive as this module's command. Until stages 2 and 3
+// publish their components it reads their trigger variables (TaigaBus.h: fish, game, marks, alert, sleeping, lost,
+// hunting, surge, den, scent).
 // State (Ecs.h): JourneyData on the bear entity, hunting areas as "hunt_area" entities with HuntArea.
 #include "Ecs.h"
 #include "Guide.h"
@@ -24,15 +26,17 @@ namespace sk = taiga::skills;
 namespace m = taiga::m;
 namespace bus = taiga::bus;
 
-constexpr const char* kTrip = "taiga_trip";            // 0 none, 1 + trail
-constexpr const char* kTripStage = "taiga_trip_stage"; // quest stage of the route
-constexpr const char* kTripX = "taiga_trip_x", *kTripZ = "taiga_trip_z";
-constexpr const char* kTripCount = "taiga_trip_count";
-constexpr const char* kScoops = "taiga_scoops";
-constexpr const char* kStockAdd[3] = {"taiga_stock_add_logs", "taiga_stock_add_branches", "taiga_stock_add_grass"};
+// The module's command (rules.json) carries the game keys (game.json topDown.moduleActions): param = key.
+enum Key : int { kKeyJournal = 0, kKeyExpeditions = 1, kKeyTrack = 2 };
 
 class TaigaJourneys final : public NativeModule {
 public:
+    // J / X / N (game.json topDown.moduleActions → this module's command): kept on the bear for the tick
+    void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) const override {
+        if (c.player != 1 || c.param < 0 || c.param > kKeyTrack) return;
+        const Entity hero = taiga::findBear(game, sim);
+        if (hero != kNullEntity) t::data(sim, hero).keys |= 1u << c.param;
+    }
     void setup(GameCore& game, Simulation& sim, NativeState&, const Json&) const override {
         if (game.rules().findType("hunt_area") < 0) throw std::runtime_error("native module 'taiga_journeys': rules type 'hunt_area' is missing");
         t::registerComponents(sim);
@@ -70,7 +74,7 @@ public:
         }
         for (const auto& msg : notes.messages) game.postMessage(sim, 1, msg, {}, 4.4f);
         t::store(game, sim, frame, hero, j);
-        publish(game, sim, j, *me, guideOf(game, sim, j, {me->x, me->z, Real{}, false, false}));
+        publish(game, sim, j, *me);
         return ok;
     }
 
@@ -94,7 +98,7 @@ public:
         const int64_t fish = bus::get(game, sim, bus::kFish).floorInt(), meat = bus::get(game, sim, bus::kGame).floorInt();
         const int64_t marks = bus::get(game, sim, "taiga_marks").floorInt();
         if (!j.seen) { j.fishSeen = fish; j.gameSeen = meat; j.marksSeen = marks; j.seen = true; }
-        const Real scoops = bus::take(game, sim, kScoops);
+        const Real scoops = std::exchange(t::data(sim, hero).scoops, Real{});
         std::vector<std::string> notes;
         auto train = [&](int s, Real value) {
             const int lvl = sk::train(j.skills, s, value);
@@ -136,10 +140,11 @@ public:
         // opens the book on a change of the press counters).
         // (main.js keydown: not while the planning panel or the camp overview takes the keys; in the book only J / X)
         {
-            const int modal = bus::get(game, sim, "taiga_modal").floorInt();
-            const bool free = modal != 2 && !bus::flag(game, sim, "taiga_planning");
-            const bool n = taiga::hero::key(game, sim, "track"), jk = taiga::hero::key(game, sim, "journal"),
-                       x = taiga::hero::key(game, sim, "expeditions");
+            const auto* bd = sim.world().tryGet<taiga::build::BuilderData>(hero);
+            const int modal = bd ? bd->modal : 0;
+            const bool free = modal != 2 && !(bd && bd->plan);
+            const uint32_t keys = std::exchange(t::data(sim, hero).keys, 0u);
+            const bool n = keys & (1u << kKeyTrack), jk = keys & (1u << kKeyJournal), x = keys & (1u << kKeyExpeditions);
             if (n && free && modal == 0) { j.tracking = !j.tracking; j.waypoint = false; }
             if (jk && free) ++j.bookPresses;
             if (x && free) ++j.tripPresses;
@@ -150,14 +155,14 @@ public:
         if (!paused && !bus::flag(game, sim, bus::kAlert)) t::step(world(game, sim, frame), j.atlas, b, dt, caught, sim.tick(), out);
         if (out.completed) {
             const auto& def = t::trails()[size_t(out.trail)];
-            for (int i = 0; i < 3; ++i) if (def.reward[size_t(i)]) bus::add(game, sim, kStockAdd[i], m::num(def.reward[size_t(i)]));
+            for (int i = 0; i < 3; ++i) taiga::build::builder(sim, hero).stockAdd[i] += def.reward[size_t(i)];
             train(def.skill, 20_fx);
         }
         for (const auto& msg : out.messages) game.postMessage(sim, 1, msg, {}, 4.4f);
         for (const auto& msg : notes) game.postMessage(sim, 1, msg, {}, 4.4f);
         t::checkWaypoint(j, huts(game, sim), *me);
         t::store(game, sim, frame, hero, j);
-        publish(game, sim, j, *me, guideOf(game, sim, j, b));
+        publish(game, sim, j, *me);
     }
 
     // The guide line, the field book's expedition and skill pages (atlas.js) for scripts/view/camp.lua.
@@ -269,8 +274,8 @@ private:
     static m::P home(GameCore& game, Simulation& sim, m::P) {
         const auto frame = taiga::site::Frame::of(game);  // bus positions are map metres
         if (bus::flag(game, sim, bus::kDenReady)) return frame.toWorld({bus::get(game, sim, bus::kDenX), Real{}, bus::get(game, sim, bus::kDenZ)});
-        if (bus::flag(game, sim, "taiga_village"))
-            return frame.toWorld({bus::get(game, sim, "taiga_village_x"), Real{}, bus::get(game, sim, "taiga_village_z")});
+        if (const auto* v = sim.world().resourceConst<taiga::stage4::Village>(); v && v->founded)
+            return frame.toWorld({v->x, Real{}, v->z});
         return {Real{}, Real{}};
     }
     static t::World world(GameCore& game, Simulation& sim, const taiga::site::Frame& f) {
@@ -298,38 +303,28 @@ private:
     static t::Guide guideOf(GameCore& game, Simulation& sim, const t::Journeys& j, const t::BearState& b) {
         return t::guide(j, b, bus::flag(game, sim, bus::kAlert), scentOf(game, sim), j.skills.levelOf(sk::kScent));
     }
-    static void publish(GameCore& game, Simulation& sim, const t::Journeys& j, m::P me, const t::Guide& g) {
+    static void publish(GameCore& game, Simulation& sim, const t::Journeys& j, m::P me) {
         const auto frame = taiga::site::Frame::of(game);
-        bus::set(game, sim, "taiga_guide", g.target ? 1_fx : Real{});
-        if (g.target) {
-            const Vec3 at = frame.toMap(g.at.x, g.at.z);
-            bus::set(game, sim, "taiga_guide_x", at.x);
-            bus::set(game, sim, "taiga_guide_z", at.z);
+        auto& w = sim.world();
+        Entity hero = taiga::findBear(game, sim);
+        if (hero != kNullEntity) {
+            if (!w.has<taiga::stage4::Skills>(hero)) w.add<taiga::stage4::Skills>(hero);
+            auto& skills = w.get<taiga::stage4::Skills>(hero);
+            for (int s = 0; s < sk::kSkills; ++s) skills.level[s] = j.skills.levelOf(s);
+            taiga::hero::hold(sim, hero).swimming = j.skills.levelOf(sk::kSwimming);
         }
-        bus::set(game, sim, "taiga_tracking", j.tracking ? 1_fx : Real{});
-        const size_t before = size_t(bus::get(game, sim, "taiga_areas").floorInt());
-        bus::set(game, sim, "taiga_areas", m::num(int64_t(j.areas.size())));
-        for (size_t i = 0; i < j.areas.size(); ++i) {
-            const auto& a = j.areas[i];
-            const Vec3 at = frame.toMap(a.x, a.z);
-            bus::set(game, sim, taiga::areas::var(i, "x").c_str(), at.x);
-            bus::set(game, sim, taiga::areas::var(i, "z").c_str(), at.z);
-            bus::set(game, sim, taiga::areas::var(i, "load").c_str(), m::num((a.load * 100_fx).floorInt()));
-            bus::set(game, sim, taiga::areas::var(i, "fish").c_str(), a.fish ? 1_fx : Real{});
-        }
-        for (size_t i = j.areas.size(); i < before; ++i) bus::set(game, sim, taiga::areas::var(i, "load").c_str(), Real{});
-        for (int s = 0; s < sk::kSkills; ++s) bus::set(game, sim, sk::defs()[size_t(s)].bus, m::num(j.skills.levelOf(s)));
-        const auto& trip = j.atlas.trip;
-        bus::set(game, sim, kTrip, trip.active ? m::num(trip.trail + 1) : Real{});
-        bus::set(game, sim, kTripStage, m::num(trip.active ? t::stageOf(j.atlas) : 0));
-        int64_t total = 0;
-        for (auto c : j.atlas.counts) total += c;
-        bus::set(game, sim, kTripCount, m::num(total));
-        if (trip.active) {
+        auto* trip = w.resource<taiga::stage4::Trip>();
+        if (!trip) trip = &w.setResource<taiga::stage4::Trip>(taiga::stage4::Trip{});
+        const auto& now = j.atlas.trip;
+        trip->trail = now.active ? int32_t(now.trail) : -1;
+        trip->stage = now.active ? int32_t(t::stageOf(j.atlas)) : 0;
+        trip->count = 0;
+        for (auto c : j.atlas.counts) trip->count += c;
+        trip->x = trip->z = Real{};
+        if (now.active) {
             const auto r = t::route(j.atlas, {me.x, me.z, Real{}, false, false});
-            const Vec3 at = frame.toMap(r.at.x, r.at.z);  // bus positions: map metres
-            bus::set(game, sim, kTripX, at.x);
-            bus::set(game, sim, kTripZ, at.z);
+            const Vec3 at = frame.toMap(r.at.x, r.at.z);
+            trip->x = at.x; trip->z = at.z;
         }
     }
 };

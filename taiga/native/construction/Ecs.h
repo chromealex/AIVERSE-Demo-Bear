@@ -9,6 +9,7 @@
 //   - supply nodes are entities of the supply_* types with the engine's ResourceStock and SupplyData.
 // Registered as persistent components in setup (saved, hashed, rolled back with the World).
 #pragma once
+#include "Components.h"
 #include "Settlement.h"
 #include "../core/TaigaWorld.h"
 #include "../shared/TaigaSite.h"
@@ -55,7 +56,11 @@ struct BuilderData {
     int64_t townPresses = 0;           // M presses (the view toggles the camp overview on a change)
     int64_t nodesCell = INT64_MIN;     // the 7 m cell the supply nodes were made for
     bool nodesDirty = true;
-    bool working = false;              // last taiga_working written
+    bool working = false;              // last BearHold::working written (stage 2 writes it for the den job)
+    int32_t modal = 0;                 // the view's modal screen (ui_mode): 0 none, 1 field book, 2 camp overview
+    // inboxes, consumed by taiga_construction each tick
+    uint32_t keys = 0;                 // bits of the module command params pressed since the last tick (G 0, V 1, M 2, B 3)
+    int64_t stockAdd[kResources] = {}; // materials sent to the camp (expedition rewards, taiga_journeys)
     int64_t hintHash = 0, hintTick = 0;
     bool hudTarget = false;
     aiverse::Real hudX{}, hudZ{};
@@ -65,7 +70,7 @@ struct BuilderData {
 inline void io(aiverse::Archive& a, BuilderData& v) {
     a(v.year, v.focus, v.seek, v.job, v.jobLot, v.jobKind, v.jobCell, v.jobElapsed, v.overflowSeen, v.jobAngle, v.walking, v.path,
       v.plan, v.planKind, v.aimX, v.aimZ, v.aimYaw, v.used, v.labor, v.pinned, v.pinX, v.pinZ, v.pinYaw, v.townPresses,
-      v.nodesCell, v.nodesDirty, v.working, v.hintHash, v.hintTick, v.hudTarget, v.hudX, v.hudZ, v.legacy, v.legacyDone);
+      v.nodesCell, v.nodesDirty, v.working, v.modal, v.keys, v.stockAdd, v.hintHash, v.hintTick, v.hudTarget, v.hudX, v.hudZ, v.legacy, v.legacyDone);
 }
 
 // The family camp (village.js `v`) on the camp entity; its communal stock is the entity's engine Inventory.
@@ -100,6 +105,7 @@ inline void registerComponents(aiverse::Simulation& sim) {
     sim.registerPersistentComponent<BuilderData>("taiga.construction.builder", 1);
     sim.registerPersistentComponent<CampData>("taiga.construction.camp", 1);
     sim.registerPersistentComponent<SupplyData>("taiga.construction.supply", 1);
+    taiga::stage4::registerCamp(sim);
 }
 
 // Rules resource index of each of the camp's resources (-1 when the rules lack it).

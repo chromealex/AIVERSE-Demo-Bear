@@ -3,6 +3,7 @@
 // pressure of hunting and fishing) is an entity of type "hunt_area" with a Transform and HuntArea. The expedition
 // logic (Expeditions.h, Skills.h, Guide.h) works on a Journeys value for one tick: load() / store().
 #pragma once
+#include "Components.h"
 #include "Persist.h"
 #include "../core/TaigaWorld.h"
 #include "../shared/TaigaSite.h"
@@ -30,6 +31,9 @@ struct JourneyData {
     bool waypoint = false;
     aiverse::Real waypointX{}, waypointZ{};
     int64_t bookPresses = 0, tripPresses = 0;
+    // inboxes, consumed by taiga_journeys each tick
+    uint32_t keys = 0;                 // bits of the module command params pressed since the last tick (J 0, X 1, N 2)
+    aiverse::Real scoops{};            // strokes of building and digging (taiga_construction): strength practice
     // where the bear was last tick (distance travelled)
     bool bearSeen = false;
     aiverse::Real bearX{}, bearZ{};
@@ -38,16 +42,16 @@ inline void io(aiverse::Archive& a, JourneyData& v) {
     a(v.practice, v.counts, v.sites, v.trip);
     aiverse::lib::mechanics::io(a, v.log);
     a(v.fishSeen, v.gameSeen, v.marksSeen, v.seen, v.tracking, v.areasYear, v.waypoint, v.waypointX, v.waypointZ,
-      v.bookPresses, v.tripPresses, v.bearSeen, v.bearX, v.bearZ);
+      v.bookPresses, v.tripPresses, v.keys, v.scoops, v.bearSeen, v.bearX, v.bearZ);
 }
 
-// A hunting area on its entity (world metres; the Transform holds the map position).
-struct HuntArea { int64_t order = 0; aiverse::Real x{}, z{}; bool fish = false; aiverse::Real load{}; };
-inline void io(aiverse::Archive& a, HuntArea& v) { a(v.order, v.x, v.z, v.fish, v.load); }
+// A hunting area on its entity: public, Components.h.
+using HuntArea = taiga::stage4::HuntArea;
+static_assert(skills::kSkills == taiga::stage4::kSkillCount);
 
 inline void registerComponents(aiverse::Simulation& sim) {
     sim.registerPersistentComponent<JourneyData>("taiga.journeys.bear", 1);
-    sim.registerPersistentComponent<HuntArea>("taiga.journeys.area", 1);
+    taiga::stage4::registerJourneys(sim);
 }
 
 inline JourneyData& data(aiverse::Simulation& sim, aiverse::Entity bear) {

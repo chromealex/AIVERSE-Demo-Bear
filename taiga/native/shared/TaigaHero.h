@@ -1,10 +1,10 @@
-// The bear as the player's top-down hero, seen from the stage 4 modules: the game keys it owns (G labor, V plan,
-// J journal, N track, X expeditions, M town through taiga_core's taiga_key_* mailboxes), the stick it is
+// The bear as the player's top-down hero, seen from the stage 4 modules: what holds it (taiga::BearHold), the stick it is
 // steered with (DirectControlPilot.input), and placing it by hand while a job or the planning panel holds it
 // (the original's p.x / p.z / p.yaw writes in building.js and construction.js).
 #pragma once
 #include "TaigaMath.h"
 #include "TaigaSite.h"
+#include "../core/Components.h"
 #include "engine/game/Components.h"
 #include "engine/game/DirectControl.h"
 #include "engine/game/GameCore.h"
@@ -16,15 +16,12 @@ namespace taiga::hero {
 using aiverse::Real;
 using aiverse::Vec3;
 
-// Was the game key `name` (core/TaigaWorld.h kKeys: game.json topDown.moduleActions → taiga_core → the GameCore var
-// taiga_key_<name>) pressed since the last tick? The owning module consumes it (reads, then resets it to 0).
-inline bool key(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
-    const std::string var = taiga::keyVar(name);
-    auto& vars = game.state(sim).trig.vars;
-    const auto it = vars.find(var);
-    if (it == vars.end() || it->second == aiverse::Real{}) return false;
-    game.setVar(sim, var, aiverse::Real{});
-    return true;
+// taiga::BearHold on the bear (core/Components.h): what this stage tells the controller (busy, planning, working,
+// swimming); added on first use.
+inline taiga::BearHold& hold(aiverse::Simulation& sim, aiverse::Entity bear) {
+    auto& w = sim.world();
+    if (!w.has<taiga::BearHold>(bear)) w.add<taiga::BearHold>(bear);
+    return w.get<taiga::BearHold>(bear);
 }
 // The stick of player 1 (empty input when the game has no direct control).
 inline aiverse::direct_control::Input stick(aiverse::Simulation& sim, uint8_t player = 1) {

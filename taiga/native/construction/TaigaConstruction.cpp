@@ -4,9 +4,11 @@
 // is ECS state (Ecs.h): lots, the family camp and supply nodes are entities of the rules types with engine components
 // (Construction, Footprint, Inventory, ResourceStock) and the module's LotData / CampData / SupplyData; the stock is the
 // player economy; the bear's job and planning panel are BuilderData on the bear.
-// Bus (TaigaBus.h): reads taiga_food, taiga_food_overflow, taiga_winters, taiga_sleeping, taiga_hunting, taiga_lost,
-// taiga_den*, taiga_skill_strength; writes taiga_insulation, taiga_resting, taiga_sheltered, taiga_village* (map metres),
-// taiga_stock_*, taiga_build_*; sends cache meals to the mailbox taiga_food_add and strokes to taiga_scoops.
+// Other modules (no trigger variables between modules): writes taiga::BearHold busy / planning / working on the bear,
+// CampEffect on the bear, the Village resource and the CampTask orders of the family members (Components.h); reads
+// Skills (taiga_journeys) and the crew's CampTask. Keys G / V / M / B arrive as this module's command. Until stages 2
+// and 3 publish their components it still reads their trigger variables (TaigaBus.h: food, winters, sleeping, lost,
+// hunting, den) and sends cache meals to taiga_food_add.
 #include "Ecs.h"
 #include "../journeys/Ecs.h"
 #include "Planning.h"
@@ -26,14 +28,9 @@ namespace b = taiga::build;
 namespace m = taiga::m;
 
 // Bus names owned by this module (others are in TaigaBus.h).
-constexpr const char* kStock[3] = {"taiga_stock_logs", "taiga_stock_branches", "taiga_stock_grass"};
-constexpr const char* kStockAdd[3] = {"taiga_stock_add_logs", "taiga_stock_add_branches", "taiga_stock_add_grass"};  // mailboxes (expedition rewards, fallen trees)
-constexpr const char* kBuildProgress = "taiga_build_progress";   // 0..100 of the active order
-constexpr const char* kBuildTarget = "taiga_build_target";       // 0/1, with _x / _z: where the arrow points
-constexpr const char* kBuildOrders = "taiga_build_orders";       // queued orders
-constexpr const char* kVillage = "taiga_village", *kVillageX = "taiga_village_x", *kVillageZ = "taiga_village_z";
-constexpr const char* kScoops = "taiga_scoops";                  // mailbox of taiga_journeys (strength practice)
-constexpr const char* kFoodAdd = taiga::bus::kFoodAdd;
+constexpr const char* kFoodAdd = taiga::bus::kFoodAdd;          // stage 2's meal mailbox (until its inbox component)
+// The module's command (rules.json) carries the game keys (game.json topDown.moduleActions): param = key.
+enum Key : int { kKeyLabor = 0, kKeyPlan = 1, kKeyTown = 2, kKeyBuild = 3 };
 
 class TaigaConstruction final : public NativeModule {
 public:
@@ -50,6 +47,13 @@ public:
         // economy (rules resources, starting 3 / 5 / 4 as in the original), the bear's work a component.
         b::registerComponents(sim);
         (void)state; (void)config;
+    }
+
+    // G / V / M / B (game.json topDown.moduleActions → this module's command): kept on the bear for the tick
+    void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) const override {
+        if (c.player != 1 || c.param < 0 || c.param > kKeyBuild) return;
+        const Entity hero = taiga::findBear(game, sim);
+        if (hero != kNullEntity) b::builder(sim, hero).keys |= 1u << c.param;
     }
 
     bool scriptCommand(GameCore& game, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) const override {
@@ -70,7 +74,7 @@ public:
             return i < 0 || size_t(i) >= cmd.args.size() ? d : cmd.args[size_t(i)];
         };
         if (def.id == "ui_mode") {   // the view's modal screens: 0 none, 1 the field book, 2 the camp overview
-            taiga::bus::set(game, sim, "taiga_modal", Real::fromInt(int(arg("mode", 0))));
+            b::builder(sim, hero).modal = int(arg("mode", 0));
             return true;
         }
         if (def.id == "legacy_chunk" || def.id == "legacy_end") return legacy(game, sim, hero, def, cmd);
@@ -137,32 +141,30 @@ public:
         b::Settlement s = b::load(game, sim, hero);
         b::Outcome out;
         namespace bus = taiga::bus;
-        for (int i = 0; i < 3; ++i) {
-            const Real add = bus::take(game, sim, kStockAdd[i]);
-            if (add > Real{}) s.stock[size_t(i)] += add.floorInt();
+        {
+            auto& bd = b::builder(sim, hero);
+            for (int i = 0; i < b::kResources; ++i) { if (bd.stockAdd[i] > 0) s.stock[size_t(i)] += bd.stockAdd[i]; bd.stockAdd[i] = 0; }
         }
         const auto in = taiga::hero::stick(sim);
         // Moving: the player steers (building.js: |forward| + |turn| > .12 stops the job).
         const bool moving = in.moveMag > 0;
         // main.js keydown: the overview takes every key (V / M close it), the planning panel takes V and its own
         // keys, the open field book only J / X (taiga_journeys); the rest are the actions of the free bear.
-        const int modal = taiga::bus::get(game, sim, "taiga_modal").floorInt();
-        const bool laborKey = taiga::hero::key(game, sim, "labor"), vKey = taiga::hero::key(game, sim, "plan"),
-                   mKey = taiga::hero::key(game, sim, "town");
+        const int modal = b::builder(sim, hero).modal;
+        const uint32_t keys = std::exchange(b::builder(sim, hero).keys, 0u);
+        const bool laborKey = keys & (1u << kKeyLabor), vKey = keys & (1u << kKeyPlan), mKey = keys & (1u << kKeyTown),
+                   bKey = keys & (1u << kKeyBuild);
         const bool labor = laborKey && modal == 0 && !s.plan;
         const bool planKey = vKey && modal == 0;
         // M: the family camp overview (construction.js enterTown / exitTown), toggled by the view script on a change
         if ((mKey && modal != 1 && !s.plan) || (vKey && modal == 2)) b::builder(sim, hero).townPresses += 1;
-        // B (taiga_key_build): before the den has a site it opens the plan (main.js: input.build && !calendar.site()),
-        // inside the plan it closes it (construction.js key); otherwise it is taiga_survival's den action.
+        // B (sent to this module and to taiga_survival): before the den has a site it opens the plan (main.js:
+        // input.build && !calendar.site()), inside the plan it closes it (construction.js key); otherwise it is
+        // taiga_survival's den action (that module drops it while the plan or a modal screen is open).
         bool bOpen = false, bClose = false;
-        {
-            static const std::string bVar = taiga::keyVar("build");
-            if (bus::flag(game, sim, bVar.c_str()) && (s.plan || !den(game, sim).placed)) {
-                game.setVar(sim, bVar, Real{});
-                bClose = s.plan;
-                bOpen = !s.plan && modal == 0;
-            }
+        if (bKey && (s.plan || !den(game, sim).placed)) {
+            bClose = s.plan;
+            bOpen = !s.plan && modal == 0;
         }
 
         // The family camp (village.js step) runs every tick, the planning panel included.
@@ -171,19 +173,8 @@ public:
             const b::VillageFacts vf = villageFacts(game, sim, s);
             b::villageStep(s, s.camp, query(game, sim, frame), s.plan || s.job != b::Job::None ? pinned(sim, hero, *bear) : *bear,
                            den(game, sim), vf, sim.dt(), out, vo);
-            namespace bus = taiga::bus;
-            bus::set(game, sim, "taiga_den_help", vo.denHelp);
-            for (int i = 0; i < b::kWorkers; ++i) {
-                const auto& w = s.camp.crew[size_t(i)];
-                const std::string p = "taiga_worker" + std::to_string(i) + "_";
-                const Vec3 to = frame.toMap(w.tx, w.tz), face = frame.toMap(w.fx, w.fz);
-                bus::set(game, sim, (p + "task").c_str(), m::num(w.task));
-                bus::set(game, sim, (p + "x").c_str(), to.x);
-                bus::set(game, sim, (p + "z").c_str(), to.z);
-                bus::set(game, sim, (p + "face").c_str(), w.face ? 1_fx : Real{});
-                bus::set(game, sim, (p + "face_x").c_str(), face.x);
-                bus::set(game, sim, (p + "face_z").c_str(), face.z);
-            }
+            village(sim).denHelp = vo.denHelp;
+            orders(game, sim, frame, s);
             for (const auto& r : vo.reports) { out.story = r; out.storySeconds = 4; }
             if (vo.lotsChanged) out.sitesChanged = true;
         }
@@ -214,15 +205,14 @@ public:
                 const Real step = m::k(2.4) * sim.dt();
                 b::nudge(me, s, forward * step, -turn * step);
             }
-            bus::set(game, sim, taiga::kVarPlanning, s.plan ? 1_fx : Real{});
-            bus::set(game, sim, taiga::kVarBusy, Real{});
+            { auto& h = taiga::hero::hold(sim, hero); h.planning = s.plan; h.busy = false; }
             apply(game, sim, hero, frame, s, out);
             return;
         }
         // construction.js update(): building.update runs only while the den is not being dug (busy = !work && ...).
         if (bus::get(game, sim, "taiga_den_job") != Real{}) {
-            bus::set(game, sim, taiga::kVarBusy, Real{});
-            bus::set(game, sim, kBuildTarget, Real{});
+            { auto& h = taiga::hero::hold(sim, hero); h.planning = false; h.busy = false; }
+            b::builder(sim, hero).hudTarget = false;
             apply(game, sim, hero, frame, s, out);
             return;
         }
@@ -249,26 +239,24 @@ public:
         if (out.pose) pin(sim, hero, {(*out.pose)[0], (*out.pose)[1], (*out.pose)[2]});
         else if (!held || s.job == b::Job::None) pin(sim, hero, *bear);
 
-        // Bus outputs. taiga_core reads busy / planning: main.js steps the controller with no input while a job
-        // runs (build.update returned busy) and not at all while the planning panel is open.
-        bus::set(game, sim, taiga::kVarBusy, s.job != b::Job::None ? 1_fx : Real{});
-        // p.working = !!job (building.js), written on a change only: taiga_survival writes it for the den job
-        if (const bool working = s.job != b::Job::None; working != b::builder(sim, hero).working) {
-            bus::set(game, sim, taiga::kVarWorking, working ? 1_fx : Real{});
-            b::builder(sim, hero).working = working;
+        // The controller (taiga::BearHold): main.js steps it with no input while a job runs (build.update returned
+        // busy) and not at all while the planning panel is open.
+        {
+            auto& h = taiga::hero::hold(sim, hero);
+            h.busy = s.job != b::Job::None;
+            h.planning = s.plan;
+            // p.working = !!job (building.js), written on a change only: taiga_survival writes it for the den job
+            if (const bool working = s.job != b::Job::None; working != b::builder(sim, hero).working) {
+                h.working = working;
+                b::builder(sim, hero).working = working;
+            }
         }
-        bus::set(game, sim, taiga::kVarPlanning, s.plan ? 1_fx : Real{});
-        bus::set(game, sim, bus::kInsulation, m::num(out.insulation));
-        bus::set(game, sim, bus::kResting, out.resting ? 1_fx : Real{});
-        bus::set(game, sim, bus::kSheltered, out.sheltered ? 1_fx : Real{});
+        {
+            auto& fx = effect(sim, hero);
+            fx.insulation = out.insulation; fx.resting = out.resting; fx.sheltered = out.sheltered;
+        }
         if (out.foodAdd > Real{}) bus::add(game, sim, kFoodAdd, out.foodAdd);
-        if (out.scoops > 0) bus::add(game, sim, kScoops, m::num(out.scoops));
-        bus::set(game, sim, kBuildTarget, hud.target ? 1_fx : Real{});
-        bus::set(game, sim, "taiga_build_target_x", hud.targetAt.x);
-        bus::set(game, sim, "taiga_build_target_z", hud.targetAt.z);
-        const int active = b::pending(s, {bear->x, bear->z});
-        bus::set(game, sim, kBuildProgress, active >= 0 ? s.lots[size_t(active)].progress * 100_fx : Real{});
-        bus::set(game, sim, kBuildOrders, m::num(int64_t(b::orders(s).size())));
+        if (out.scoops > 0) taiga::trips::data(sim, hero).scoops += m::num(out.scoops);
         // The hint line changes rarely: post it as a message when it does (HUD documents show the counters).
         const std::string line = hud.message + (hud.action.empty() ? "" : " · G · " + hud.action);
         uint64_t fnv = 1469598103934665603ull;  // FNV-1a: the same on every platform (the value is in the hashed state)
@@ -430,7 +418,7 @@ private:
         f.overflow = bus::get(game, sim, bus::kFoodOverflow);
         f.winters = bus::get(game, sim, bus::kWinters).floorInt();
         f.busy = busy(game, sim);
-        f.strength = int(bus::get(game, sim, bus::kSkillStrength).floorInt());
+        if (const auto* sk = sim.world().tryGet<taiga::stage4::Skills>(taiga::findBear(game, sim))) f.strength = sk->level[taiga::stage4::kSkillStrength];
         f.den = den(game, sim);
         return f;
     }
@@ -493,18 +481,36 @@ private:
         f.winters = bus::get(game, sim, bus::kWinters).floorInt();
         f.denActivity = int(bus::get(game, sim, "taiga_den_activity").floorInt());
         f.denProgress = bus::get(game, sim, "taiga_den_progress");
-        for (int i = 0; i < b::kWorkers; ++i) {
-            const std::string p = "taiga_worker" + std::to_string(i) + "_";
-            auto& h = f.helpers[size_t(i)];
-            const Real at = bus::get(game, sim, (p + "at").c_str());
-            h.duty = at >= Real{} && bus::get(game, sim, (p + "role").c_str()) > Real{};
-            h.arrived = at == 1_fx;
-            const m::P pos = frame.toWorld({bus::get(game, sim, (p + "px").c_str()), Real{}, bus::get(game, sim, (p + "pz").c_str())});
+        // the family members on camp duty: CampTask (slot, role, at) and Transform of their entities (stage 3)
+        sim.world().each<taiga::stage4::CampTask, Transform>([&](Entity, taiga::stage4::CampTask& c, Transform& t) {
+            if (c.slot < 0 || c.slot >= b::kWorkers) return;
+            auto& h = f.helpers[size_t(c.slot)];
+            h.duty = c.at >= 0 && c.role > 0;
+            h.arrived = c.at == 1;
+            const m::P pos = frame.toWorld(t.pos);
             h.x = pos.x; h.z = pos.z;
-            h.role = int(bus::get(game, sim, (p + "role").c_str()).floorInt());
-        }
+            h.role = c.role;
+        });
         (void)s;
         return f;
+    }
+    // village.js crew orders onto the members' CampTask (map metres)
+    static void orders(GameCore&, Simulation& sim, const taiga::site::Frame& frame, const b::Settlement& s) {
+        sim.world().each<taiga::stage4::CampTask>([&](Entity, taiga::stage4::CampTask& c) {
+            if (c.slot < 0 || c.slot >= b::kWorkers) return;
+            const auto& w = s.camp.crew[size_t(c.slot)];
+            const Vec3 to = frame.toMap(w.tx, w.tz), face = frame.toMap(w.fx, w.fz);
+            c.task = int32_t(w.task); c.x = to.x; c.z = to.z; c.face = w.face; c.faceX = face.x; c.faceZ = face.z;
+        });
+    }
+    static taiga::stage4::Village& village(Simulation& sim) {
+        if (auto* v = sim.world().resource<taiga::stage4::Village>()) return *v;
+        return sim.world().setResource<taiga::stage4::Village>(taiga::stage4::Village{});
+    }
+    static taiga::stage4::CampEffect& effect(Simulation& sim, Entity hero) {
+        auto& w = sim.world();
+        if (!w.has<taiga::stage4::CampEffect>(hero)) w.add<taiga::stage4::CampEffect>(hero);
+        return w.get<taiga::stage4::CampEffect>(hero);
     }
     static bool busy(GameCore& game, Simulation& sim) {
         namespace bus = taiga::bus;
@@ -554,12 +560,12 @@ private:
         syncStructures(sim, s);
         for (const auto& msg : out.messages) game.postMessage(sim, 1, msg, {}, 3.3f);
         if (!out.story.empty()) game.postMessage(sim, 1, out.story, {}, float(out.storySeconds));
-        for (int i = 0; i < 3; ++i) taiga::bus::set(game, sim, kStock[i], m::num(s.stock[size_t(i)]));
-        taiga::bus::set(game, sim, kVillage, s.village ? 1_fx : Real{});
-        // The village is published in map metres (the Transform frame), as its reader (taiga_family) asked.
-        const Vec3 village = f.toMap(s.villageX, s.villageZ);
-        taiga::bus::set(game, sim, kVillageX, village.x);
-        taiga::bus::set(game, sim, kVillageZ, village.z);
+        // The village for the other stages (Components.h), map metres.
+        {
+            auto& v = village(sim);
+            const Vec3 at = f.toMap(s.villageX, s.villageZ);
+            v.founded = s.village; v.x = s.village ? at.x : Real{}; v.z = s.village ? at.z : Real{};
+        }
         if (hero != kNullEntity && b::builder(sim, hero).nodesDirty) { syncNodes(game, sim, hero, f, s); b::builder(sim, hero).nodesDirty = false; }
     }
     // building.js refresh: finished buildings except beds are obstacles of the bear (exact capsules of the original).

@@ -353,7 +353,7 @@ local function townView(c)
 end
 
 -- ---------------------------------------------------------------- keys (docs/main.js keydown)
--- G / V / J / N / X / M are game keys (input/actions.json → topDown.moduleActions → taiga_core → taiga_key_*), taken
+-- G / V / J / N / X / M are game keys (input/actions.json → topDown.moduleActions → the commands of taiga_construction / taiga_journeys), taken
 -- by taiga_construction and taiga_journeys; their press counters (book, tripsKey, townKey) open the book and the
 -- overview below. The keys here are the original's panel keys: planning (construction.js key), the overview
 -- (townKey) and Space / P.

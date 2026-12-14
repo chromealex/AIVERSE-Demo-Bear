@@ -41,12 +41,19 @@ static void send(game::GameCore& game, Simulation& sim, const std::string& id, s
     if (c.param < 0) { std::printf("FAIL unknown command %s\n", id.c_str()); ++failures; return; }
     sim.submit(c);
 }
-static void gameKey(Simulation& sim, const char* name) {   // a game key (game.json topDown.moduleActions → taiga_core)
-    Command c;
-    c.player = 1; c.type = 32768; c.tick = sim.tick() + 1; c.param = -1;
-    for (int i = 0; i < taiga::kKeyCount; ++i) if (std::string(taiga::kKeys[i]) == name) c.param = i;
-    if (c.param < 0) { std::printf("FAIL unknown key %s\n", name); ++failures; return; }
-    sim.submit(c);
+static Json moduleActions;   // game.json topDown.moduleActions
+// A game key as the client sends it: every topDown.moduleActions entry of its InputFlow action (e.g. "TaigaPlan").
+static void gameKey(Simulation& sim, const char* action) {
+    int sent = 0;
+    for (size_t i = 0; i < moduleActions.size(); ++i) {
+        const Json& a = moduleActions[i];
+        if (a.getStr("action") != action) continue;
+        Command c;
+        c.player = 1; c.type = uint16_t(a.getInt("command")); c.tick = sim.tick() + 1; c.param = int32_t(a.getInt("param", 0));
+        sim.submit(c);
+        ++sent;
+    }
+    if (!sent) { std::printf("FAIL no module action %s\n", action); ++failures; }
 }
 static void steer(Simulation& sim, int angle, int mag) {
     Command c;
@@ -74,6 +81,7 @@ int main(int argc, char** argv) {
         return true;
     };
     const Json manifest = Json::parseFile(dir + "/game.json");
+    moduleActions = manifest["topDown"]["moduleActions"];
     Json map = Json::parseFile(dir + "/" + manifest["maps"][size_t(0)].getStr("file"));
     std::string err;
     if (!game::applyTilesToMap(map, read, &err)) { std::printf("map: %s\n", err.c_str()); return 1; }
@@ -94,7 +102,7 @@ int main(int argc, char** argv) {
     auto teleport = [&](Vec3 p) { auto& t = sim.world().get<Transform>(bear); p.y = game.groundHeight(sim, p); t.pos = t.prevPos = p; };
     std::printf("bear at map (%.2f, %.2f)\n", bearPos().x.toDouble(), bearPos().z.toDouble());
     CHECK(moduleState(game, sim, "taiga_construction") && moduleState(game, sim, "taiga_journeys"));
-    CHECK(var(game, sim, "taiga_stock_logs") == Real::fromInt(3));
+    CHECK(camp2(game, sim).stock[0] == 3);
 
     // 1. Order a wall: try points around the bear until one passes the placement check.
     const Vec3 start = bearPos();
@@ -109,8 +117,8 @@ int main(int argc, char** argv) {
     CHECK(lots == 1);
     if (lots != 1) { std::printf("%d failure(s)\n", failures); return 1; }
     auto camp = camp2(game, sim);
-    CHECK(camp.village && var(game, sim, "taiga_village") == 1_fx);
-    CHECK(var(game, sim, "taiga_build_orders") == 1_fx);
+    CHECK(camp.village && sim.world().resourceConst<taiga::stage4::Village>()->founded);
+    CHECK(taiga::build::orders(camp).size() == 1);
     {   // ECS: the site is a wall entity under construction carrying LotData; the camp is an entity; no module state
         const Entity site = Entity::fromPacked(camp.lots[0].entity);
         auto& w = sim.world();
@@ -148,7 +156,7 @@ int main(int argc, char** argv) {
     CHECK(!game.unitsOf(sim, -1, game.rules().findType("supply_logs")).empty() ||
           !game.unitsOf(sim, -1, game.rules().findType("supply_branches")).empty() ||
           !game.unitsOf(sim, -1, game.rules().findType("supply_grass")).empty());
-    const Real scoops = var(game, sim, "taiga_scoops");
+    const Real scoops = taiga::trips::data(sim, taiga::findBear(game, sim)).scoops;
     const auto practice = taiga::trips::load(sim, taiga::findBear(game, sim)).skills.practice[taiga::skills::kStrength];
     std::printf("strength practice after the wall: %.2f (scoops left %.0f)\n", practice.toDouble(), scoops.toDouble());
     CHECK(practice >= Real::fromInt(12));  // 8 strokes x 1.5
@@ -156,8 +164,11 @@ int main(int argc, char** argv) {
     // 3. An expedition starts, shows its arrow and can be cancelled.
     send(game, sim, "trip_falls");
     sim.step(); sim.step();
-    CHECK(var(game, sim, "taiga_trip") == 1_fx && var(game, sim, "taiga_trip_stage") == 1_fx);
-    std::printf("falls destination arrow at map (%.1f, %.1f)\n", var(game, sim, "taiga_trip_x").toDouble(), var(game, sim, "taiga_trip_z").toDouble());
+    {
+        const auto* trip = sim.world().resourceConst<taiga::stage4::Trip>();
+        CHECK(trip && trip->trail == 0 && trip->stage == 1);
+        if (trip) std::printf("falls destination arrow at map (%.1f, %.1f)\n", trip->x.toDouble(), trip->z.toDouble());
+    }
 
     // 4. Save and restore: the modules' state survives and the runs stay in step.
     const std::string bytes = sim.serialize();
@@ -177,11 +188,11 @@ int main(int argc, char** argv) {
     }
     send(game, sim, "trip_cancel");
     sim.step(); sim.step();
-    CHECK(var(game, sim, "taiga_trip") == Real{});
+    CHECK(sim.world().resourceConst<taiga::stage4::Trip>()->trail == -1);
 
     // 5. Planning with the V key: the bear stands still under the stick, the panel previews the aim, a bed is
     //    queued with the confirm command, V again closes the panel; G (labor) is a game key too.
-    gameKey(sim, "plan");
+    gameKey(sim, "TaigaPlan");
     sim.step(); sim.step();
     auto plan = camp2(game, sim);
     CHECK(plan.plan);
@@ -215,33 +226,42 @@ int main(int argc, char** argv) {
         sim.step(); sim.step();
         CHECK(camp2(game, sim).lots.size() == lotsBefore + 1);
     }
-    gameKey(sim, "plan");
+    gameKey(sim, "TaigaPlan");
     sim.step(); sim.step();
     CHECK(!camp2(game, sim).plan);
     std::printf("den placed: %d\n", int(var(game, sim, "taiga_den").floorInt()));
     if (var(game, sim, "taiga_den") == Real{}) {   // B before the den has a site: the plan (main.js openPlan), B closes it
-        gameKey(sim, "build");
+        gameKey(sim, "TaigaBuild");
         sim.step(); sim.step();
         CHECK(camp2(game, sim).plan);
-        gameKey(sim, "build");
+        gameKey(sim, "TaigaBuild");
         sim.step(); sim.step();
         CHECK(!camp2(game, sim).plan);
-        CHECK(var(game, sim, "taiga_key_build") == Real{});
     }
     view = game.native().viewSnapshot(game, sim, 1, "taiga_construction");
     std::printf("hint: %s | action: %s\n", view["message"].str().c_str(), view["action"].str().c_str());
 
     // 6. N follows the scent, J counts a book press; the field book pages come from the view snapshot.
-    gameKey(sim, "track");
-    gameKey(sim, "journal");
-    gameKey(sim, "expeditions");
-    gameKey(sim, "town");
+    gameKey(sim, "TaigaTrack");
+    gameKey(sim, "TaigaJournal");
+    gameKey(sim, "TaigaExpeditions");
+    gameKey(sim, "TaigaTown");
     sim.step(); sim.step();
-    CHECK(var(game, sim, "taiga_tracking") == 1_fx);
+    CHECK(taiga::trips::load(sim, taiga::findBear(game, sim)).tracking);
     Json book = game.native().viewSnapshot(game, sim, 1, "taiga_journeys");
     std::printf("guide: %s · %s | %s\n", book["guide"]["title"].str().c_str(), book["guide"]["task"].str().c_str(), book["tripStats"].str().c_str());
     CHECK(game.native().viewSnapshot(game, sim, 1, "taiga_construction")["townKey"].integer() == 1);
-    CHECK(var(game, sim, "taiga_key_town") == Real{} && var(game, sim, "taiga_key_journal") == Real{});
+    CHECK(taiga::build::builder(sim, taiga::findBear(game, sim)).keys == 0 && taiga::trips::data(sim, taiga::findBear(game, sim)).keys == 0);
+    {   // no trigger variables of this stage (vars only for HUD display; none of stage 4's are used there)
+        int own = 0;
+        for (const auto& [name, value] : game.state(sim).trig.vars)
+            for (const char* p : {"taiga_stock", "taiga_build", "taiga_village", "taiga_trip", "taiga_skill", "taiga_worker",
+                                  "taiga_insulation", "taiga_resting", "taiga_sheltered", "taiga_scoops", "taiga_modal",
+                                  "taiga_busy", "taiga_planning", "taiga_working", "taiga_guide", "taiga_area", "taiga_tracking", "taiga_key"})
+                if (name.rfind(p, 0) == 0) { std::printf("stage 4 trigger variable left: %s\n", name.c_str()); ++own; }
+        CHECK(own == 0);
+        CHECK(sim.world().has<taiga::stage4::Skills>(taiga::findBear(game, sim)) && sim.world().has<taiga::stage4::CampEffect>(taiga::findBear(game, sim)));
+    }
     CHECK(book["book"].integer() == 1 && book["tripsKey"].integer() == 1 && book["goals"].size() == 4 && book["skills"].size() == 5);
     CHECK(book["guide"]["title"].str() == "По следу");
 

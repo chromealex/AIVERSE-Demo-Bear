@@ -1,5 +1,5 @@
 // Bear skills of the original docs/journeys.js: practice points per skill, five levels at fixed thresholds.
-// Levels are published on the bus (taiga_skill_*); the modules of stages 2 and 3 apply their effects.
+// Levels are published as taiga::stage4::Skills on the bear (Components.h); stages 2 and 3 apply their effects.
 #pragma once
 #include "../shared/TaigaMath.h"
 #include <array>
@@ -11,14 +11,14 @@ using aiverse::Real;
 using aiverse::operator""_fx;
 
 enum Skill : int { kStamina = 0, kSwimming = 1, kStrength = 2, kScent = 3, kHunting = 4, kSkills = 5 };
-struct SkillDef { const char* id; const char* name; const char* hint; const char* bus; };
+struct SkillDef { const char* id; const char* name; const char* hint; };
 inline const std::array<SkillDef, kSkills>& defs() {
     static const std::array<SkillDef, kSkills> d{{
-        {"stamina", "Выносливость", "Бегайте по суше", "taiga_skill_stamina"},
-        {"swimming", "Плавание", "Плывите по глубокой воде", "taiga_skill_swimming"},
-        {"strength", "Сила", "Копайте, стройте и отбивайте волков", "taiga_skill_strength"},
-        {"scent", "Обоняние", "Идите по запаху добычи или ставьте метки", "taiga_skill_scent"},
-        {"hunting", "Охота", "Ловите рыбу и догоняйте дичь", "taiga_skill_hunting"},
+        {"stamina", "Выносливость", "Бегайте по суше"},
+        {"swimming", "Плавание", "Плывите по глубокой воде"},
+        {"strength", "Сила", "Копайте, стройте и отбивайте волков"},
+        {"scent", "Обоняние", "Идите по запаху добычи или ставьте метки"},
+        {"hunting", "Охота", "Ловите рыбу и догоняйте дичь"},
     }};
     return d;
 }
