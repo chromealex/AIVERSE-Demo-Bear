@@ -32,6 +32,8 @@ struct Dynasty {
     int32_t marks = 0;         // tree marks made (cumulative)
     bool grown = false;        // the litter is grown: the "heir" command is available
     bool sharing = false;      // feeding cubs: the bear hunts even when full
+    bool paired = false;       // the hero has a partner
+    bool following = false;    // the family follows the bear (H), off camp duty
     Real size = Real::fromInt(1);   // body scale (cub .64 .. elder 1.1)
     Real care{};               // cubs' care 0..100 (0 without cubs)
     Real yield = Real::fromInt(1);  // food from game x (marked land, drought, sharing)
@@ -41,7 +43,7 @@ struct Dynasty {
     bool warningCub = false;   // that wolf goes for a cub
     friend void io(aiverse::Archive& a, Dynasty& d) {
         using aiverse::io;
-        io(a, d.generation); io(a, d.winters); io(a, d.alert); io(a, d.marks); io(a, d.grown); io(a, d.sharing);
+        io(a, d.generation); io(a, d.winters); io(a, d.alert); io(a, d.marks); io(a, d.grown); io(a, d.sharing); io(a, d.paired); io(a, d.following);
         io(a, d.size); io(a, d.care); io(a, d.yield); io(a, d.sleepCost); io(a, d.drain); io(a, d.warningT); io(a, d.warningCub);
     }
 };

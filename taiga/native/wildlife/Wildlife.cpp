@@ -14,6 +14,7 @@
 // State: NativeState values/arrays plus the two policy states as versioned bytes (genre::save via storeBytes).
 #include "TaigaBus.h"
 #include "../family/Components.h"
+#include "../journeys/Components.h"
 #include "../core/Components.h"
 #include "TaigaGround.h"
 #include "../core/TaigaWorld.h"
@@ -23,7 +24,9 @@
 #include "engine/mechanics/Persistence.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/game/Native.h"
+#include <algorithm>
 #include <memory>
+#include <vector>
 #include <stdexcept>
 
 namespace {
@@ -511,7 +514,7 @@ private:
         const Fixed food = taiga::bus::get(game, sim, taiga::bus::kFood);
         const bool sharing = taiga::stage3::dynasty(sim.world(), bear.e).sharing;
         const bool full = !sharing && food > fx(85) && taiga::stage3::hunter(sim.world(), bear.e).game > 0;
-        const Fixed skill = fx(1) + fx(6, 100) * taiga::bus::get(game, sim, taiga::bus::kSkillHunting);
+        const Fixed skill = fx(1) + fx(6, 100) * skillOf(sim, bear.e, taiga::stage4::kSkillHunting);
         int best = 0; Fixed bestFront = fx(1000), bestSide{};
         for (int id = 1; id <= kHares + kDeer; ++id) {
             const Entity e = slots.e[id];
@@ -535,7 +538,7 @@ private:
         Entity bestFish = kNullEntity;
         if (const int type = game.rules().findType("salmon"); type >= 0 && !blocked) {
             const Fixed fishCount = taiga::bus::get(game, sim, taiga::bus::kFish);
-            const bool fullFish = !sharing && !taiga::bus::flag(game, sim, taiga::bus::kTripFish) &&
+            const bool fullFish = !sharing && !tripFish(sim, bear.p) &&
                                   food > fx(85) && fishCount > Fixed{};
             auto* rt = taiga::terrain(sim);
             const double bx = taiga::toWorldX(bear.p.x.toDouble()), bz = taiga::toWorldZ(bear.p.y.toDouble());
@@ -583,7 +586,7 @@ private:
         Slots slots(sim);
         const auto* kc = sim.world().tryGetConst<CatchComponent>(bear.e);
         const int64_t hunting = kc ? kc->hunt : 0;
-        Fixed nose = fx(15) + fx(4) * taiga::bus::get(game, sim, taiga::bus::kSkillScent);
+        Fixed nose = fx(15) + fx(4) * skillOf(sim, bear.e, taiga::stage4::kSkillScent);
         int kind = 0; V2 at{};
         if (taiga::bus::flag(game, sim, taiga::bus::kFishNear)) {
             const V2 q{taiga::bus::get(game, sim, taiga::bus::kFishNearX), taiga::bus::get(game, sim, taiga::bus::kFishNearZ)};
@@ -617,6 +620,16 @@ private:
         const auto* m = sim.world().tryGetConst<taiga::BearMotion>(bear);
         return m && taiga::climbKind(m->ctl.p) != 0;
     }
+    // Stage 4 (journeys/Components.h): skill levels on the bear; journeys.js s.tripFish = on the falls trail
+    // within 9 m of its spot.
+    static int skillOf(Simulation& sim, Entity bear, int id) {
+        const auto* s = sim.world().tryGetConst<taiga::stage4::Skills>(bear);
+        return s ? s->level[id] : 0;
+    }
+    static bool tripFish(Simulation& sim, V2 at) {
+        const auto* t = sim.world().resourceConst<taiga::stage4::Trip>();
+        return t && t->trail == 0 && taiga::steer::dist(V2{t->x, t->z}, at) < fx(9);
+    }
     static taiga::stage3::Hunter& hunter(Simulation& sim, Entity bear) {
         auto* h = sim.world().tryGet<taiga::stage3::Hunter>(bear);
         return h ? *h : sim.world().add<taiga::stage3::Hunter>(bear);
@@ -629,13 +642,17 @@ private:
     }
 
     // journeys.js pressure(): the strongest catch load of the kind (fish or game) around a point, fading 27..46 m.
-    static Fixed pressure(GameCore& game, Simulation& sim, V2 at, bool fish, V2* centre = nullptr, Fixed above = fx(1000)) {
+    static Fixed pressure(GameCore&, Simulation& sim, V2 at, bool fish, V2* centre = nullptr, Fixed above = fx(1000)) {
         Fixed peak{};
-        const int n = int(taiga::bus::get(game, sim, taiga::bus::kAreas).toInt());
-        for (int i = 0; i < n && i < 32; ++i) {
-            if (taiga::bus::flag(game, sim, taiga::bus::area(i, "_fish")) != fish) continue;
-            const V2 q{taiga::bus::get(game, sim, taiga::bus::area(i, "_x")), taiga::bus::get(game, sim, taiga::bus::area(i, "_z"))};
-            const Fixed load = taiga::bus::get(game, sim, taiga::bus::area(i, "_load")) / 100;
+        // stage 4's hunt_area entities (journeys/Components.h HuntArea), in atlas.areas order, at their Transform
+        struct Area { int64_t order; V2 q; Fixed load; };
+        std::vector<Area> areas;
+        sim.world().eachExistingConst<taiga::stage4::HuntArea>([&](Entity e, const taiga::stage4::HuntArea& a) {
+            const auto* t = sim.world().tryGetConst<Transform>(e);
+            if (t && a.fish == fish) areas.push_back({a.order, {t->pos.x, t->pos.z}, a.load});
+        });
+        std::sort(areas.begin(), areas.end(), [](const Area& a, const Area& b) { return a.order < b.order; });
+        for (const auto& [order, q, load] : areas) {
             const Fixed d = taiga::steer::dist(q, at);
             // wildlife.js "disturbed": the first area over the animal's threshold within 42 m.
             if (centre && load > above && d < fx(42)) { *centre = q; return load; }

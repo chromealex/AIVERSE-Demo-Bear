@@ -10,6 +10,8 @@
 // and the rules command "heir" (choose the successor once the cubs are grown).
 #include "Life.h"
 #include "Components.h"
+#include "../construction/Components.h"
+#include "../journeys/Components.h"
 #include "../wildlife/TaigaBus.h"
 #include "../wildlife/TaigaGround.h"
 #include "../core/TaigaWorld.h"
@@ -49,6 +51,7 @@ struct Ctx {
     int rate;
     taiga::family::LineageComponent* r = nullptr;   // the bear's lineage component (start, tree scan)
     int workers[3] = {0, 0, 0};                     // village helper slots claimed this tick
+    uint64_t crew[3] = {0, 0, 0};                   // and the member entity in each
     taiga::stage3::Dynasty* dyn = nullptr;          // public state on the bear (Components.h)
     taiga::stage3::Nature* nat = nullptr;           // public nature resource
 };
@@ -98,9 +101,21 @@ void start(Ctx& c, Actor& a, int64_t role, V2 at, Fixed size) {
     a.role = role; a.active = true; a.b.p = at; a.b.size = size; a.b.y = c.ground.height(at);
     a.b.yaw = st::towards(at, c.p.b.p);
 }
+// Stage 4's camp (construction/Components.h, journeys/Components.h): read with defaults when stage 4 is absent.
+const taiga::stage4::Village* village(Ctx& c) {
+    const auto* v = c.sim.world().resourceConst<taiga::stage4::Village>();
+    return v && v->founded ? v : nullptr;
+}
+taiga::stage4::CampEffect camp(Ctx& c) {
+    const auto* e = c.sim.world().tryGetConst<taiga::stage4::CampEffect>(c.p.e);
+    return e ? *e : taiga::stage4::CampEffect{};
+}
+int skill(Ctx& c, int id) {
+    const auto* s = c.sim.world().tryGetConst<taiga::stage4::Skills>(c.p.e);
+    return s ? s->level[id] : 0;
+}
 V2 base(Ctx& c) {
-    if (taiga::bus::flag(c.game, c.sim, taiga::bus::kVillage))
-        return {var(c, taiga::bus::kVillageX), var(c, taiga::bus::kVillageZ)};
+    if (const auto* v = village(c)) return {v->x, v->z};
     return c.l.base;
 }
 
@@ -211,7 +226,7 @@ void wolf(Ctx& c, Actor& a, V2 goal, bool cub, int i, const Actor* cubActor, std
     if (a.attackCub != cub || range > (cub ? fx(122, 100) : fx(166, 100)) || st::dist(goal, a.attackAt) > fx(135, 100)) return;
     if (l.gesture == gRoar && l.gestureT > fx(26, 100)) return;
     if (!st::lineClear(c.ground, a.b.p, goal, fx(9, 100), 3)) return;
-    const bool cover = taiga::bus::flag(c.game, c.sim, taiga::bus::kSheltered) || taiga::bus::flag(c.game, c.sim, taiga::bus::kShelter);
+    const bool cover = camp(c).sheltered || taiga::bus::flag(c.game, c.sim, taiga::bus::kShelter);
     const int64_t loss = cub ? (cover ? 3 : 7) : (cover ? 2 : 5);   // ceil(7 * .3) = 3, ceil(5 * .3) = 2
     if (cub) l.care = aiverse::fxMax(Fixed{}, l.care - Fixed::fromInt(loss));
     else taiga::bus::add(c.game, c.sim, taiga::bus::kFoodLoss, Fixed::fromInt(loss));
@@ -405,37 +420,40 @@ void prepare(Ctx& c) {
         }
     }
 }
-// village.js step() for one helper (stage 4 plans the work, see TaigaBus.h worker vars): walk to the task's target
-// at 2.55 m/s (2.05 carrying), stop at the task's distance, then turn to the work point. False: not on duty now.
+// village.js step() for one helper. Stage 4 plans the work on the member's CampTask (construction/Components.h):
+// this module writes slot / role / at, taiga_construction the task and its target. Walk to the target at 2.55 m/s
+// (2.05 carrying), stop at the task's distance, then turn to the work point. False: not on duty now.
 bool work(Ctx& c, Actor& a, int slot, int role) {
-    namespace bus = taiga::bus;
     auto& l = c.l;
+    const Entity e = Entity::fromPacked(a.entity);
+    if (!a.active || e == kNullEntity || !c.sim.world().alive(e)) return false;
+    auto* ct = c.sim.world().tryGet<taiga::stage4::CampTask>(e);
+    if (!ct) ct = &c.sim.world().add<taiga::stage4::CampTask>(e);
     c.workers[slot] = role;
-    const bool duty = a.active && !c.sleeping && !c.lost && !l.alert && !l.following && a.treeT < Fixed{} &&
+    c.crew[slot] = e.packed();
+    ct->slot = slot; ct->role = role;
+    const bool duty = !c.sleeping && !c.lost && !l.alert && !l.following && a.treeT < Fixed{} &&
                       !(role == 4 && l.age >= 2) && !(role == 3) && !(role == 1 && !l.paired);
-    c.game.setVar(c.sim, bus::worker(slot, "_px"), a.b.p.x);
-    c.game.setVar(c.sim, bus::worker(slot, "_pz"), a.b.p.y);
-    c.game.setVar(c.sim, bus::worker(slot, "_role"), Fixed::fromInt(role));
-    const int64_t task = int64_t(var(c, bus::worker(slot, "_task").c_str()).toInt());
-    if (!duty) { c.game.setVar(c.sim, bus::worker(slot, "_at"), fx(-1)); return false; }
-    if (!task) { c.game.setVar(c.sim, bus::worker(slot, "_at"), Fixed{}); return false; }
-    const V2 goal{var(c, bus::worker(slot, "_x").c_str()), var(c, bus::worker(slot, "_z").c_str())};
+    const int64_t task = ct->task;
+    if (!duty) { ct->at = -1; return false; }
+    if (!task) { ct->at = 0; return false; }
+    const V2 goal{ct->x, ct->z};
     const Fixed stop = task == 7 ? fx(16, 100) : task == 8 || task == 9 ? fx(78, 100) * a.b.size : task == 4 ? fx(103, 100) : fx(34, 100);
     const Fixed gap = st::dist(a.b.p, goal);
     st::move(c.ground, a.b, goal, task == 4 ? fx(205, 100) : fx(255, 100), c.dt, stop);
     const bool at = gap < stop + fx(23, 100);
-    if (at && (task == 7 || task == 9)) {
-        const V2 face{var(c, bus::worker(slot, "_face_x").c_str()), var(c, bus::worker(slot, "_face_z").c_str())};
-        if (face != V2{}) a.b.yaw = st::wrap(a.b.yaw + st::turn(a.b.yaw, st::towards(a.b.p, face)) * aiverse::fxMin(fx(1), c.dt * 7));
+    if (at && (task == 7 || task == 9) && ct->face) {
+        const V2 face{ct->faceX, ct->faceZ};
+        a.b.yaw = st::wrap(a.b.yaw + st::turn(a.b.yaw, st::towards(a.b.p, face)) * aiverse::fxMin(fx(1), c.dt * 7));
     }
     a.task = at ? task : 0;
-    c.game.setVar(c.sim, bus::worker(slot, "_at"), at ? fx(1) : Fixed{});
+    ct->at = at ? 1 : 0;
     return true;
 }
 
 void companions(Ctx& c) {
     auto& l = c.l; auto& p = c.p.b;
-    for (int slot = 0; slot < 3; ++slot) c.workers[slot] = 0;
+    for (int slot = 0; slot < 3; ++slot) c.workers[slot] = 0, c.crew[slot] = 0;
     auto follow = [&](Actor& a, Fixed forward, Fixed offset, Fixed pace) {
         const V2 goal = p.p + st::forward(p.yaw) * forward - st::right(p.yaw) * offset;   // world.js side axis (sin yaw, cos yaw) = -right
         st::move(c.ground, a.b, c.started ? goal : a.b.p, pace, c.dt);
@@ -485,13 +503,12 @@ void companions(Ctx& c) {
         } else if (dist(m, l.gladeAt) > fx(4)) st::move(c.ground, m.b, l.gladeAt, fx(63, 100), c.dt, fx(35, 100));
         else st::move(c.ground, m.b, m.b.p, Fixed{}, c.dt);
     }
-    // Helpers that are not around this tick (no partner yet, cub grown or gone): stage 4 skips the slot.
-    for (int slot = 0; slot < 3; ++slot) {
-        if (c.workers[slot]) continue;
-        c.game.setVar(c.sim, taiga::bus::worker(slot, "_at"), fx(-1));
-    }
-    c.game.setVar(c.sim, "taiga_paired", l.paired ? fx(1) : Fixed{});
-    c.game.setVar(c.sim, "taiga_following", l.following ? fx(1) : Fixed{});
+    // Members off duty this tick (following the bear, grown, gone): at -1 on their CampTask, stage 4 skips them.
+    c.sim.world().each<taiga::stage4::CampTask>([&](Entity e, taiga::stage4::CampTask& ct) {
+        if (ct.slot < 0 || ct.slot > 2 || c.crew[ct.slot] != e.packed()) ct.at = -1;
+    });
+    c.dyn->paired = l.paired;
+    c.dyn->following = l.following;
     // Visitor: the lone wolf after the cubs or the rival at the last mark.
     Actor& a = l.visitor;
     if (!a.active) return;
@@ -685,7 +702,7 @@ const mech::AttackSet& swatDefs(int rate, int strength) {
 // The swat: a press queues it for the guard window; it starts when a wolf is in reach and lands on the active tick.
 void swat(Ctx& c, bool pressed) {
     auto& l = c.l;
-    const int strength = int(var(c, taiga::bus::kSkillStrength).raw >> 16);
+    const int strength = skill(c, taiga::stage4::kSkillStrength);
     const auto& defs = swatDefs(c.rate, strength);
     const bool canSwat = (l.alert == 1 || l.alert == 3) && threat(c) && !c.p.swim && !busy(c);
     auto candidates = [&](Actor*& target, int64_t& index) {
@@ -825,7 +842,7 @@ Guide guide(Ctx& c) {
     const double wx = taiga::toWorldX(p.x.toDouble()), wz = taiga::toWorldZ(p.y.toDouble());
     const V2 river{taiga::real(taiga::toMapX(taiga::geo::riverX(taiga::geo::riverIndex(wx, wz), wz))), p.y};
     const int64_t fish = int64_t(var(c, taiga::bus::kFish).raw >> 16), game = int64_t(taiga::stage3::hunter(c.sim.world(), c.p.e).game);
-    const int64_t sleepCost = int64_t(taiga::stage3::dynasty(c.sim.world(), c.p.e).sleepCost) - int64_t(var(c, taiga::bus::kInsulation).raw >> 16);
+    const int64_t sleepCost = int64_t(taiga::stage3::dynasty(c.sim.world(), c.p.e).sleepCost) - int64_t(camp(c).insulation);
     const V2 home = denAt(c);
     const V2* whoAt = who ? &who->b.p : nullptr;
     if (l.alert == 3) {
@@ -903,6 +920,11 @@ public:
         taiga::buildGround(game.mapData(), state);
         taiga::family::registerTypes(sim);
         taiga::stage3::registerFamily(sim);
+        {   // CampTask is stage 4's (registered by taiga_construction); this module adds it, so make sure saves carry it
+            aiverse::PersistentEcsRegistry::ComponentValue probe;
+            if (!sim.persistentEcs().componentDefault("taiga.stage4.camp_task", probe))
+                sim.registerPersistentComponent<taiga::stage4::CampTask>("taiga.stage4.camp_task", 1);
+        }
         // the lineage starts on the bear's entity at the first tick (the bear may not exist yet)
         state.values["seed"] = config.getInt("seed", 4242);
         state.values["baseX"] = config.getInt("baseX", 400);
@@ -977,7 +999,7 @@ public:
             prepare(c);
             if (pressCall && !(adult(l) && !l.paired) && !l.alert && !busy(c)) {
                 l.following = !l.following;
-                say(c, l.following ? "Семья идёт на зов" : taiga::bus::flag(game, sim, taiga::bus::kVillage) ? "Семья возвращается в лагерь" : "Семья возвращается на поляну");
+                say(c, l.following ? "Семья идёт на зов" : village(c) ? "Семья возвращается в лагерь" : "Семья возвращается на поляну");
             }
             companions(c);
             scanTrees(c);
@@ -1124,7 +1146,8 @@ public:
             Json tales = Json::array(), chronicle = Json::array();
             if (l.nature.kind) tales.push(Json::string(std::string(kIncidentName[l.nature.kind]) + ". " + kIncidentFullTip[l.nature.kind]));
             tales.push(Json::string(std::string(kOutlookNames[l.nature.outlook]) + ". " + kOutlookEffects[l.nature.outlook]));
-            const int64_t insulation = int64_t(taiga::bus::get(game, sim, taiga::bus::kInsulation).raw >> 16);
+            const auto* ce = sim.world().tryGetConst<taiga::stage4::CampEffect>(p.e);
+            const int64_t insulation = ce ? ce->insulation : 0;
             const int64_t cost = int64_t(taiga::stage3::dynasty(sim.world(), p.e).sleepCost) - insulation;
             tales.push(Json::string("Для спячки нужно " + std::to_string(cost + 6) + "% сытости." +
                                     (insulation ? " Тепло берлоги экономит " + std::to_string(insulation) + "%." : "")));
