@@ -76,59 +76,7 @@
       "bounds": true,
       "margin": 6
     },
-    "stick": "screen",
-    "moduleActions": [
-      {
-        "action": "TaigaSwat",
-        "command": 32768,
-        "param": 0
-      },
-      {
-        "action": "TaigaInteract",
-        "command": 32768,
-        "param": 1
-      },
-      {
-        "action": "TaigaCall",
-        "command": 32768,
-        "param": 2
-      },
-      {
-        "action": "TaigaBuild",
-        "command": 32768,
-        "param": 3
-      },
-      {
-        "action": "TaigaLabor",
-        "command": 32768,
-        "param": 4
-      },
-      {
-        "action": "TaigaPlan",
-        "command": 32768,
-        "param": 5
-      },
-      {
-        "action": "TaigaTown",
-        "command": 32768,
-        "param": 6
-      },
-      {
-        "action": "TaigaJournal",
-        "command": 32768,
-        "param": 7
-      },
-      {
-        "action": "TaigaExpeditions",
-        "command": 32768,
-        "param": 8
-      },
-      {
-        "action": "TaigaTrack",
-        "command": 32768,
-        "param": 9
-      }
-    ]
+    "stick": "screen"
   },
   "lens": {
     "screen": true
