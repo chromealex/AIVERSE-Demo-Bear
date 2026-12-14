@@ -76,8 +76,7 @@ inline void io(aiverse::Archive& a, BuilderData& v) {
 // The family camp (village.js `v`) on the camp entity; its communal stock is the entity's engine Inventory.
 struct CampData {
     aiverse::Real x{}, z{}, yaw{};     // world metres / radians (the camp centre of the original)
-    int32_t next = 0;
-    bool enabled = true;
+    int32_t next = 0;              // (enabled: the public taiga::stage4::Village on the same entity)
     aiverse::Real nextScan{}, nextPlot{};
     int64_t lastYear = -1;
     std::vector<Node> forest;
@@ -88,7 +87,7 @@ inline void io(aiverse::Archive& a, Worker& w) {
     a(w.hasNode, w.node, w.nodeYear, w.haul, w.harvest, w.deadline, w.task, w.tx, w.tz, w.fx, w.fz, w.face);
 }
 inline void io(aiverse::Archive& a, CampData& v) {
-    a(v.x, v.z, v.yaw, v.next, v.enabled, v.nextScan, v.nextPlot, v.lastYear, v.forest, v.crew);
+    a(v.x, v.z, v.yaw, v.next, v.nextScan, v.nextPlot, v.lastYear, v.forest, v.crew);
 }
 
 // A supply node (building.js supplies()) on its entity: which 7 m cell made it.
@@ -193,8 +192,9 @@ inline Settlement load(aiverse::game::GameCore& game, aiverse::Simulation& sim, 
         s.village = true;
         s.villageX = d.x; s.villageZ = d.z;
         Camp& v = s.camp;
-        v.yaw = d.yaw; v.next = d.next; v.enabled = d.enabled; v.nextScan = d.nextScan; v.nextPlot = d.nextPlot; v.lastYear = d.lastYear;
+        v.yaw = d.yaw; v.next = d.next; v.nextScan = d.nextScan; v.nextPlot = d.nextPlot; v.lastYear = d.lastYear;
         v.forest = d.forest;
+        if (const auto* vil = w.tryGet<taiga::stage4::Village>(c)) v.enabled = vil->enabled;
         for (int i = 0; i < kWorkers; ++i) v.crew[size_t(i)] = d.crew[i];
         if (const auto* inv = w.tryGet<game::Inventory>(c))
             for (int k = 0; k < kResources; ++k)
@@ -275,6 +275,7 @@ inline bool store(aiverse::game::GameCore& game, aiverse::Simulation& sim, const
         camp = spawnAt(game, sim, f, "camp", s.villageX, s.villageZ, s.camp.yaw);
         if (camp != kNullEntity) {
             w.add<CampData>(camp);
+            w.add<taiga::stage4::Village>(camp);
             if (!w.has<game::Inventory>(camp)) {
                 const size_t n = game.rules().resources.size();
                 w.add<game::Inventory>(camp, game::Inventory{std::vector<Real>(n), std::vector<Real>(n), std::vector<Real>(n)});
@@ -282,15 +283,18 @@ inline bool store(aiverse::game::GameCore& game, aiverse::Simulation& sim, const
         }
     } else if (!s.village && camp != kNullEntity) {
         w.remove<CampData>(camp);
+        if (w.has<taiga::stage4::Village>(camp)) w.remove<taiga::stage4::Village>(camp);
         discard(game, sim, camp);
         camp = kNullEntity;
     }
     if (camp != kNullEntity) {
         auto& d = w.get<CampData>(camp);
         const Camp& v = s.camp;
-        d.x = s.villageX; d.z = s.villageZ; d.yaw = v.yaw; d.next = v.next; d.enabled = v.enabled; d.nextScan = v.nextScan;
+        d.x = s.villageX; d.z = s.villageZ; d.yaw = v.yaw; d.next = v.next; d.nextScan = v.nextScan;
         d.nextPlot = v.nextPlot; d.lastYear = v.lastYear; d.forest = v.forest;
         for (int i = 0; i < kWorkers; ++i) d.crew[i] = v.crew[size_t(i)];
+        if (!w.has<taiga::stage4::Village>(camp)) w.add<taiga::stage4::Village>(camp);
+        w.get<taiga::stage4::Village>(camp).enabled = v.enabled;
         if (auto* inv = w.tryGet<game::Inventory>(camp))
             for (int k = 0; k < kResources; ++k)
                 if (res[size_t(k)] >= 0 && size_t(res[size_t(k)]) < inv->have.size()) inv->have[size_t(res[size_t(k)])] = Real::fromInt(v.stock[size_t(k)]);

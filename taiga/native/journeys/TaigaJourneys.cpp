@@ -2,7 +2,7 @@
 // on the engine's quest-journal package. Skills grow from what the bear does (swim, run, dig/build, mark trees,
 // catch) and are published as taiga_skill_* for the modules that apply them. Expeditions start with the rules
 // commands trip_<trail> and end with trip_cancel or by returning to the start with the trail's reward.
-// Other modules (no trigger variables between modules): publishes Skills on the bear, the Trip resource and the
+// Other modules (no trigger variables between modules): publishes Skills and Trip on the bear and the
 // HuntArea entities (Components.h), sends expedition rewards to taiga_construction's BuilderData::stockAdd and takes
 // strength strokes from JourneyData::scoops; reads the other stages' components (TaigaOthers.h). Keys J / X / N
 // arrive as this module's command.
@@ -272,8 +272,11 @@ private:
     static m::P home(GameCore& game, Simulation& sim, m::P) {
         const auto frame = taiga::site::Frame::of(game);  // the village is in map metres, the den in world metres
         if (const auto o = others(game, sim); o.den.ready) return {o.den.x, o.den.z};
-        if (const auto* v = sim.world().resourceConst<taiga::stage4::Village>(); v && v->founded)
-            return frame.toWorld({v->x, Real{}, v->z});
+        std::optional<m::P> camp;   // the camp entity (taiga::stage4::Village), its Transform
+        sim.world().eachExistingConst<taiga::stage4::Village>([&](Entity e, const taiga::stage4::Village&) {
+            if (const auto* t = sim.world().tryGetConst<Transform>(e); t && !camp) camp = frame.toWorld(t->pos);
+        });
+        if (camp) return *camp;
         return {Real{}, Real{}};
     }
     static t::World world(GameCore& game, Simulation& sim, const taiga::site::Frame& f) {
@@ -313,8 +316,9 @@ private:
             for (int s = 0; s < sk::kSkills; ++s) skills.level[s] = j.skills.levelOf(s);
             taiga::hero::hold(sim, hero).swimming = j.skills.levelOf(sk::kSwimming);
         }
-        auto* trip = w.resource<taiga::stage4::Trip>();
-        if (!trip) trip = &w.setResource<taiga::stage4::Trip>(taiga::stage4::Trip{});
+        if (hero == kNullEntity) return;
+        if (!w.has<taiga::stage4::Trip>(hero)) w.add<taiga::stage4::Trip>(hero);
+        auto* trip = &w.get<taiga::stage4::Trip>(hero);
         const auto& now = j.atlas.trip;
         trip->trail = now.active ? int32_t(now.trail) : -1;
         trip->stage = now.active ? int32_t(t::stageOf(j.atlas)) : 0;

@@ -1,7 +1,7 @@
 // Stage 4's public journey state (taiga_journeys), for the other modules. One writer per field: taiga_journeys,
 // every tick. Positions of the hunting areas: world metres in HuntArea, map metres in the entity's Transform.
 //   - Skills on the bear: skill levels 0..5 (journeys.js skills);
-//   - Trip (ECS resource): the running expedition (journeys.js atlas.trip);
+//   - Trip on the bear: the running expedition (journeys.js atlas.trip);
 //   - HuntArea on every "hunt_area" entity: the hunting / fishing pressure of journeys.js atlas.areas.
 // Registered as persistent by taiga_journeys's setup (registerJourneys).
 #pragma once
@@ -38,8 +38,7 @@ struct HuntArea {
 inline void registerJourneys(aiverse::Simulation& sim) {
     sim.registerPersistentComponent<Skills>("taiga.stage4.skills", 1);
     sim.registerPersistentComponent<HuntArea>("taiga.journeys.area", 1);
-    sim.registerPersistentResource<Trip>("taiga.stage4.trip", 1);
-    if (!sim.world().resource<Trip>()) sim.world().setResource<Trip>(Trip{});
+    sim.registerPersistentComponent<Trip>("taiga.stage4.trip", 1);
 }
 
 }  // namespace taiga::stage4

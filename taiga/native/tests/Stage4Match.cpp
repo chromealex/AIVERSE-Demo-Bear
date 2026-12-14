@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     CHECK(lots == 1);
     if (lots != 1) { std::printf("%d failure(s)\n", failures); return 1; }
     auto camp = camp2(game, sim);
-    CHECK(camp.village && sim.world().resourceConst<taiga::stage4::Village>()->founded);
+    CHECK(camp.village && sim.world().countExisting<taiga::stage4::Village>() == 1);
     CHECK(taiga::build::orders(camp).size() == 1);
     {   // ECS: the site is a wall entity under construction carrying LotData; the camp is an entity; no module state
         const Entity site = Entity::fromPacked(camp.lots[0].entity);
@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
     send(game, sim, "trip_falls");
     sim.step(); sim.step();
     {
-        const auto* trip = sim.world().resourceConst<taiga::stage4::Trip>();
+        const auto* trip = sim.world().tryGetConst<taiga::stage4::Trip>(taiga::findBear(game, sim));
         CHECK(trip && trip->trail == 0 && trip->stage == 1);
         if (trip) std::printf("falls destination arrow at map (%.1f, %.1f)\n", trip->x.toDouble(), trip->z.toDouble());
     }
@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
     }
     send(game, sim, "trip_cancel");
     sim.step(); sim.step();
-    CHECK(sim.world().resourceConst<taiga::stage4::Trip>()->trail == -1);
+    CHECK(sim.world().get<taiga::stage4::Trip>(taiga::findBear(game, sim)).trail == -1);
 
     // 5. Planning with the V key: the bear stands still under the stick, the panel previews the aim, a bed is
     //    queued with the confirm command, V again closes the panel; G (labor) is a game key too.

@@ -5,7 +5,7 @@
 // (Construction, Footprint, Inventory, ResourceStock) and the module's LotData / CampData / SupplyData; the stock is the
 // player economy; the bear's job and planning panel are BuilderData on the bear.
 // Other modules (no trigger variables between modules): writes taiga::BearHold busy / planning / working on the bear,
-// CampEffect on the bear, the Village resource and the CampTask orders of the family members (Components.h); reads
+// CampEffect on the bear, Village on the camp entity and the CampTask orders of the family members (Components.h); reads
 // Skills (taiga_journeys), the crew's CampTask and the other stages' components (TaigaOthers.h); cache meals go to
 // stage 2's SatietyInbox. Keys G / V / M / B arrive as this module's command.
 #include "Ecs.h"
@@ -170,7 +170,7 @@ public:
             const b::VillageFacts vf = villageFacts(game, sim, s);
             b::villageStep(s, s.camp, query(game, sim, frame), s.plan || s.job != b::Job::None ? pinned(sim, hero, *bear) : *bear,
                            den(game, sim), vf, sim.dt(), out, vo);
-            village(sim).denHelp = vo.denHelp;
+            effect(sim, hero).denHelp = vo.denHelp;
             orders(game, sim, frame, s);
             for (const auto& r : vo.reports) { out.story = r; out.storySeconds = 4; }
             if (vo.lotsChanged) out.sitesChanged = true;
@@ -501,10 +501,6 @@ private:
             c.task = int32_t(w.task); c.x = to.x; c.z = to.z; c.face = w.face; c.faceX = face.x; c.faceZ = face.z;
         });
     }
-    static taiga::stage4::Village& village(Simulation& sim) {
-        if (auto* v = sim.world().resource<taiga::stage4::Village>()) return *v;
-        return sim.world().setResource<taiga::stage4::Village>(taiga::stage4::Village{});
-    }
     static taiga::stage4::CampEffect& effect(Simulation& sim, Entity hero) {
         auto& w = sim.world();
         if (!w.has<taiga::stage4::CampEffect>(hero)) w.add<taiga::stage4::CampEffect>(hero);
@@ -562,12 +558,6 @@ private:
             if (!w.has<taiga::stage4::CampUi>(hero)) w.add<taiga::stage4::CampUi>(hero);
             auto& ui = w.get<taiga::stage4::CampUi>(hero);
             ui.plan = s.plan; ui.modal = b::builder(sim, hero).modal;
-        }
-        // The village for the other stages (Components.h), map metres.
-        {
-            auto& v = village(sim);
-            const Vec3 at = f.toMap(s.villageX, s.villageZ);
-            v.founded = s.village; v.x = s.village ? at.x : Real{}; v.z = s.village ? at.z : Real{};
         }
         if (hero != kNullEntity && b::builder(sim, hero).nodesDirty) { syncNodes(game, sim, hero, f, s); b::builder(sim, hero).nodesDirty = false; }
     }

@@ -2,7 +2,8 @@
 // (core/Components.h): each field has one writer, named below; positions are map metres (the Transform frame).
 //   - CampEffect on the bear: what the camp does for it this tick (building.js effects);
 //   - CampUi on the bear: the planning panel and the view's modal screen (they take the keys);
-//   - Village (ECS resource): the family camp (village.js found / centre) and the family's help at the den;
+//   - Village on the "camp" entity: the family camp (village.js), which exists once the first build founded it; the
+//     camp centre is that entity's Transform;
 //   - CampTask on a family member's entity while it works for the camp (village.js crew): stage 3 puts it on the
 //     member and writes slot / role / at, taiga_construction writes the task and its target. The member's position is
 //     its Transform.
@@ -19,7 +20,8 @@ struct CampEffect {
     int32_t insulation = 0;     // subtracted from the hibernation cost (stage 2)
     bool resting = false;       // at a finished bed: halves the satiety drain
     bool sheltered = false;     // under a finished shelter (JS s.protected): bites x0.3
-    friend void io(aiverse::Archive& a, CampEffect& v) { a(v.insulation, v.resting, v.sheltered); }
+    aiverse::Real denHelp{};    // family helpers at the bear's den (camp.help: .52 each, x.46 for a young cub), stage 2 reads
+    friend void io(aiverse::Archive& a, CampEffect& v) { a(v.insulation, v.resting, v.sheltered, v.denHelp); }
 };
 
 // On the bear entity, written every tick by taiga_construction: the screens that take the keys (main.js keydown).
@@ -30,12 +32,11 @@ struct CampUi {
     friend void io(aiverse::Archive& a, CampUi& v) { a(v.plan, v.modal); }
 };
 
-// ECS resource, written every tick by taiga_construction.
+// On the "camp" entity (one, from the founding build on; its Transform is the camp centre), taiga_construction.
+// Readers: World::eachExistingConst<Village> with the entity's Transform.
 struct Village {
-    bool founded = false;       // the first build founded it (JS village.found)
-    aiverse::Real x{}, z{};     // its centre, map metres
-    aiverse::Real denHelp{};    // family helpers at the den (camp.help: .52 each, x.46 for a young cub), stage 2 reads
-    friend void io(aiverse::Archive& a, Village& v) { a(v.founded, v.x, v.z, v.denHelp); }
+    bool enabled = true;        // the camp works (village.js toggle(): the overview pauses / resumes it)
+    friend void io(aiverse::Archive& a, Village& v) { a(v.enabled); }
 };
 
 // On a family member's entity while it is on camp duty (village.js crew[slot]).
@@ -59,8 +60,7 @@ inline void registerCamp(aiverse::Simulation& sim) {
     aiverse::PersistentEcsRegistry::ComponentValue probe;
     if (!sim.persistentEcs().componentDefault("taiga.stage4.camp_task", probe))
         sim.registerPersistentComponent<CampTask>("taiga.stage4.camp_task", 1);
-    sim.registerPersistentResource<Village>("taiga.stage4.village", 1);
-    if (!sim.world().resource<Village>()) sim.world().setResource<Village>(Village{});
+    sim.registerPersistentComponent<Village>("taiga.stage4.village", 1);
 }
 
 }  // namespace taiga::stage4
