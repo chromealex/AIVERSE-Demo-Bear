@@ -67,6 +67,10 @@ inline constexpr const char* kDenHelp = "taiga_den_help";          // family hel
 inline constexpr const char* kResting = "taiga_resting";         // 0/1: halves the satiety drain
 inline constexpr const char* kSleepCost = "taiga_sleep_cost";      // hibernation cost in % before insulation (stage 3, dynasty.js s.sleepCost)
 inline constexpr const char* kDrain = "taiga_drain";               // satiety drain factor (stage 3, dynasty.js s.drain; resting halves it here)
+// the bear's den-work pose (seasons.js p.dig / p.rake / p.noseDown), every tick; the bear view (stage 1) animates it
+inline constexpr const char* kBearDig = "taiga_bear_dig";          // 0..1 paw stroke amplitude
+inline constexpr const char* kBearRake = "taiga_bear_rake";        // stroke phase, radians [0, 2 pi)
+inline constexpr const char* kBearNose = "taiga_bear_nose";        // 0..1 head lowered
 inline constexpr const char* kSheltered = "taiga_sheltered";     // 0/1: under a built shelter (JS s.protected)
 inline constexpr const char* kSkillStamina = "taiga_skill_stamina";    // skill levels 0..5
 inline constexpr const char* kSkillSwimming = "taiga_skill_swimming";

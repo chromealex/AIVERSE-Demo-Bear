@@ -3,6 +3,7 @@
 //   taiga_stage2_check <taiga project dir>
 // Built only with -DTAIGA_STAGE2_CHECK=ON (see native/CMakeLists.txt); exit code 0 = every check passed.
 #include "../survival/TaigaBus.h"
+#include "../core/TaigaWorld.h"
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/data/JsonCompose.h"
@@ -11,6 +12,7 @@
 #include "engine/game/Tiles.h"
 #include "engine/game/Script.h"
 #include "engine/sim/Simulation.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -50,6 +52,29 @@ int main(int argc, char** argv) {
         // the calendar runs once the bear has moved: start it, keep the bear fed, run past the autumn (720 s)
         size_t survival = 0;
         for (size_t i = 0; i < game->native().ids().size(); ++i) if (game->native().ids()[i] == "taiga_survival") survival = i;
+        // den: B at the start (taiga_key_build), else try spots east along the start row until one takes;
+        // the scripted walk, then 7.2 s of digging moves the den to the grass stage
+        {
+            auto* rt = taiga::runtime(*sim);
+            CHECK(rt != nullptr, "stage 1 runtime");
+            const auto stageOf = [&] { return sim->world().resource<NativeStore>()->modules[survival].values["stage"]; };
+            for (int tries = 0; rt && tries < 40 && stageOf() == 0; ++tries) {
+                if (tries) { rt->bear.p.x += 3; rt->bear.p.y = rt->world.ground(rt->bear.p.x, rt->bear.p.z); }
+                game->setVar(*sim, "taiga_key_build", Real::fromInt(1));
+                sim->step();
+            }
+            CHECK(stageOf() == 1, "a den site found (stage %lld)", (long long)stageOf());
+            const auto& v = sim->world().resource<NativeStore>()->modules[survival].values;
+            std::printf("den at %.2f %.2f, job %lld\n", v.at("siteX") / 1000.0, v.at("siteZ") / 1000.0, (long long)v.at("job"));
+            double maxDig = 0;
+            for (int i = 0; i < 20 * 12; ++i) {
+                sim->step();
+                maxDig = std::max(maxDig, taiga::bus::get(*game, *sim, "taiga_bear_dig").toDouble());
+            }
+            CHECK(stageOf() == 2, "dug in 12 s (stage %lld, dig %lld)", (long long)stageOf(),
+                  (long long)sim->world().resource<NativeStore>()->modules[survival].values["dig"]);
+            CHECK(maxDig > .9, "dig pose published (max %.3f)", maxDig);
+        }
         const int ticks = 20 * 780;
         for (int i = 0; i < ticks; ++i) {
             auto& v = sim->world().resource<NativeStore>()->modules[survival].values;

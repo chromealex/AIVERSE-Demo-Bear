@@ -5,11 +5,13 @@
 // State: NativeState values / arrays only (rollback, saves and hashes come with them). Presentation: HUD overlays
 // in rules.json read the trigger variables this module sets; messages go through GameCore::postMessage; the den
 // mound and the salmon are ordinary rules types ("den", "salmon") spawned by this module.
+#include "DenPath.h"
 #include "SurvivalRules.h"
 #include "TaigaBus.h"
 #include "TaigaWater.h"
 #include "../core/TaigaWorld.h"
 #include "engine/game/Components.h"
+#include "engine/game/DirectControl.h"
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/game/Script.h"
@@ -21,6 +23,7 @@ namespace {
 using namespace aiverse;
 using namespace aiverse::game;
 using namespace taiga::survival;
+namespace dp = taiga::den;   // DenPath.h (the class has a member den())
 
 // ---- conversions between engine Real (map cells = metres) and the rules' world millimetres
 i64 mm(Real r) { return (r * Real::fromInt(1000)).floorInt(); }
@@ -76,7 +79,6 @@ constexpr const char* placed = "placed";
 constexpr const char* siteX = "siteX"; constexpr const char* siteZ = "siteZ"; constexpr const char* siteY = "siteY";
 constexpr const char* workX = "workX"; constexpr const char* workZ = "workZ";
 constexpr const char* grassX = "grassX"; constexpr const char* grassZ = "grassZ";
-constexpr const char* siteDir = "siteDir";
 constexpr const char* roots = "roots";
 constexpr const char* dig = "dig";              // progress, micro (0..1e6)
 constexpr const char* collection = "collection";
@@ -169,16 +171,11 @@ public:
         return false;
     }
 
-    // "build_den" {at}: stage 4's planning HUD confirmed a den lot at that point; the site search runs there
-    // instead of at the bear. ("den": the same action as B, for scripts.)
-    bool scriptCommand(GameCore&, Simulation&, NativeState& state, const ScriptCommandDef& def, const Command& cmd) const override {
+    // "build_den" (stage 4's plan chose the den: construction.js sim.dig -> input.build) and "den" (scripts): the same
+    // request as B. As in the JS the site is searched at the bear (seasons.js spot(world, p)); a point is ignored.
+    bool scriptCommand(GameCore&, Simulation&, NativeState& state, const ScriptCommandDef& def, const Command&) const override {
         if (def.id != "den" && def.id != "build_den") return false;
-        auto& v = state.values;
-        v[k::request] = 1;
-        if (def.id == "build_den") {
-            v["plan"] = 1;
-            v["planX"] = mm(cmd.point.x) + get(v, k::originX); v["planZ"] = mm(cmd.point.z) + get(v, k::originZ);
-        }
+        state.values[k::request] = 1;
         return true;
     }
 
@@ -370,22 +367,24 @@ private:
     }
     static i64 distanceTo(const Ctx& c, std::pair<i64, i64> p) { return hypotMm(p.first - c.x, p.second - c.z); }
 
-    static void placeDen(Ctx& c, const DenSite& site) {
+    // den.js place(site): the site in world mm (state), its yaw in micro-radians; the mound entity of type "den"
+    static void placeDen(Ctx& c, const dp::Site& site) {
         auto& v = c.state.values;
         v[k::placed] = 1;
-        v[k::siteX] = site.x; v[k::siteZ] = site.z; v[k::siteY] = site.y;
-        v[k::workX] = site.workX; v[k::workZ] = site.workZ;
-        v[k::grassX] = site.grassX; v[k::grassZ] = site.grassZ;
-        v[k::siteDir] = site.dir; v[k::roots] = site.roots;
+        v[k::siteX] = i64(std::llround(site.x * 1000)); v[k::siteZ] = i64(std::llround(site.z * 1000)); v[k::siteY] = i64(std::llround(site.y * 1000));
+        v[k::workX] = i64(std::llround(site.workX * 1000)); v[k::workZ] = i64(std::llround(site.workZ * 1000));
+        v[k::grassX] = i64(std::llround(site.grassX * 1000)); v[k::grassZ] = i64(std::llround(site.grassZ * 1000));
+        v["siteYaw"] = micro(site.yaw); v[k::roots] = site.roots;
         v[k::stage] = int(DenStage::Dig);
-        Vec3 p; p.x = metres(site.x - v[k::originX]); p.z = metres(site.z - v[k::originZ]);
+        v["strokes"] = 0;
+        Vec3 p; p.x = metres(v[k::siteX] - v[k::originX]); p.z = metres(v[k::siteZ] - v[k::originZ]);
         p.y = c.game.groundHeight(c.sim, p);
         const Entity mound = c.game.spawn(c.sim, uint16_t(c.game.rules().findType("den")), 0, p);
         v[k::denEntity] = int64_t(mound.packed());
         if (auto* u = c.sim.world().tryGet<Unit>(mound)) {
             // The entrance (+z of the model) faces back towards the work point.
-            const Dir d = direction(site.dir);
-            u->facing.x = ratio(-d.dx, 1000); u->facing.z = ratio(-d.dz, 1000); u->facing.y = Real{};
+            u->facing.x = ratio(-i64(std::llround(site.dx * 1000)), 1000); u->facing.z = ratio(-i64(std::llround(site.dz * 1000)), 1000);
+            u->facing.y = Real{};
         }
     }
 
@@ -396,78 +395,143 @@ private:
         return family > 0 ? family : kSleepCost;
     }
 
+    // ---- the den job (seasons.js update(): the request, the scripted walk to the cut, digging, grass, lining) ----
+    // Doubles as in the JS, on stage 1's world; the walk writes the bear's controller pose (rt->bear.p) directly.
+    static i64 micro(double x) { return i64(std::llround(x * 1e6)); }
+    static double unmicro(i64 x) { return double(x) / 1e6; }
+    static void storeLeg(NativeState& s, const char* tag, const dp::Leg& l) {
+        auto& v = s.values; const std::string t = tag;
+        v[t + "x"] = micro(l.x); v[t + "z"] = micro(l.z); v[t + "ex"] = micro(l.endX); v[t + "ez"] = micro(l.endZ);
+        v[t + "yaw"] = micro(l.yaw); v[t + "ang"] = micro(l.angle); v[t + "dur"] = micro(l.duration);
+    }
+    static dp::Leg loadLeg(const NativeState& s, const char* tag) {
+        const auto& v = s.values; const std::string t = tag;
+        return {unmicro(get(v, (t + "x").c_str())), unmicro(get(v, (t + "z").c_str())), unmicro(get(v, (t + "ex").c_str())),
+                unmicro(get(v, (t + "ez").c_str())), unmicro(get(v, (t + "yaw").c_str())), unmicro(get(v, (t + "ang").c_str())),
+                unmicro(get(v, (t + "dur").c_str()))};
+    }
+    static void startJob(Ctx& c, const dp::Path& path) {
+        auto& v = c.state.values;
+        storeLeg(c.state, "jobA", path.first);
+        v["jobNext"] = path.hasNext;
+        if (path.hasNext) storeLeg(c.state, "jobB", path.next);
+        v["jobElapsed"] = 0; v["jobLast"] = 0; v["jobArrived"] = 0;
+        v[k::job] = 1;
+    }
+    static dp::Site siteOf(const NativeState& s) {
+        const auto& v = s.values;
+        dp::Site site;
+        site.x = double(get(v, k::siteX)) / 1000; site.z = double(get(v, k::siteZ)) / 1000; site.y = double(get(v, k::siteY)) / 1000;
+        site.workX = double(get(v, k::workX)) / 1000; site.workZ = double(get(v, k::workZ)) / 1000;
+        site.yaw = unmicro(get(v, "siteYaw")); site.dx = std::cos(site.yaw); site.dz = -std::sin(site.yaw);
+        site.roots = get(v, k::roots) != 0;
+        site.grassX = double(get(v, k::grassX)) / 1000; site.grassZ = double(get(v, k::grassZ)) / 1000;
+        return site;
+    }
+    // the player's stick this tick (main.js move = |turn| + |forward| > .13)
+    static double stick(const Ctx& c) {
+        const auto* st = c.sim.world().resource<DirectControlStore>();
+        return st && st->pilots.size() > 1 ? st->pilots[1].input.moveMag / 1000.0 : 0.0;
+    }
+
     static void den(Ctx& c) {
         auto& v = c.state.values;
         const bool request = v[k::request] != 0;
         v[k::request] = 0;
-        if (v[k::lost]) { v[k::job] = 0; return; }
+        auto* rt = taiga::runtime(c.sim);
+        double dig = 0, rake = 0, nose = 0;   // p.dig, p.rake, p.noseDown of this tick
+        const auto publish = [&] {
+            c.game.setVar(c.sim, taiga::bus::kBearDig, ratio(i64(std::llround(dig * 1000)), 1000));
+            c.game.setVar(c.sim, taiga::bus::kBearRake, ratio(i64(std::llround(std::fmod(rake, 2 * dp::kPi) * 1000)), 1000));
+            c.game.setVar(c.sim, taiga::bus::kBearNose, ratio(i64(std::llround(nose * 1000)), 1000));
+            // p.working = !!job; building.js writes it only while the den does not work (construction.js update)
+            const i64 working = v[k::job] != 0;
+            if (working != v["working"]) { c.game.setVar(c.sim, taiga::kVarWorking, Real::fromInt(working)); v["working"] = working; }
+        };
+        if (v[k::lost] || !rt) { v[k::job] = 0; publish(); return; }
+        auto& p = rt->bear.p;
+        auto& world = rt->world;
+        const double dt = 1.0 / double(c.rate);
         const bool canSleep = v[k::season] == kWinter;
         const i64 required = sleepCost(c) - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation)) + kSleepMargin;
         const DenStage stage = DenStage(v[k::stage]);
-        const bool ready = !v[k::placed] || distanceTo(c, target(c.state)) <= reach(c.state);
+        const auto [tx, tz] = target(c.state);
+        const bool ready = !v[k::placed] || std::hypot(p.x - tx / 1000.0, p.z - tz / 1000.0) <= reach(c.state) / 1000.0;
+        const bool move = stick(c) > .13;
+        if (v[k::job] && move && !request) { v[k::job] = 0; tell(c, "Остановились. Нажмите ещё раз, чтобы продолжить", 2.f); }
         if (request) {
             if (v[k::job]) { v[k::job] = 0; tell(c, "Работа приостановлена", 1.8f); }
             else if (!sleeping(c)) {
-                if (bankMm(c.x, c.z) < 200) tell(c, "Сначала выйдите на сухую землю");
-                else if (v[k::mealUntil] > c.tick || taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting)) tell(c, "Дождитесь окончания действия");
+                if (p.hasClimb || taiga::geo::bankDistance(p.x, p.z) < .2) tell(c, "Сначала выйдите на сухую землю");
+                else if (taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting) || taiga::var(c.game, c.sim, taiga::kVarSignal) != 0 ||
+                         v[k::mealUntil] > c.tick)
+                    tell(c, "Дождитесь окончания действия");
                 else if (!ready)
                     tell(c, stage == DenStage::Gather ? "Подойдите к траве на 2 м" : v[k::home] ? "Подойдите к берлоге на 1,9 м"
-                                                                                           : "Идите к входу. Копать можно с 6 м");
+                                                                                           : "Идите по стрелке до входа. Копать можно с 6 м");
                 else if (v[k::home]) {
-                    if (!canSleep) tell(c, "Спать можно только зимой");
-                    else if (v[k::food] < required) tell(c, "Для спячки нужно " + std::to_string((required + 999) / 1000) + "% сытости");
-                    else {
-                        v[k::sleepTicks] = seconds(31, c.rate);
-                        tell(c, "Медведь засыпает до весны");
+                    if (canSleep) {
+                        if (v[k::food] < required) tell(c, "Для спячки нужно " + std::to_string((required + 999) / 1000) + "% сытости");
+                        else { v[k::sleepTicks] = seconds(31, c.rate); p.speed = 0; }
                     }
                 } else {
+                    const dp::Pose here{p.x, p.z, p.y, p.yaw};
                     if (!v[k::placed]) {
-                        const Terrain terrain(c);
-                        const i64 hx = v[k::headX], hz = v[k::headZ];
-                        int facing = 0;
-                        if (hx || hz) facing = directionIndex(hx, hz);
-                        else if (const auto* u = c.sim.world().tryGet<Unit>(c.bear)) facing = directionIndex(mm(u->facing.x), mm(u->facing.z));
-                        const bool planned = v["plan"] != 0;
-                        const i64 sx = planned ? v["planX"] : c.x, sz = planned ? v["planZ"] : c.z;
-                        v["plan"] = 0;
-                        if (const auto site = findDenSite(terrain, sx, sz, facing)) { placeDen(c, *site); v[k::started] = 1; }
+                        if (const auto site = dp::spot(world, here)) { placeDen(c, *site); v[k::started] = 1; }
                         else tell(c, "Поищите сухой склон или корни большого дерева", 4.f);
                     }
                     if (v[k::placed]) {
-                        const auto [tx, tz] = target(c.state);
-                        v[k::job] = 1; v[k::jobX] = tx; v[k::jobZ] = tz;
-                        Vec3 p; p.x = metres(tx - v[k::originX]); p.z = metres(tz - v[k::originZ]);
-                        c.game.orderUnits(c.sim, {c.bear}, kCmdMove, p);
+                        const dp::Site site = siteOf(c.state);
+                        std::optional<dp::Path> path;
+                        if (DenStage(v[k::stage]) == DenStage::Gather) {
+                            if (const auto leg = dp::approach(world, here, site.grassX, site.grassZ, nullptr, false)) path = dp::Path{*leg, false, {}};
+                        } else path = dp::denPath(world, here, site);
+                        if (!path) tell(c, DenStage(v[k::stage]) == DenStage::Gather ? "Обойдите траву с другой стороны"
+                                                                                     : "Путь закрыт. Обойдите препятствие и нажмите ещё раз", 4.f);
+                        else { startJob(c, *path); p.speed = 0; p.turn = 0; }
                     }
                 }
             }
         }
-        if (v[k::job] == 1 && distanceTo(c, {v[k::jobX], v[k::jobZ]}) <= kArriveMm) {
-            v[k::job] = 2; v[k::jobX] = c.x; v[k::jobZ] = c.z;
-            c.game.orderUnits(c.sim, {c.bear}, kCmdStop, {});
-        }
-        if (v[k::job] == 2) {
-            if (distanceTo(c, {v[k::jobX], v[k::jobZ]}) > kWanderMm) {
-                v[k::job] = 0; tell(c, "Остановились. Нажмите ещё раз, чтобы продолжить", 2.f);
-                return;
+        if (v[k::job]) {
+            v["jobElapsed"] += micro(dt);
+            const dp::Leg leg = loadLeg(c.state, "jobA");
+            const double t = dp::smooth(0, leg.duration, unmicro(v["jobElapsed"]));
+            if (!v["jobArrived"]) {
+                const double x = dp::mix(leg.x, leg.endX, t), z = dp::mix(leg.z, leg.endZ, t);
+                p.phase += (std::hypot(x - p.x, z - p.z) + std::abs(leg.angle * (t - unmicro(v["jobLast"]))) * .37) / 1.247;
+                p.x = x; p.z = z; p.yaw = leg.yaw + leg.angle * t;
+                v["jobLast"] = micro(t); v["jobArrived"] = t == 1; p.aligning = true;
+                if (t == 1 && v["jobNext"]) {   // job = job.next
+                    storeLeg(c.state, "jobA", loadLeg(c.state, "jobB"));
+                    v["jobNext"] = 0; v["jobElapsed"] = 0; v["jobLast"] = 0; v["jobArrived"] = 0;
+                }
+            } else {
+                // family helpers (stage 4, village.js camp.help): dig and lining go (1 + help) times faster
+                const i64 help = stage == DenStage::Gather ? 0 : std::max<i64>(0, mm(taiga::bus::get(c.game, c.sim, taiga::bus::kDenHelp)));
+                auto progress = [&](const char* key, i64 s10) {
+                    v[key] = std::min<i64>(1000000, v[key] + 1000000 * 10 * (1000 + help) / (s10 * c.rate * 1000));
+                    return double(v[key]) / 1e6;
+                };
+                if (stage == DenStage::Dig) {
+                    const double q = progress(k::dig, 72), strokes = q * 18;
+                    rake = strokes * dp::kPi;
+                    dig = dp::smooth(0, .04, q) * (1 - dp::smooth(.94, 1, q));
+                    nose = dig * (.65 + .22 * std::sin(2 * rake - .7));
+                    if (i64(strokes) > v["strokes"]) { v["strokes"] = i64(strokes); v["scoops"] += 1; }
+                    if (q >= 1) { v[k::stage] = int(DenStage::Gather); v[k::job] = 0; tell(c, "Нора выкопана. Соберите сухую траву по стрелке", 4.f); }
+                } else if (stage == DenStage::Gather) {
+                    const double q = progress(k::collection, 13);
+                    nose = std::sin(dp::kPi * q);
+                    if (q >= 1) { v[k::stage] = int(DenStage::Line); v[k::job] = 0; tell(c, "Отнесите траву ко входу в берлогу", 3.f); }
+                } else if (stage == DenStage::Line) {
+                    const double q = progress(k::lining, 36);
+                    rake = q * dp::kPi * 8; dig = .77 * std::sin(dp::kPi * q); nose = .85 * std::pow(std::sin(dp::kPi * q), .46);
+                    if (q >= 1) { v[k::stage] = int(DenStage::Home); v[k::home] = 1; v[k::job] = 0; tell(c, "Берлога готова"); }
+                }
             }
-            // family helpers (stage 4, village.js camp.help): dig and lining go (1 + help) times faster
-            const i64 help = stage == DenStage::Gather ? 0 : std::max<i64>(0, mm(taiga::bus::get(c.game, c.sim, taiga::bus::kDenHelp)));
-            auto progress = [&](const char* key, i64 s10) {
-                v[key] = std::min<i64>(1000000, v[key] + 1000000 * 10 * (1000 + help) / (s10 * c.rate * 1000));
-                return v[key] >= 1000000;
-            };
-            if (stage == DenStage::Dig && progress(k::dig, 72)) {
-                v[k::stage] = int(DenStage::Gather); v[k::job] = 0;
-                tell(c, "Нора выкопана. Соберите сухую траву", 4.f);
-            } else if (stage == DenStage::Gather && progress(k::collection, 13)) {
-                v[k::stage] = int(DenStage::Line); v[k::job] = 0;
-                tell(c, "Отнесите траву ко входу в берлогу");
-            } else if (stage == DenStage::Line && progress(k::lining, 36)) {
-                v[k::stage] = int(DenStage::Home); v[k::home] = 1; v[k::job] = 0;
-                tell(c, "Берлога готова");
-            }
         }
+        publish();
     }
 
     // ---- season cover for the terrain (engine terrain.cover, threshold mode): static per-cell thresholds written
@@ -741,7 +805,8 @@ private:
         set(bus::kDenReady, v[k::home]);
         if (v[k::placed]) {
             setMilli(bus::kDenX, v[k::siteX] - v[k::originX]); setMilli(bus::kDenZ, v[k::siteZ] - v[k::originZ]);
-            setMilli(bus::kDenYaw, v[k::siteDir] * 1000 / 32);
+            const double turns = unmicro(v["siteYaw"]) / (2 * dp::kPi);
+            setMilli(bus::kDenYaw, i64(std::llround((turns - std::floor(turns)) * 1000)));
         }
         // HUD
         set(hud::foodPct, (v[k::food] + 999) / 1000);
@@ -758,7 +823,7 @@ private:
         const Climate cl = climate(ys, s);
         setMilli(bus::kCold, cl.ice); setMilli(bus::kSnow, cl.snowpack); setMilli(bus::kSnowfall, cl.snow);
         // the den hooks of stage 4's family helpers (village.js camp.activity(), seasons.js progress)
-        const bool working = v[k::job] == 2 && (stage == DenStage::Dig || stage == DenStage::Line);
+        const bool working = v[k::job] && v["jobArrived"] && (stage == DenStage::Dig || stage == DenStage::Line);
         set(bus::kDenActivity, working ? (stage == DenStage::Dig ? 1 : 2) : 0);
         setMilli(bus::kDenProgress, (stage == DenStage::Dig ? v[k::dig] : stage == DenStage::Line ? v[k::lining] : 0) / 1000);
         if (auto* rt = taiga::runtime(c.sim); rt) rt->world.setFrost(double(cl.ice) / 1000.0, double(cl.snowpack) / 1000.0);
@@ -785,8 +850,8 @@ private:
         site.x = double(v[k::siteX]) / 1000.0; site.z = double(v[k::siteZ]) / 1000.0;
         site.y = double(groundMm(c, v[k::siteX], v[k::siteZ])) / 1000.0;
         site.workX = double(v[k::workX]) / 1000.0; site.workZ = double(v[k::workZ]) / 1000.0;
-        const Dir d = direction(int(v[k::siteDir]));
-        site.dx = double(d.dx) / 1000.0; site.dz = double(d.dz) / 1000.0;
+        const double yaw = unmicro(v["siteYaw"]);
+        site.dx = std::cos(yaw); site.dz = -std::sin(yaw);
         site.progress = double(v[k::dig]) / 1000000.0;
         rt->world.setDen(&site);
         v["sharedDen"] = key;
