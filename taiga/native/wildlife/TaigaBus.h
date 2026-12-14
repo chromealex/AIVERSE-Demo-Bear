@@ -60,6 +60,15 @@ inline constexpr const char* kSkillStrength = "taiga_skill_strength";  // +0.2 s
 inline constexpr const char* kSkillScent = "taiga_skill_scent";        // nose 15 + 4 per level metres
 inline constexpr const char* kSkillHunting = "taiga_skill_hunting";    // catch cone +6% per level
 inline constexpr const char* kSheltered = "taiga_sheltered";           // 1 under a shelter roof within 5 m (bites x0.3)
+// den (stage 2, taiga_survival)
+inline constexpr const char* kDen = "taiga_den";            // 0/1: a den site is placed
+inline constexpr const char* kDenX = "taiga_den_x";         // the burrow, map metres
+inline constexpr const char* kDenZ = "taiga_den_z";
+inline constexpr const char* kDenReady = "taiga_den_ready"; // 0/1: dug and lined (cal.home)
+// written by taiga_family for stage 2 (dynasty.js conditions())
+inline constexpr const char* kInsulation = "taiga_insulation";   // stage 4: subtracted from the hibernation cost
+inline constexpr const char* kSleepCost = "taiga_sleep_cost";   // s.sleepCost before insulation: 18 + min(winters, 10) + 10 in an early frost
+inline constexpr const char* kDrain = "taiga_drain";            // s.drain factor without resting: 1 + .035 min(winters, 10) + .35 drought + .65 winter frost
 inline constexpr const char* kVillage = "taiga_village";               // 1 once a settlement exists
 inline constexpr const char* kVillageX = "taiga_village_x";            // its centre, map metres
 inline constexpr const char* kVillageZ = "taiga_village_z";

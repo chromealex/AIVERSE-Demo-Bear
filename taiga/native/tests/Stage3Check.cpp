@@ -206,6 +206,14 @@ static void lineage(const std::string& dir) {
     l = w.life(); l.fished = l.swam = l.climbed = true; l.feeds = 2; l.winters = 2; w.life(l);
     w.steps(fx(1, 2), [&] { w.survivalStub(); });
     CHECK(w.life().grown, "litter grown");
+    {   // the journal page and the objective panel come with the family snapshot
+        const Json fam = w.game->native().viewSnapshot(*w.game, *w.sim, 1, "taiga_family");
+        const Json& j = fam["journal"];
+        CHECK(j["inherit"].size() == 2 && j["inherit"][0]["text"].str() == "Играть за Искру", "inherit %s", j.dump(-1).c_str());
+        CHECK(j["tasks"].size() == j["done"].size() && j["tasks"].size() == 12, "tasks %s", j["tasks"].dump(-1).c_str());
+        CHECK(!fam["guide"]["title"].str().empty() && !j["story"].str().empty(), "guide %s", fam["guide"].dump(-1).c_str());
+        CHECK(j["chronicle"].size() >= 1 && j["chronicle"][0].str().rfind("Наследники выросли", 0) == 0, "chronicle %s", j["chronicle"].dump(-1).c_str());
+    }
     // heir: the rules command handled by taiga_family
     Command c; c.player = 1; c.type = kCmdScript; c.tick = w.sim->tick();
     CHECK(w.game->scripts() && w.game->scripts()->findCommand("heir") >= 0, "no heir command");
@@ -215,6 +223,11 @@ static void lineage(const std::string& dir) {
     w.steps(fx(1, 2), [&] { w.survivalStub(); });
     l = w.life();
     CHECK(l.generation == 2 && l.name == 2 && l.history.size() == 1, "generation %lld name %lld", (long long)l.generation, (long long)l.name);
+    {
+        const Json j = w.game->native().viewSnapshot(*w.game, *w.sim, 1, "taiga_family")["journal"];
+        CHECK(j["chronicle"].size() == 2 && j["chronicle"][1].str().rfind("Кедр", 0) != 0 && j["chronicle"][0].str().rfind("Наследство рода", 0) == 0,
+              "chronicle after heir %s", j["chronicle"].dump(-1).c_str());
+    }
     std::printf("lineage: generation %lld, hero %s\n", (long long)l.generation, taiga::family::kNames[l.name]);
 }
 

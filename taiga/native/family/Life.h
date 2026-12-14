@@ -22,7 +22,7 @@ using steer::Body;
 using steer::Fixed;
 using steer::V2;
 
-inline constexpr uint32_t kLifeVersion = 2;
+inline constexpr uint32_t kLifeVersion = 3;
 
 // Names of the heirs (dynasty.js: odd generations get Искра and Кедр, even ones Роса and Гром).
 inline const char* const kNames[] = {"Бурый", "Искра", "Кедр", "Роса", "Гром"};
@@ -71,6 +71,9 @@ struct Life {
     int64_t cubs[2] = {1, 2};             // indices into kNames
     std::vector<Mark> marks;
     std::vector<Ancestor> history;
+    std::vector<std::string> logs;        // dynasty.js l.logs: the journal's chronicle, newest first, at most 16
+    // dynasty.js annualGoal() l.deed: the yearly task of a hero whose cubs are grown (counts at the year's start)
+    struct Deed { int64_t year = -1, fish = 0, game = 0; bool far = false, done = false; } deed;
     // partner search (dynasty.js preparePartner): origin, glade, seen
     bool searching = false, glade = false, seen = false;
     V2 origin{}, gladeAt{}, base{};
@@ -99,6 +102,7 @@ inline void io(aiverse::Archive& a, Actor& x) {
     a(x.mob, x.patch, x.cycle, x.tree, x.treeR, x.treeT, x.task);
 }
 inline void io(aiverse::Archive& a, Nature& n) { a(n.seed, n.draw, n.year, n.outlook, n.last, n.bag, n.years, n.wait, n.kind, n.season, n.elapsed, n.duration, n.fire); }
+inline void io(aiverse::Archive& a, Life::Deed& d) { a(d.year, d.fish, d.game, d.far, d.done); }
 inline void io(aiverse::Archive& a, Life& l) {
     a(l.name, l.generation, l.winters, l.age, l.born, l.feeds, l.repelled, l.kills, l.deeds);
     a(l.paired, l.fished, l.swam, l.climbed, l.guarded, l.grown, l.contested, l.following, l.care, l.pressure, l.alert);
@@ -107,6 +111,7 @@ inline void io(aiverse::Archive& a, Life& l) {
     a(l.gesture, l.gestureT, l.gestureLen, l.gestureAt, l.gestureYaw, l.swatSide, l.swatTarget);
     a(l.approaching, l.apFrom, l.apEnd, l.apYaw, l.apAngle, l.apDur, l.apT);
     aiverse::lib::mechanics::io(a, l.swat);
+    a(l.logs, l.deed);
 }
 
 inline std::string saveLife(Life l) {
@@ -142,6 +147,7 @@ inline Life succeed(const Life& l, int index) {
     child.lastYear = l.lastYear;
     child.hits = l.hits; child.fish = l.fish;
     child.base = l.base;
+    child.logs = {std::string("Наследство рода — лагерь и метки. Предок — ") + kNames[l.name]};
     return child;
 }
 

@@ -47,7 +47,15 @@ struct Ctx {
 };
 
 Fixed var(Ctx& c, const char* name) { return taiga::bus::get(c.game, c.sim, name); }
-void say(Ctx& c, const std::string& text) { c.game.postMessage(c.sim, 1, text, {}, 4.4f); }
+// dynasty.js say(text, log): a 4.4 s notice; logged ones also go to the journal chronicle (newest first, 16 kept).
+void say(Ctx& c, const std::string& text, bool log = false, float seconds = 4.4f) {
+    c.game.postMessage(c.sim, 1, text, {}, seconds);
+    if (log) { c.l.logs.insert(c.l.logs.begin(), text); if (c.l.logs.size() > 16) c.l.logs.resize(16); }
+}
+std::string wintersText(int64_t n) {   // dynasty.js wintersText
+    const char* unit = n % 100 >= 11 && n % 100 <= 14 ? "зим" : n % 10 == 1 ? "зима" : n % 10 >= 2 && n % 10 <= 4 ? "зимы" : "зим";
+    return std::to_string(n) + " " + unit;
+}
 bool adult(const Life& l) { return l.age >= 2; }
 bool wild(const Life& l) { return l.born && !l.grown; }
 Fixed dist(const Actor& a, V2 b) { return st::dist(a.b.p, b); }
@@ -197,11 +205,22 @@ void wolf(Ctx& c, Actor& a, V2 goal, bool cub, int i, const Actor* cubActor, std
     if (cub) l.care = aiverse::fxMax(Fixed{}, l.care - Fixed::fromInt(loss));
     else taiga::bus::add(c.game, c.sim, taiga::bus::kFoodLoss, Fixed::fromInt(loss));
     c.sim.emit({kEvNative, 1, c.p.e, Entity::fromPacked(a.entity), cub ? 12 : 11, Vec3{goal.x, c.p.b.y, goal.y}});   // 11 bite bear, 12 bite cub
-    say(c, cub ? "Медвежонок ранен · −" + std::to_string(loss) + " сил" : "Укус волка · −" + std::to_string(loss) + "% сытости");
+    say(c, cub ? "Медвежонок ранен · −" + std::to_string(loss) + " сил" : "Укус волка · −" + std::to_string(loss) + "% сытости", false, 1.25f);   // game.bite
 }
 
 // ---------------------------------------------------------------- nature (events.js)
 const char* const kIncidentName[] = {"", "Наводнение", "Лесной пожар", "Волчья стая", "Ход лосося"};
+// events.js incidents[].tip in full (the journal) and the outlook names / journal.js effects (TaigaBus kOutlook order)
+const char* const kIncidentFullTip[] = {"", "Вода затопит низкие берега. Ищите возвышенность и обходите глубокие места.",
+    "Огонь распространяется по сухой земле. Уходите к воде и держите медвежат рядом.",
+    "Волки готовят бросок. Зарычите в радиусе 6 м или отойдите с пути. Навес защищает семью.",
+    "Косяки идут вверх по реке. Ловите лосося у перекатов и водопадов. Улов даёт больше сытости."};
+const char* const kOutlookNames[] = {"Тихий год", "Неурожайный год", "Миграция стад", "Засуха", "Ранний мороз"};
+const char* const kOutlookEffects[] = {"Соберите семью и сохраните её владения.",
+    "Дичи меньше, и мясо даёт на 28% меньше сытости. Ловите лосося и пользуйтесь тайниками.",
+    "Олени кочуют по лесу. Звери бегут быстрее. За рыбой отправляйтесь к водопаду.",
+    "Сытость убывает быстрее, а добыча даёт меньше пищи.",
+    "Зимой расход сил возрастает. К спячке нужно больше еды."};
 const char* const kIncidentTip[] = {"", "Вода затопит низкие берега", "Огонь распространяется по сухой земле",
                                     "Волки готовят бросок", "Косяки идут вверх по реке"};
 const char* const kIncidentEnd[] = {"", "Вода вернулась в русло", "Пожар погас", "Волки отступили", "Косяки лосося ушли вверх по реке"};
@@ -212,7 +231,7 @@ Fixed roll(Ctx& c) { auto& n = c.l.nature; return st::unit(st::hash(n.seed, n.dr
 void endIncident(Ctx& c, bool message) {
     auto& n = c.l.nature;
     if (c.l.alert == 3) c.l.alert = 0;
-    if (message && n.kind) say(c, kIncidentEnd[n.kind]);
+    if (message && n.kind) say(c, kIncidentEnd[n.kind], true);
     n.kind = 0; n.wait = fx(65) + roll(c) * 49;
     for (auto& w : c.l.pack) w.active = false;
 }
@@ -262,7 +281,7 @@ void beginIncident(Ctx& c) {
         l.alert = 3;
     }
     n.bag.push_back(kind); n.last = kind; n.kind = kind; n.elapsed = Fixed{}; n.duration = duration; n.season = slot;
-    say(c, std::string(kIncidentName[kind]) + ". " + kIncidentTip[kind]);
+    say(c, std::string(kIncidentName[kind]) + ". " + kIncidentTip[kind], true);
 }
 void pack(Ctx& c) {
     auto& l = c.l; auto& n = l.nature;
@@ -341,10 +360,10 @@ void roam(Ctx& c, Actor& a, int slot) {
 void milestone(Ctx& c) {
     auto& l = c.l;
     l.following = false; l.winters++; l.age = adult(l) ? l.age + 1 : 1; l.contested = false;
-    say(c, std::string(l.winters % 10 == 0 ? "Юбилейная весна" : "Новая весна") + " · позади зим: " + std::to_string(l.winters));
+    say(c, std::string(l.winters % 10 == 0 ? "Юбилейная весна" : "Новая весна") + " · позади " + wintersText(l.winters), true);
     if (l.paired && !l.born) {
         l.born = l.winters; l.care = fx(90);
-        say(c, std::string("В берлоге родились ") + taiga::family::kNames[l.cubs[0]] + " и " + taiga::family::kNames[l.cubs[1]]);
+        say(c, std::string("В берлоге родились ") + taiga::family::kNames[l.cubs[0]] + " и " + taiga::family::kNames[l.cubs[1]], true);
     }
 }
 void prepare(Ctx& c) {
@@ -368,7 +387,7 @@ void prepare(Ctx& c) {
                     const V2 g = st::clearing(c.ground, q, yaw, fx(24, 10));
                     if (st::dist(g, q) > Fixed{}) { l.glade = true; l.gladeAt = g; }
                 }
-                if (l.glade) say(c, "Ветер принёс запах другого медведя. Идите по следу");
+                if (l.glade) say(c, "Ветер принёс запах другого медведя. Идите по следу", true);
                 else l.retry = c.now + fx(5);
             }
             if (l.glade) start(c, l.partner, taiga::family::kMate, l.gladeAt, fx(1));
@@ -436,7 +455,7 @@ void companions(Ctx& c) {
             a.onBark = a.treeT > Fixed{};
             if (a.treeT > fx(3)) {
                 a.treeT = Fixed::fromInt(-1); a.onBark = false;
-                if (!l.climbed) { l.climbed = true; say(c, "Медвежата освоили лазание"); }
+                if (!l.climbed) { l.climbed = true; say(c, "Медвежата освоили лазание", true); }
             }
             continue;
         }
@@ -449,7 +468,7 @@ void companions(Ctx& c) {
             if (!l.following) { if (!work(c, m, 0, 1)) roam(c, m, 2); }
             else follow(m, fx(-16, 10), wild(l) ? fx(245, 100) : fx(175, 100), dist(m, p.p) > fx(5) ? fx(7) : fx(4));
         } else if (dist(m, p.p) < fx(8)) {
-            if (!l.seen) { l.seen = true; say(c, "Медведь заметил вас. Подойдите на три метра"); }
+            if (!l.seen) { l.seen = true; say(c, "Медведь заметил вас. Подойдите на три метра", true); }
             st::move(c.ground, m.b, m.b.p, Fixed{}, c.dt);
             m.b.yaw = st::wrap(m.b.yaw + st::turn(m.b.yaw, st::towards(m.b.p, p.p)) * st::blend(fx(2), c.dt));
         } else if (dist(m, l.gladeAt) > fx(4)) st::move(c.ground, m.b, l.gladeAt, fx(63, 100), c.dt, fx(35, 100));
@@ -475,7 +494,7 @@ void companions(Ctx& c) {
     if (a.role == taiga::family::kWolf) {
         if (!l.cub[0].active) { a.active = false; l.alert = 0; return; }
         wolf(c, a, l.cub[0].b.p, true, 0, &l.cub[0], {});
-        if (gap > fx(28) && dist(a, l.cub[0].b.p) > fx(24)) { a.active = false; l.alert = 0; l.guarded = true; say(c, "Вы увели медвежат от волка"); }
+        if (gap > fx(28) && dist(a, l.cub[0].b.p) > fx(24)) { a.active = false; l.alert = 0; l.guarded = true; say(c, "Вы увели медвежат от волка", true); }
         return;
     }
     if (l.marks.empty()) { a.active = false; l.alert = 0; return; }
@@ -483,7 +502,7 @@ void companions(Ctx& c) {
     st::move(c.ground, a.b, c.started ? goal : a.b.p, fx(155, 100), c.dt, fx(135, 100));
     if (st::dist(a.b.p, goal) < fx(25, 10) && !c.sleeping && c.started) {
         l.pressure += c.dt;
-        if (l.pressure > fx(68)) { l.marks.pop_back(); l.alert = 0; a.flee = c.now + fx(5); l.pressure = Fixed{}; say(c, "Соперник стёр одну из меток"); }
+        if (l.pressure > fx(68)) { l.marks.pop_back(); l.alert = 0; a.flee = c.now + fx(5); l.pressure = Fixed{}; say(c, "Соперник стёр одну из меток", true); }
     }
 }
 void progress(Ctx& c) {
@@ -497,17 +516,17 @@ void progress(Ctx& c) {
         if (wild(l) && together(c)) {
             l.feeds++; l.care = aiverse::fxMin(fx(100), l.care + fx(38));
             if (fish > l.fish) l.fished = true;
-            say(c, fish > l.fish ? "Медвежата научились ловить рыбу" : "Вы поделились добычей с медвежатами");
+            say(c, fish > l.fish ? "Медвежата научились ловить рыбу" : "Вы поделились добычей с медвежатами", true);
         }
         l.hits = fish + game; l.fish = fish;
     }
-    if (!adult(l) && fish > 0 && game > 0) { l.following = false; l.age = 2; l.retire = c.now + fx(7); say(c, "Вы выросли. Исследуйте лес в поисках пары"); }
+    if (!adult(l) && fish > 0 && game > 0) { l.following = false; l.age = 2; l.retire = c.now + fx(7); say(c, "Вы выросли. Исследуйте лес в поисках пары", true); }
     if (wild(l)) {
         bool far = false;
         for (auto& a : l.cub) far |= a.active && dist(a, c.p.b.p) > fx(12);
         if (!c.sleeping && c.started) l.care = aiverse::fxMax(Fixed{}, l.care - c.dt * (l.following && far ? fx(42, 100) : fx(13, 100)));
         if (together(c) && l.cub[0].b.swim && l.cub[1].b.swim && c.p.swim) l.swim += c.dt;
-        if (l.swim > fx(13, 10) && !l.swam) { l.swam = true; say(c, "Медвежата держатся на воде"); }
+        if (l.swim > fx(13, 10) && !l.swam) { l.swam = true; say(c, "Медвежата держатся на воде", true); }
         // The bear climbs a thick trunk (not a flexing sapling) with the cubs close: they climb it after her.
         const auto* rt = taiga::runtime(c.sim);
         const bool flex = rt && rt->bear.p.hasClimb && rt->bear.p.climb.hasFlex;
@@ -525,29 +544,52 @@ void progress(Ctx& c) {
             l.born = 0; l.feeds = 0; l.swam = l.fished = l.climbed = l.guarded = false;
             for (auto& a : l.cub) a.active = false;
             if (l.alert == 1) { l.alert = 0; l.visitor.active = false; }
-            say(c, "Вы потеряли выводок. Следующей весной можно попробовать снова");
+            say(c, "Вы потеряли выводок. Следующей весной можно попробовать снова", true);
         } else if (l.winters > l.born && l.feeds >= 2 && l.fished && l.swam && l.climbed && l.guarded) {
             l.grown = true; l.retire = c.now + fx(7);
-            say(c, "Наследники выросли. Выберите наследника, чтобы передать владения");
+            say(c, "Наследники выросли. Передать владения можно в журнале рода", true);
         }
     }
     if (!l.alert && !l.contested && l.marks.size() >= 3 && !wild(l) && !c.sleeping && !c.lost) danger(c, 2);
 }
 
-// Nearest big trunk the bear can mark (dynasty.js scanTrees: width >= .28, 4.5 m from other marks).
-bool markable(Ctx& c, V2& tree, Fixed& r) {
-    std::vector<st::Circle> near; c.ground.near(c.p.b.p, near);
-    Fixed best = fx(1000);
-    for (const auto& o : near) {
-        if (!o.tree || o.width < fx(28, 100)) continue;   // standing trunks of width >= .28
-        bool used = false;
-        for (const auto& m : c.l.marks) used |= st::dist(m.p, o.p) < fx(45, 10);
-        if (used) continue;
-        const Fixed d = st::dist(o.p, c.p.b.p);
-        if (d < best) { best = d; tree = o.p; r = o.r; }
-    }
-    return best < r + fx(208, 100);
+// dynasty.js scanTrees(): the nearest trunk of width >= .28 in the 3 x 3 patches (16 m) around the bear that is
+// 4.5 m or more from every mark; kept in the state for act(), guide() and the view snapshot.
+void scanTrees(Ctx& c) {
+    auto& v = c.state.values;
+    v["treeHas"] = 0;
+    auto* rt = taiga::runtime(c.sim);
+    if (!rt) return;
+    const double px = taiga::toWorldX(c.p.b.p.x.toDouble()), pz = taiga::toWorldZ(c.p.b.p.y.toDouble());
+    const int i = int(std::floor(px / 16)), j = int(std::floor(pz / 16));
+    double best = 1e18;
+    const taiga::geo::Block* tree = nullptr;
+    for (int u = i - 1; u <= i + 1; ++u)
+        for (int w = j - 1; w <= j + 1; ++w)
+            for (const taiga::geo::Block* a : rt->world.patch(u, w).trees) {
+                const double d = std::hypot(a->x - px, a->z - pz);
+                if (a->width < .28 || d > best) continue;
+                bool used = false;
+                for (const auto& m : c.l.marks)
+                    used |= std::hypot(taiga::toWorldX(m.p.x.toDouble()) - a->x, taiga::toWorldZ(m.p.y.toDouble()) - a->z) < 4.5;
+                if (used) continue;
+                best = d; tree = a;
+            }
+    if (!tree) return;
+    v["treeHas"] = 1;
+    v["treeX"] = taiga::real(taiga::toMapX(tree->x)).raw;
+    v["treeZ"] = taiga::real(taiga::toMapZ(tree->z)).raw;
+    v["treeR"] = taiga::real(tree->r).raw;
 }
+// The scanned tree; true when it is within reach for a mark (dynasty.js guide: dist < tree.r + 2.08).
+bool scanned(const NativeState& st, V2& tree, Fixed& r) {
+    const auto has = st.values.find("treeHas");
+    if (has == st.values.end() || !has->second) return false;
+    tree = {Fixed::fromRaw(st.values.at("treeX")), Fixed::fromRaw(st.values.at("treeZ"))};
+    r = Fixed::fromRaw(st.values.at("treeR"));
+    return true;
+}
+bool markable(Ctx& c, V2& tree, Fixed& r) { return scanned(c.state, tree, r) && st::dist(tree, c.p.b.p) < r + fx(208, 100); }
 Actor* threat(Ctx& c) {
     auto& l = c.l;
     if (l.alert == 3) {
@@ -666,10 +708,11 @@ void swat(Ctx& c, bool pressed) {
             if (l.alert == 3) for (auto& w : l.pack) left += w.active && w.flee == Fixed{};
             if (!left && wild(l)) l.guarded = true;
             c.sim.emit({kEvNative, 1, c.p.e, Entity::fromPacked(target->entity), 21, {}});   // 21 swat hit
-            say(c, left ? "Удар лапой · волк отбит · осталось " + std::to_string(left) : "Волк отбит · семья в безопасности");
+            say(c, "Удар лапой · волк отбит", false, .9f);   // game.fightResult
+            say(c, left ? "Волк отбит · осталось " + std::to_string(left) : "Волк отбит · семья в безопасности");
         } else {
             c.sim.emit({kEvNative, 1, c.p.e, kNullEntity, 22, {}});   // 22 swat missed
-            say(c, "Волк увернулся");
+            say(c, "Волк увернулся", false, .9f);
         }
     }
 }
@@ -696,7 +739,7 @@ void gesture(Ctx& c) {
         case gMark:
             l.marks.push_back({l.gestureAt, st::towards(l.gestureAt, c.p.b.p)});
             taiga::bus::add(c.game, c.sim, taiga::bus::kMarks, fx(1));
-            say(c, "Дерево помечено · " + std::to_string(l.marks.size()) + (l.marks.size() <= 3 ? " из 3" : " из 12"));
+            say(c, "Дерево помечено · " + std::to_string(l.marks.size()) + (l.marks.size() <= 3 ? " из 3" : " из 12"), true);
             break;
         case gRoar:
             if (l.alert == 3) {
@@ -708,18 +751,123 @@ void gesture(Ctx& c) {
             } else if (l.alert) {
                 if (l.alert == 1) l.guarded = true; else l.contested = true;
                 l.alert = 0; l.repelled++; l.visitor.leap = {}; l.visitor.flee = c.now + fx(5);
-                say(c, "Опасность миновала");
+                say(c, "Опасность миновала", true);
             }
             break;
         case gPair:
             l.paired = true; l.partner.role = taiga::family::kPartner; l.base = l.partner.b.p; l.glade = false; l.searching = false;
-            say(c, "Теперь вы вместе. Подготовьте берлогу к зиме, весной появятся медвежата");
+            say(c, taiga::bus::flag(c.game, c.sim, taiga::bus::kDenReady) ? "Теперь вы вместе. Весной появятся медвежата" : "Теперь вы вместе. Подготовьте берлогу к зиме", true);
             break;
         default: break;
         }
         c.sim.emit({kEvNative, 1, c.p.e, kNullEntity, 30 + l.gesture, {}});   // 31 mark, 32 roar, 33 pair, 35 climb (sounds)
     }
     if (l.gestureT >= l.gestureLen) l.gesture = gNone;
+}
+
+// dynasty.js annualGoal(): once the cubs are grown and a den exists, one optional task a year by the outlook.
+V2 denAt(Ctx& c) { return {var(c, taiga::bus::kDenX), var(c, taiga::bus::kDenZ)}; }
+bool hasHome(Ctx& c) { return taiga::bus::flag(c.game, c.sim, taiga::bus::kDenReady); }
+void annualGoal(Ctx& c) {
+    auto& l = c.l;
+    if (!l.grown || !hasHome(c) || c.lost) return;
+    const int64_t fish = int64_t(var(c, taiga::bus::kFish).raw >> 16), game = int64_t(var(c, taiga::bus::kGame).raw >> 16);
+    if (l.deed.year != l.winters) l.deed = {l.winters, fish, game, false, false};
+    auto& a = l.deed;
+    if (a.done) return;
+    const Fixed home = st::dist(c.p.b.p, denAt(c));
+    bool complete = false;
+    switch (l.nature.outlook) {
+        case 1: complete = fish - a.fish >= 3; break;
+        case 2: complete = game - a.game >= 2; break;
+        case 4: complete = var(c, taiga::bus::kFood) >= fx(85) && home <= fx(4); break;
+        default:
+            if (!a.far && home >= fx(150)) a.far = true;
+            complete = a.far && home <= fx(4);
+    }
+    if (complete) {
+        a.done = true; l.deeds++;
+        say(c, std::string("Дело года выполнено · ") + kOutlookNames[l.nature.outlook], true);
+    }
+}
+
+// dynasty.js guide() + guideElder(): the objective panel (title, task, target, detail) and the F action caption.
+struct Guide { std::string title, task, detail, action; bool target = false; V2 at{}; };
+Guide guide(Ctx& c) {
+    auto& l = c.l; const V2 p = c.p.b.p;
+    static const char* const kLabels[] = {"Уроки матери", "Свои угодья", "Встреча в лесу", "Первая весна", "Медвежата", "Хозяин тайги"};
+    Guide g;
+    auto target = [&](const char* title, std::string task, const V2* at, std::string detail) {
+        g.title = title; g.task = std::move(task); g.detail = std::move(detail); g.target = at != nullptr; if (at) g.at = *at;
+    };
+    const Actor* who = l.alert ? threat(c) : (!l.paired && l.partner.active ? &l.partner : nullptr);
+    const bool reachable = who && dist(*who, p) <= (l.alert ? fx(6) : fx(335, 100));
+    V2 tree{}; Fixed r{};
+    const bool hasTree = scanned(c.state, tree, r);
+    const bool mark = adult(l) && hasTree && st::dist(tree, p) < r + fx(208, 100) && l.marks.size() < 12;
+    g.action = reachable ? (l.alert ? "Зарычать" : "Создать пару") : l.alert ? "" : mark ? "Пометить дерево" : "";
+    if (l.gesture) g.action.clear();
+    const double wx = taiga::toWorldX(p.x.toDouble()), wz = taiga::toWorldZ(p.y.toDouble());
+    const V2 river{taiga::real(taiga::toMapX(taiga::geo::riverX(taiga::geo::riverIndex(wx, wz), wz))), p.y};
+    const int64_t fish = int64_t(var(c, taiga::bus::kFish).raw >> 16), game = int64_t(var(c, taiga::bus::kGame).raw >> 16);
+    const int64_t sleepCost = int64_t(var(c, taiga::bus::kSleepCost).raw >> 16) - int64_t(var(c, taiga::bus::kInsulation).raw >> 16);
+    const V2 home = denAt(c);
+    const V2* whoAt = who ? &who->b.p : nullptr;
+    if (l.alert == 3) {
+        target("Защита семьи", !who ? "Стая отступает" : reachable ? "Отбейте нападение" : "Рёв действует с 6 м", whoAt,
+               "Удар лапой встречает ближайшего волка в прыжке. Рёв прогоняет всю стаю в радиусе 6 м.");
+    } else if (l.alert) {
+        const bool wolf = l.alert == 1;
+        target(wolf ? "Защита семьи" : "Чужой след",
+               reachable ? (wolf ? "Защитите малыша" : "Зарычите, чтобы прогнать") : wolf ? "Волк у медвежат" : "Защитите метку", whoAt,
+               wolf ? "Волк бросается на медвежонка. Подойдите к волку и ударьте лапой вблизи или зарычите с расстояния до 6 м."
+                    : "Подойдите на 6 метров и зарычите, пока соперник не стёр метку.");
+    } else if (!adult(l)) {
+        target(kLabels[0], !game && !fish ? "Поймайте дичь и рыбу" : game ? "Поймайте лосося" : "Догоните зайца", game ? &river : nullptr,
+               "Позовите мать, если хотите идти вместе. Догоните зайца и поймайте лосося в реке. Медвежонок сам сделает бросок.");
+    } else if (!l.paired) {
+        const bool close = who && dist(*who, p) < fx(14);
+        target(kLabels[2], reachable ? "Создайте пару" : close ? "Подойдите к медведю" : who ? "Идите по запаху" : "Исследуйте лес",
+               close ? whoAt : l.glade ? &l.gladeAt : nullptr,
+               who ? "След ведёт на лесную поляну. Подойдите к медведю на три метра и нажмите «Создать пару»."
+                   : "Пройдите дальше в лес. Когда почуете другого медведя, стрелка укажет на поляну. Метки и берлога для знакомства не нужны.");
+    } else if (!hasHome(c)) {
+        target(kLabels[1], "Подготовьте берлогу", taiga::bus::flag(c.game, c.sim, taiga::bus::kDen) ? &home : nullptr,
+               "Остановитесь на сухом склоне. Выкопайте нору и принесите траву для подстилки до зимы.");
+    } else if (!l.born) {
+        target(kLabels[3], "Перезимуйте в берлоге", &home,
+               "Накопите " + std::to_string(sleepCost + 6) + "% сытости и вернитесь к берлоге осенью или зимой. Весной появятся медвежата.");
+    } else if (!l.grown) {
+        const bool starving = l.care < fx(32);
+        const std::string task = starving ? "Срочно накормите малышей" : !l.fished ? "Покажите, как ловить рыбу" : !l.swam ? "Переплывите реку вместе"
+            : l.feeds < 2 ? "Поделитесь добычей · " + std::to_string(l.feeds) + "/2" : !l.climbed ? "Залезьте на дерево шагом"
+            : !l.guarded ? "Защитите медвежат" : "Проведите зиму вместе";
+        const V2* at = starving ? nullptr : !l.fished || !l.swam ? &river : !l.climbed ? (hasTree ? &tree : nullptr) : l.guarded ? &home : nullptr;
+        target(kLabels[4], task, at,
+               "Позовите семью перед выходом из лагеря. Держите обоих малышей в пределах 8 м. Поделитесь двумя уловами, покажите рыбалку, плавание и лазание, прогоните волка и переживите вместе зиму.");
+    } else {
+        const auto& a = l.deed;
+        const std::string hint = " Когда захотите сменить героя, выберите наследника ниже.";
+        auto offer = [&](std::string task, const std::string& detail, const V2* at) {
+            target("Дело года", std::move(task), at, detail + " Это дело можно пропустить." + hint);
+        };
+        const bool open = a.year == l.winters;
+        if (!open || a.done) {
+            target(kLabels[5], open ? "Дело года выполнено" : "Исследуйте тайгу", nullptr, "Продолжайте жить в тайге. Весной появится новое дело." + hint);
+        } else if (l.nature.outlook == 1) {
+            offer("Поймайте лосося · " + std::to_string(fish - a.fish) + "/3", "Когда дичи мало, выручает рыбалка. Поймайте трёх лососей.", &river);
+        } else if (l.nature.outlook == 2) {
+            offer("Добудьте дичь · " + std::to_string(game - a.game) + "/2", "Поймайте двух зверей. Ищите оленей на опушках и зайцев в подлеске.", nullptr);
+        } else if (l.nature.outlook == 4) {
+            const bool fed = var(c, taiga::bus::kFood) >= fx(85);
+            offer(fed ? "Вернитесь к берлоге" : "Наберите 85% сытости", "Подойдите к берлоге с сытостью не ниже 85%. Можно воспользоваться тайником.", fed ? &home : nullptr);
+        } else {
+            offer(a.far ? "Вернитесь к берлоге" : "Отойдите от дома на 150 м",
+                  "Разведайте дальние угодья. Отойдите от берлоги на 150 метров и вернитесь к входу.", a.far ? &home : nullptr);
+        }
+    }
+    if (c.lost) g.action.clear();
+    return g;
 }
 
 class Family final : public NativeModule {
@@ -786,16 +934,25 @@ public:
         const bool dry = l.nature.outlook == 3;
         game.setVar(sim, taiga::bus::kYield, (marked ? fx(114, 100) : fx(1)) * (dry ? fx(75, 100) : fx(1)) * (sharing ? fx(81, 100) : fx(1)));
         game.setVar(sim, taiga::bus::kSharing, sharing ? fx(1) : Fixed{});
+        {
+            const bool frost = l.nature.outlook == 4;
+            const int64_t ageCost = std::min<int64_t>(l.winters, 10);
+            game.setVar(sim, taiga::bus::kSleepCost, Fixed::fromInt(18 + ageCost + (frost ? 10 : 0)));
+            game.setVar(sim, taiga::bus::kDrain, fx(1) + fx(35, 1000) * ageCost + (dry ? fx(35, 100) : Fixed{})
+                                                 + (frost && taiga::bus::flag(game, sim, taiga::bus::kWinter) ? fx(65, 100) : Fixed{}));
+        }
 
         nature(c);
         if (!c.lost) {
             progress(c);
+            annualGoal(c);
             prepare(c);
             if (pressCall && !(adult(l) && !l.paired) && !l.alert && !busy(c)) {
                 l.following = !l.following;
-                say(c, l.following ? "Семья идёт на зов" : "Семья возвращается на поляну");
+                say(c, l.following ? "Семья идёт на зов" : taiga::bus::flag(game, sim, taiga::bus::kVillage) ? "Семья возвращается в лагерь" : "Семья возвращается на поляну");
             }
             companions(c);
+            scanTrees(c);
             if (pressAct) act(c);
             swat(c, pressSwat);
             gesture(c);
@@ -875,6 +1032,84 @@ public:
             actors.push(j);
         }
         out.set("actors", actors);
+
+        // dynasty.js guide() and journal.js show(): the objective panel and the "Род" page (drawn by the HUD).
+        Hero p;
+        p.e = taiga::findBear(game, sim);
+        if (const auto* t = p.e == kNullEntity ? nullptr : sim.world().tryGet<Transform>(p.e)) {
+            p.b.p = {t->pos.x, t->pos.z}; p.b.y = t->pos.y; p.b.yaw = t->yaw;
+            NativeState copy = state;
+            taiga::MapGround ground(game, sim, copy);
+            Ctx c{game, sim, copy, l, ground, p, Fixed::fromRatio(1, rate), Fixed::fromRatio(int64_t(sim.tick()), rate), true,
+                  taiga::bus::flag(game, sim, taiga::bus::kSleeping), taiga::bus::flag(game, sim, taiga::bus::kLost), rate};
+            const Guide g = guide(c);
+            const char* stage = adult(l) ? (l.winters >= 7 ? "Старейшина" : "Взрослый") : "Медвежонок";
+            Json gj = Json::object();
+            gj.set("title", Json::string(g.title));
+            gj.set("task", Json::string(g.task));
+            gj.set("detail", Json::string(g.detail));
+            gj.set("action", Json::string(g.action));
+            if (g.target) { gj.set("x", Json::number(Real(g.at.x))); gj.set("z", Json::number(Real(g.at.y))); }
+            gj.set("stage", Json::string(stage));
+            gj.set("name", Json::string(taiga::family::kNames[l.name]));
+            gj.set("event", Json::string(l.nature.outlook ? kOutlookNames[l.nature.outlook] : ""));
+            out.set("guide", gj);
+
+            Json jr = Json::object();
+            int64_t winters = l.winters, kills = l.kills, deeds = l.deeds;
+            for (const auto& a : l.history) { winters += a.winters; kills += a.kills; deeds += a.deeds; }
+            jr.set("generation", Json::string("Поколение " + std::to_string(l.generation) + "  /  " + taiga::family::kNames[l.name]));
+            jr.set("subtitle", Json::string(std::string(stage) + "  ·  Метки " + std::to_string(l.marks.size()) + "  ·  Добыча " +
+                                            std::to_string(l.kills) + "  ·  Защита " + std::to_string(l.repelled)));
+            jr.set("years", Json::string(std::to_string(winters)));
+            jr.set("kills", Json::string(std::to_string(kills)));
+            jr.set("deeds", Json::string(std::to_string(deeds)));
+            jr.set("questTitle", Json::string(g.task));
+            jr.set("story", Json::string(g.detail));
+            Json tasks = Json::array(), done = Json::array();
+            auto item = [&](const char* name, bool ok) { tasks.push(Json::string(name)); done.push(Json::fromBool(ok)); };
+            item("Уроки матери — дичь и рыба", l.age >= 2);
+            item("Найти пару в лесу", l.paired);
+            item("Подготовить берлогу до зимы", taiga::bus::flag(game, sim, taiga::bus::kDenReady));
+            item("Встретить весну с медвежатами", l.born != 0);
+            if (l.born) {
+                item("Накормить малышей дважды", l.feeds >= 2); item("Научить ловить рыбу", l.fished);
+                item("Поплавать вместе", l.swam); item("Показать, как лазать по деревьям", l.climbed);
+                item("Защитить медвежат от волка", l.guarded); item("Пережить зиму с малышами", l.winters > l.born);
+            }
+            item("Вырастить наследников", l.grown);
+            item("Дополнительно · защитить три метки", l.marks.size() >= 3 && l.repelled > 0);
+            jr.set("tasks", tasks);
+            jr.set("done", done);
+            // tales: the incident, the year and the hibernation cost; the settlement lines of stage 4 go between
+            // these and the chronicle (logs, then the ancestors, latest first).
+            Json tales = Json::array(), chronicle = Json::array();
+            if (l.nature.kind) tales.push(Json::string(std::string(kIncidentName[l.nature.kind]) + ". " + kIncidentFullTip[l.nature.kind]));
+            tales.push(Json::string(std::string(kOutlookNames[l.nature.outlook]) + ". " + kOutlookEffects[l.nature.outlook]));
+            const int64_t insulation = int64_t(taiga::bus::get(game, sim, taiga::bus::kInsulation).raw >> 16);
+            const int64_t cost = int64_t(taiga::bus::get(game, sim, taiga::bus::kSleepCost).raw >> 16) - insulation;
+            tales.push(Json::string("Для спячки нужно " + std::to_string(cost + 6) + "% сытости." +
+                                    (insulation ? " Тепло берлоги экономит " + std::to_string(insulation) + "%." : "")));
+            for (const auto& line : l.logs) chronicle.push(Json::string(line));
+            for (auto it = l.history.rbegin(); it != l.history.rend(); ++it)
+                chronicle.push(Json::string(std::string(taiga::family::kNames[it->name]) + " · зим " + std::to_string(it->winters) + " · меток " +
+                                            std::to_string(it->marks) + " · добыча " + std::to_string(it->kills) + " · дел года " + std::to_string(it->deeds)));
+            jr.set("tales", tales);
+            jr.set("chronicle", chronicle);
+            Json inherit = Json::array();
+            if (l.grown) {
+                static const char* const kAccusative[] = {"Бурого", "Искру", "Кедра", "Росу", "Грома"};
+                for (int i = 0; i < 2; ++i) {
+                    Json h = Json::object();
+                    h.set("index", Json::number(int64_t(i)));
+                    h.set("name", Json::string(taiga::family::kNames[l.cubs[i]]));
+                    h.set("text", Json::string(std::string("Играть за ") + kAccusative[l.cubs[i]]));
+                    inherit.push(h);
+                }
+            }
+            jr.set("inherit", inherit);
+            out.set("journal", jr);
+        }
         return out;
     }
 
@@ -890,7 +1125,7 @@ public:
         for (Actor* a : {&l.mother, &l.cub[0], &l.cub[1], &l.partner, &l.visitor, &l.pack[0], &l.pack[1], &l.pack[2]})
             if (a->entity) taiga::removeUnit(sim, Entity::fromPacked(a->entity));
         Life child = taiga::family::succeed(l, index);
-        game.postMessage(sim, 1, std::string("Наследство рода — метки и угодья. Предок — ") + taiga::family::kNames[l.name], {}, 5.f);
+        game.postMessage(sim, 1, std::string("Наследство рода — лагерь и метки. Предок — ") + taiga::family::kNames[l.name], {}, 4.4f);
         lib::runtime::storeBytes(state, "life", taiga::family::saveLife(child));
         return true;
     }
