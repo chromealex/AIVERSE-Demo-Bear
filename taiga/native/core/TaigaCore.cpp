@@ -62,7 +62,7 @@ taiga::bear::Input controls(const direct_control::Input& in, double stickYaw, do
 
 class TaigaCore final : public NativeModule {
 public:
-    uint32_t hooks() const override { return kHookSpeed | kHookScene | kHookCamera; }
+    uint32_t hooks() const override { return kHookSpeed | kHookScene; }
 
     void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
         const std::string bear = config.getStr("bear", "bear");
@@ -189,18 +189,6 @@ public:
             game.setVar(sim, taiga::kVarBearX, taiga::real(p.x));
             game.setVar(sim, taiga::kVarBearZ, taiga::real(p.z));
         }
-    }
-
-    // world.js boom(): the camera is pulled in front of trunks, boulders, fallen logs and slopes (the obstacle the bear
-    // climbs is skipped)
-    void camera(GameCore&, Simulation& sim, const NativeState&, CameraView& view) const override {
-        taiga::Runtime* rt = taiga::runtime(sim);
-        if (!rt || !rt->placed) return;
-        const auto& p = rt->bear.p;
-        const double length = taiga::bear::boom(rt->world, taiga::toWorldX(view.target[0]), view.target[1], taiga::toWorldZ(view.target[2]),
-                                                taiga::toWorldX(view.eye[0]), view.eye[1], taiga::toWorldZ(view.eye[2]),
-                                                p.hasClimb ? p.climb.ob : nullptr);
-        view.distance = std::min(view.distance, length);
     }
 
     void sceneBodies(GameCore&, Simulation& sim, const NativeState& state, std::vector<Body>& out) const override {
