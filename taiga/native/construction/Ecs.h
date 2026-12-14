@@ -13,6 +13,7 @@
 #include "../core/TaigaWorld.h"
 #include "../shared/TaigaSite.h"
 #include "engine/core/Archive.h"
+#include "engine/game/ColliderShape.h"
 #include "engine/game/Components.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/GameState.h"
@@ -94,6 +95,7 @@ inline constexpr const char* kSupplyTypes[kResources] = {"supply_logs", "supply_
 inline constexpr uint8_t kPlayer = 1;
 
 inline void registerComponents(aiverse::Simulation& sim) {
+    aiverse::game::registerColliderShape(sim);
     sim.registerPersistentComponent<LotData>("taiga.construction.lot", 1);
     sim.registerPersistentComponent<BuilderData>("taiga.construction.builder", 1);
     sim.registerPersistentComponent<CampData>("taiga.construction.camp", 1);
@@ -225,6 +227,19 @@ inline bool store(aiverse::game::GameCore& game, aiverse::Simulation& sim, const
             if (e == kNullEntity) continue;
             w.add<LotData>(e);
             changed = true;
+        }
+        // building.js refresh: a finished building other than a bed is an obstacle, the capsule of world.js geometryOf
+        if (finished && a.kind != kBed) {
+            const auto& t = types()[size_t(a.kind)];
+            game::ColliderShape c;
+            c.kind = game::ColliderShape::Capsule;
+            c.radius = m::k(t.depth);
+            c.halfLength = m::max(Real{}, m::k(t.width) - m::k(t.depth));
+            c.dir = Vec2{m::sinr(a.yaw), m::cosr(a.yaw)};
+            c.height = m::k(t.height);
+            if (auto* have = w.tryGet<game::ColliderShape>(e)) *have = c; else w.add<game::ColliderShape>(e, c);
+        } else if (w.has<game::ColliderShape>(e)) {
+            w.remove<game::ColliderShape>(e);
         }
         auto& d = w.get<LotData>(e);
         d.order = int64_t(i); d.kind = a.kind; d.x = a.x; d.z = a.z; d.y = a.y; d.yaw = a.yaw; d.paid = a.paid;

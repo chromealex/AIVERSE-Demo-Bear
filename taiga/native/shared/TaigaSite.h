@@ -3,6 +3,7 @@
 #pragma once
 #include "../core/TaigaWorld.h"
 #include "TaigaMath.h"
+#include "engine/game/ColliderShape.h"
 #include "engine/game/Components.h"
 #include "engine/game/GameCore.h"
 #include "engine/sim/CommonComponents.h"
@@ -38,22 +39,33 @@ inline Real ground(aiverse::game::GameCore& game, aiverse::Simulation& sim, cons
     return game.groundHeight(sim, f.toMap(x, z));
 }
 
-// Which blocks of world.near count as obstacles.
+// Which obstacles count.
 enum class Blocks { All, NoStructures, NoStumps };
-// Distance from (x, z) to the nearest obstacle edge of world.near (capped at `reach`): trunks, rocks, logs as
-// capsules, stumps, fallen trees, the den and finished structures, as in the JS checks.
-inline Real clearance(aiverse::game::GameCore&, aiverse::Simulation& sim, const Frame&, Real x, Real z, Real reach = 4_fx,
+// Distance from (x, z) to the nearest obstacle edge (capped at `reach`), as in the JS checks: entities with the
+// engine's ColliderShape (trunks, rocks, stumps, logs and fallen trees of taiga_core, finished camp buildings) found
+// through the unit hash, plus the den and cliffs of the shared world, which are no entities.
+inline Real clearance(aiverse::game::GameCore& game, aiverse::Simulation& sim, const Frame& f, Real x, Real z, Real reach = 4_fx,
                       Blocks which = Blocks::All) {
-    auto* w = world(sim);
-    if (!w) return reach;
-    const double px = x.toDouble(), pz = z.toDouble();
-    double best = reach.toDouble();
-    for (const taiga::geo::Block* ob : w->near(px, pz)) {
-        if (which == Blocks::NoStructures && ob->kind == taiga::geo::Kind::Structure) continue;
-        if (which == Blocks::NoStumps && ob->kind == taiga::geo::Kind::Stump) continue;
-        best = std::min(best, taiga::geo::distance(*ob, px, pz));
+    Real best = reach;
+    const auto& w = sim.world();
+    const int stump = game.rules().findType("stump");
+    static constexpr int kMaxExtent = 14;   // longest shape: a fallen pine (half length + radius)
+    aiverse::game::forEachColliderNear(w, game.state(sim).hash, f.toMap(x, z), reach, aiverse::Real::fromInt(kMaxExtent), 0xFF,
+        [&](aiverse::Entity e, const aiverse::game::ColliderShape&, const aiverse::Transform&, aiverse::Real gap) {
+            const auto* u = w.tryGetConst<aiverse::game::Unit>(e);
+            if (!u || u->hp <= aiverse::Real{}) return;
+            if (which == Blocks::NoStumps && int(u->type) == stump) return;
+            const auto* own = w.tryGetConst<aiverse::Owner>(e);
+            if (which == Blocks::NoStructures && own && own->player != 0) return;   // the camp's buildings (player 1)
+            best = aiverse::fxMin(best, gap);
+        });
+    if (auto* g = world(sim)) {
+        const double px = x.toDouble(), pz = z.toDouble();
+        for (const taiga::geo::Block* ob : g->near(px, pz))
+            if (ob->kind == taiga::geo::Kind::Den || ob->kind == taiga::geo::Kind::Cliff)
+                best = aiverse::fxMin(best, taiga::real(taiga::geo::distance(*ob, px, pz)));
     }
-    return taiga::real(best);
+    return best;
 }
 
 }  // namespace taiga::site

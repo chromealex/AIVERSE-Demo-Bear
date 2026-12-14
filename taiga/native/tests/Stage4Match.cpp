@@ -144,6 +144,7 @@ int main(int argc, char** argv) {
     CHECK(camp.lots[0].progress >= 1_fx && camp.job == b::Job::None);
     CHECK(game.unitsOf(sim, -1, game.rules().findType("wall")).size() == 1);
     CHECK(Entity::fromPacked(camp.lots[0].entity) == Entity::fromPacked(lot.entity) && !sim.world().has<game::Construction>(Entity::fromPacked(lot.entity)));
+    CHECK(sim.world().has<game::ColliderShape>(Entity::fromPacked(lot.entity)));   // the finished wall is an obstacle
     CHECK(!game.unitsOf(sim, -1, game.rules().findType("supply_logs")).empty() ||
           !game.unitsOf(sim, -1, game.rules().findType("supply_branches")).empty() ||
           !game.unitsOf(sim, -1, game.rules().findType("supply_grass")).empty());
