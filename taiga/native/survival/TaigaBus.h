@@ -17,6 +17,12 @@ inline constexpr const char* kFish = "taiga_fish";          // salmon caught in 
 inline constexpr const char* kShelter = "taiga_shelter";    // 0/1: the bear is at its finished den (bites x0.3)
 inline constexpr const char* kStarted = "taiga_started";    // 0/1: the bear has moved, the calendar runs
 inline constexpr const char* kLost = "taiga_lost";          // 0 playing, 1 starved, 2 winter came without a den
+inline constexpr const char* kFoodOverflow = "taiga_food_overflow";  // cumulative satiety eaten above 100 (JS s.overflow)
+inline constexpr const char* kDen = "taiga_den";            // 0/1: a den site is placed
+inline constexpr const char* kDenX = "taiga_den_x";         // den entrance, original world metres
+inline constexpr const char* kDenZ = "taiga_den_z";
+inline constexpr const char* kDenYaw = "taiga_den_yaw";     // turns [0, 1), engine Transform convention
+inline constexpr const char* kDenReady = "taiga_den_ready"; // 0/1: dug and lined (cal.home)
 // mailboxes consumed by taiga_survival
 inline constexpr const char* kFoodAdd = "taiga_food_add";   // satiety to add (game caught, already scaled); clamped to 100
 inline constexpr const char* kFoodLoss = "taiga_food_loss"; // satiety to remove (wolf bites, fire)
@@ -33,6 +39,16 @@ inline constexpr const char* kOutlook = "taiga_outlook";    // 0 quiet, 1 poor h
 inline constexpr const char* kIncident = "taiga_incident";  // Incident below
 inline constexpr const char* kIncidentTime = "taiga_incident_t";     // seconds since the incident began
 inline constexpr const char* kIncidentLeft = "taiga_incident_left";  // seconds until it ends
+
+// ---- written by the construction / journeys module (stage 4), read by taiga_survival
+inline constexpr const char* kInsulation = "taiga_insulation";   // subtracted from the hibernation cost
+inline constexpr const char* kResting = "taiga_resting";         // 0/1: halves the satiety drain
+inline constexpr const char* kSheltered = "taiga_sheltered";     // 0/1: under a built shelter (JS s.protected)
+inline constexpr const char* kSkillStamina = "taiga_skill_stamina";    // skill levels 0..5
+inline constexpr const char* kSkillSwimming = "taiga_skill_swimming";
+inline constexpr const char* kSkillStrength = "taiga_skill_strength";
+inline constexpr const char* kSkillScent = "taiga_skill_scent";
+inline constexpr const char* kSkillHunting = "taiga_skill_hunting";
 
 enum Incident { kIncidentNone = 0, kIncidentFlood = 1, kIncidentFire = 2, kIncidentPack = 3, kIncidentSalmon = 4 };
 
