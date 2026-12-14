@@ -24,6 +24,7 @@ using namespace taiga::survival;
 
 // ---- conversions between engine Real (map cells = metres) and the rules' world millimetres
 i64 mm(Real r) { return (r * Real::fromInt(1000)).floorInt(); }
+i64 mmRound(Real r) { return (r * Real::fromInt(1000) + Real::fromRatio(1, 2)).floorInt(); }   // bus values with fractions
 Real metres(i64 v) { return Real::fromRatio(v, 1000); }
 Real ratio(i64 v, i64 den) { return Real::fromRatio(v, den); }
 
@@ -255,7 +256,9 @@ private:
         if (loss > 0) v[k::food] = std::max<i64>(0, v[k::food] - loss);
         if (!playing(c) || sleeping(c) || c.tick % c.rate != 0) return;
         const bool winter = v[k::season] == kWinter;
-        const i64 drain = taiga::bus::flag(c.game, c.sim, taiga::bus::kResting) ? 500 : 1000;
+        // dynasty.js conditions(): s.drain from taiga_family (winters, drought, early frost), 1 without it; halved resting
+        const i64 family = mmRound(taiga::bus::get(c.game, c.sim, taiga::bus::kDrain));
+        const i64 drain = (family > 0 ? family : 1000) / (taiga::bus::flag(c.game, c.sim, taiga::bus::kResting) ? 2 : 1);
         const auto cfg = bearSurvivalConfig(winter, drain);
         mech::SurvivalState body;
         mech::survivalAddBody(cfg, body, kBearBody);
@@ -284,7 +287,7 @@ private:
         if (v[k::sleepTicks] > 0) {
             if (--v[k::sleepTicks] == 0) {
                 v[k::season] = kSpring; v[k::seasonTicks] = 0; v[k::years] += 1;
-                const i64 cost = kSleepCost - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation));
+                const i64 cost = sleepCost(c) - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation));
                 v[k::food] = std::max(kSleepFloor, v[k::food] - std::max<i64>(0, cost));
                 tell(c, "Наступила весна");
             }
@@ -386,13 +389,20 @@ private:
         }
     }
 
+    // dynasty.js conditions(): s.sleepCost (18 + winters, + 10 in an early-frost year) from taiga_family, in %
+    // before insulation; kSleepCost (18 %) without the family module
+    static i64 sleepCost(Ctx& c) {
+        const i64 family = mmRound(taiga::bus::get(c.game, c.sim, taiga::bus::kSleepCost));
+        return family > 0 ? family : kSleepCost;
+    }
+
     static void den(Ctx& c) {
         auto& v = c.state.values;
         const bool request = v[k::request] != 0;
         v[k::request] = 0;
         if (v[k::lost]) { v[k::job] = 0; return; }
         const bool canSleep = v[k::season] == kWinter;
-        const i64 required = kSleepCost - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation)) + kSleepMargin;
+        const i64 required = sleepCost(c) - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation)) + kSleepMargin;
         const DenStage stage = DenStage(v[k::stage]);
         const bool ready = !v[k::placed] || distanceTo(c, target(c.state)) <= reach(c.state);
         if (request) {
