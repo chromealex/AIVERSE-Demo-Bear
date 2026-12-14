@@ -6,24 +6,74 @@
   "version": "0.1.0",
   "build": 1,
   "sourceLanguage": "ru",
-  "languages": ["ru"],
+  "languages": [
+    "ru"
+  ],
   "rules": "rules.json",
-  "maps": [{"file": "maps/taiga.json", "title": "Тайга"}],
+  "maps": [
+    {
+      "file": "maps/taiga.json",
+      "title": "Тайга"
+    }
+  ],
   "orientation": "landscape",
-  "lighting": {"time": 0.38, "clouds": 0.35},
-  "playerColors": [null, "#6b4a2e"],
+  "lighting": {
+    "time": 0.38,
+    "clouds": 0.35
+  },
+  "playerColors": [
+    null,
+    "#6b4a2e"
+  ],
   "terrain": {
-    "style": "smooth",
-    "cells": {"grass": {"color": [0.34, 0.42, 0.22]}, "shallows": {"color": [0.36, 0.33, 0.25]}, "blocked": {"color": [0.3, 0.36, 0.2]}},
-    "water": {"mode": "bodies", "color": [0.16, 0.3, 0.33, 0.82], "renderer": "nereid"}
+    "water": {
+      "mode": "bodies",
+      "color": [
+        0.16,
+        0.3,
+        0.33,
+        0.82
+      ],
+      "renderer": "nereid"
+    }
   },
   "topDown": {
     "touchControls": "auto",
     "mouseAim": "off",
-    "joystick": {"mode": "floating", "radius": 64, "deadzone": 0.12, "area": [0, 0.3, 0.5, 1], "center": [0.14, 0.78]},
-    "aimStick": {"enabled": false},
-    "gamepad": {"deadzone": 0.15},
-    "camera": {"preset": "follow", "pitch": 38, "distance": 11, "minDistance": 6, "maxDistance": 22,
-               "smoothing": 5, "lookAhead": 2.0, "lookAheadSmoothing": 3, "bounds": true, "margin": 6}
+    "joystick": {
+      "mode": "floating",
+      "radius": 64,
+      "deadzone": 0.12,
+      "area": [
+        0,
+        0.3,
+        0.5,
+        1
+      ],
+      "center": [
+        0.14,
+        0.78
+      ]
+    },
+    "aimStick": {
+      "enabled": false
+    },
+    "gamepad": {
+      "deadzone": 0.15
+    },
+    "camera": {
+      "preset": "follow",
+      "pitch": 24,
+      "distance": 9,
+      "minDistance": 6,
+      "maxDistance": 16,
+      "smoothing": 5,
+      "lookAhead": 0,
+      "lookAheadSmoothing": 3,
+      "bounds": true,
+      "margin": 6,
+      "velocityLookAhead": 0.35,
+      "maxLookAhead": 2.0
+    }
   }
 }

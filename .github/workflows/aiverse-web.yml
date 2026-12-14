@@ -3,9 +3,9 @@
 name: AIVERSE web build
 on:
   push:
-    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", ".github/workflows/aiverse-web.yml"]
+    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", "tests/aiverse/**", "docs/world.js", ".github/workflows/aiverse-web.yml"]
   pull_request:
-    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", ".github/workflows/aiverse-web.yml"]
+    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", "tests/aiverse/**", "docs/world.js", ".github/workflows/aiverse-web.yml"]
   workflow_dispatch:
 jobs:
   web:
@@ -36,6 +36,8 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-web-${{ hashFiles('.gitmodules') }}-${{ github.sha }}
           restore-keys: ccache-web-
+      - name: Bear controller parity with docs/world.js
+        run: tests/aiverse/check-controller.sh
       - name: Build
         run: tools/aiverse/build-web.sh build/aiverse-site
       - name: Smoke test (headless Chromium)
