@@ -5,7 +5,7 @@
 #include "../family/Life.h"
 #include "../family/Components.h"
 #include "../core/Components.h"
-#include "../wildlife/TaigaBus.h"
+#include "../wildlife/Survival.h"
 #include "../core/TaigaWorld.h"
 #include "engine/core/NativeBytes.h"
 #include "engine/data/JsonCompose.h"
@@ -15,6 +15,7 @@
 #include "engine/game/Script.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/sim/Simulation.h"
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -57,7 +58,18 @@ struct Match {
         for (size_t i = 0; i < ids.size(); ++i) if (ids[i] == id) return sim->world().resource<NativeStore>()->modules[i];
         throw std::runtime_error("module not loaded: " + id);
     }
-    Real var(const char* n) { return taiga::bus::get(*game, *sim, n); }
+    // stage 2's state (survival/Components.h), written here by the stub
+    taiga::survival::Satiety& satiety() {
+        auto* s = sim->world().tryGet<taiga::survival::Satiety>(bear());
+        return s ? *s : sim->world().add<taiga::survival::Satiety>(bear());
+    }
+    taiga::survival::Year& year() {
+        if (!sim->world().resource<taiga::survival::Year>()) sim->world().setResource<taiga::survival::Year>();
+        return *sim->world().resource<taiga::survival::Year>();
+    }
+    Real food() { return taiga::s2::food(*sim, bear()); }
+    void food(Real percent) { satiety().body.bodies[taiga::survival::kBearBody].hunger = taiga::s2::milli(percent); }
+    void season(int s) { year().season = s; }
     void set(const char* n, Real v) { game->setVar(*sim, n, v); }
     Entity bear() { return taiga::findBear(*game, *sim); }
     // stage 3's public state (family/Components.h) and stage 1's hold flags
@@ -86,12 +98,20 @@ struct Match {
     // the family as the module sees it: lineage resource, actor components, the bear's gesture (ECS)
     taiga::family::Life life() { return taiga::family::gatherLife(*sim, bear()); }
     void life(const taiga::family::Life& l) { taiga::family::storeLife(*sim, bear(), l); }
-    // Stage 2 is not in this branch: keep its bus inputs as a fixed summer day, the mailboxes drained.
+    // Stage 2 is not in this branch: its components as a fixed day (started, food from 50), the inboxes consumed.
+    bool fed = false;
     void survivalStub() {
-        set(taiga::bus::kStarted, fx(1));
-        if (var(taiga::bus::kFood) == Real{}) set(taiga::bus::kFood, fx(50));
-        set(taiga::bus::kFood, aiverse::fxClamp(var(taiga::bus::kFood) + var(taiga::bus::kFoodAdd) - var(taiga::bus::kFoodLoss), Real{}, fx(100)));
-        set(taiga::bus::kFoodAdd, Real{}); set(taiga::bus::kFoodLoss, Real{});
+        auto& w = sim->world();
+        year();
+        if (auto* t = w.tryGet<taiga::survival::Trail>(bear())) t->started = true;
+        else w.add<taiga::survival::Trail>(bear()).started = true;
+        if (!fed) { fed = true; food(fx(50)); }
+        auto& hunger = satiety().body.bodies[taiga::survival::kBearBody].hunger;
+        if (auto* in = w.tryGet<taiga::survival::SatietyInbox>(bear())) {
+            hunger = std::clamp<int64_t>(hunger + in->add - in->loss, 0, 100000);
+            *in = {};
+        }
+        w.each<taiga::survival::SalmonCatch>([&](Entity, taiga::survival::SalmonCatch& c) { if (c.bite) { c.bite = false; satiety().fish += 1; } });
     }
 };
 static Real dist2(Transform& a, Transform& b) { return st::dist({a.pos.x, a.pos.z}, {b.pos.x, b.pos.z}); }
@@ -116,7 +136,7 @@ static void pool(const std::string& dir) {
 static void hunt(const std::string& dir) {
     Match w(dir);
     w.steps(fx(1), [&] { w.survivalStub(); });
-    const Real before = w.var(taiga::bus::kFood);
+    const Real before = w.food();
     Entity h = w.units("hare").front();
     auto place = [&] {
         auto& b = w.bearT();
@@ -136,9 +156,9 @@ static void hunt(const std::string& dir) {
     }
     w.steps(fx(3), [&] { w.survivalStub(); });
     CHECK(w.caught() == 1, "game %lld", (long long)w.caught());
-    CHECK(w.var(taiga::bus::kFood) - before >= fx(28), "food %f -> %f", before.toDouble(), w.var(taiga::bus::kFood).toDouble());
+    CHECK(w.food() - before >= fx(28), "food %f -> %f", before.toDouble(), w.food().toDouble());
     CHECK(!w.hunting(), "still hunting");
-    std::printf("hunt: food %.1f -> %.1f\n", before.toDouble(), w.var(taiga::bus::kFood).toDouble());
+    std::printf("hunt: food %.1f -> %.1f\n", before.toDouble(), w.food().toDouble());
 }
 
 static void growUp(const std::string& dir) {
@@ -146,7 +166,7 @@ static void growUp(const std::string& dir) {
     w.steps(fx(1), [&] { w.survivalStub(); });
     CHECK(w.life().age == 0, "starts as a cub");
     CHECK(w.units("bear_adult").size() == 1, "mother %zu", w.units("bear_adult").size());
-    w.set(taiga::bus::kFish, fx(1)); w.caught(1);
+    w.satiety().fish = 1; w.caught(1);
     w.steps(fx(1), [&] { w.survivalStub(); });
     CHECK(w.life().age == 2, "grown after fish and game: %lld", (long long)w.life().age);
     w.steps(fx(8), [&] { w.survivalStub(); });
@@ -162,13 +182,13 @@ static void packFight(const std::string& dir) {
     auto l = w.life();
     l.age = 2; l.paired = true; l.nature.wait = Real{}; l.nature.last = 0; l.nature.bag.clear();
     w.life(l);
-    w.set(taiga::bus::kSeason, fx(1));   // winter: the pack is the only choice
+    w.season(1);   // winter: the pack is the only choice
     w.steps(Real::fromRatio(1, 10), [&] { w.survivalStub(); });
     CHECK(w.incident() == 3, "incident %d", w.incident());
     CHECK(w.units("wolf").size() == 3, "wolves %zu", w.units("wolf").size());
-    const Real food = w.var(taiga::bus::kFood);
-    w.steps(fx(8), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); });
-    CHECK(w.var(taiga::bus::kFood) < food, "no bite: %f", w.var(taiga::bus::kFood).toDouble());
+    const Real food = w.food();
+    w.steps(fx(8), [&] { w.survivalStub(); w.season(1); });
+    CHECK(w.food() < food, "no bite: %f", w.food().toDouble());
     {   // the ability button reaches the module as kEvAbility of the bear
         w.ability("call");
         bool seen = false;
@@ -179,15 +199,15 @@ static void packFight(const std::string& dir) {
     int repelled = 0;
     for (int tries = 0; tries < 20 && w.life().alert == 3; ++tries) {
         w.ability("swat");
-        w.steps(fx(1), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); });
+        w.steps(fx(1), [&] { w.survivalStub(); w.season(1); });
         repelled = int(w.life().repelled);
-        if (repelled) { w.ability("act"); w.steps(fx(15, 10), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); }); }
+        if (repelled) { w.ability("act"); w.steps(fx(15, 10), [&] { w.survivalStub(); w.season(1); }); }
     }
     CHECK(repelled >= 1, "no swat landed");
-    w.steps(fx(8), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); });
+    w.steps(fx(8), [&] { w.survivalStub(); w.season(1); });
     CHECK(w.life().alert == 0, "pack still there: alert %lld repelled %lld", (long long)w.life().alert, (long long)w.life().repelled);
     CHECK(w.incident() == 0, "incident not over");
-    std::printf("pack: repelled %lld, food %.1f -> %.1f\n", (long long)w.life().repelled, food.toDouble(), w.var(taiga::bus::kFood).toDouble());
+    std::printf("pack: repelled %lld, food %.1f -> %.1f\n", (long long)w.life().repelled, food.toDouble(), w.food().toDouble());
 }
 
 // Cubs: born at the first spring after pairing, follow on call, a lone wolf comes for them and a roar ends it,
@@ -198,7 +218,7 @@ static void lineage(const std::string& dir) {
     auto l = w.life();
     l.age = 2; l.paired = true; l.nature.wait = fx(1000);
     w.life(l);
-    w.set(taiga::bus::kYear, fx(1));
+    w.year().years = 1;
     w.steps(fx(1), [&] { w.survivalStub(); });
     l = w.life();
     CHECK(l.born == 1 && l.winters == 1, "born %lld winters %lld", (long long)l.born, (long long)l.winters);

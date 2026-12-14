@@ -12,7 +12,7 @@
 //   wind-up; at 0.48 s the meal goes to the survival module through the taiga_food_add mailbox.
 //
 // State: NativeState values/arrays plus the two policy states as versioned bytes (genre::save via storeBytes).
-#include "TaigaBus.h"
+#include "Survival.h"
 #include "../family/Components.h"
 #include "../journeys/Components.h"
 #include "../core/Components.h"
@@ -168,6 +168,7 @@ public:
         st.values["deerType"] = game.rules().findType(config.getStr("deer", "deer"));
         st.values["seed"] = config.getInt("seed", 82);
         taiga::buildGround(game.mapData(), st);
+        taiga::s2::registerInboxes(sim);
         taiga::stage3::registerHunter(sim);
         sim.registerPersistentComponent<AnimalComponent>("taiga.wildlife.animal", 1);
         sim.registerPersistentComponent<BodyComponent>("taiga.wildlife.body", 1);
@@ -198,7 +199,7 @@ public:
         Wild res = gather(sim);
         auto& k = catchOf(sim, bear.e);
         Slots slots(sim);
-        const bool started = taiga::bus::flag(game, sim, taiga::bus::kStarted) || k.moved;
+        const bool started = taiga::s2::started(sim, bear.e) || k.moved;
         if (!k.moved && k.last != V2{} && k.last != bear.p) k.moved = true;
         k.last = bear.p;
         const taiga::stage3::Nature nat = taiga::stage3::nature(sim.world());   // taiga_family's events.js nature()
@@ -444,32 +445,32 @@ private:
                 if (t >= Fixed{}) v.huntHit = 1;
             }
             // wildlife.js eat(): refused (retried next tick) while a meal runs or the bear climbs
-            if (!v.huntFed && t >= fx(48, 100) && !taiga::bus::flag(game, sim, taiga::bus::kMeal) && !climbing(sim, bear.e)) {
+            if (!v.huntFed && t >= fx(48, 100) && !taiga::s2::meal(sim, bear.e) && !climbing(sim, bear.e)) {
                 v.huntFed = 1;
                 const Fixed yield = taiga::stage3::dynasty(sim.world(), bear.e).yield;
-                const Fixed before = taiga::bus::get(game, sim, taiga::bus::kFood);
+                const Fixed before = taiga::s2::food(sim, bear.e);
                 auto notice = [&](const char* name, Fixed gain) {   // state.notice for 2.55 s: the satiety actually gained
                     const Fixed got = aiverse::fxMin(fx(100), before + gain) - before;
                     game.postMessage(sim, 1, std::string(name) + "   +" + std::to_string((got + fx(1, 2)).floorInt()) + "% сытости", {}, 2.55f);
                 };
                 if (fish) {   // wildlife.js eat('fish'): 26 (34 in a salmon run, from stage 2) x yield; stage 2 counts it
-                    const Fixed base = taiga::bus::get(game, sim, taiga::bus::kFishFood);
+                    const Fixed base = taiga::s2::salmonFood(sim, e);
                     const Fixed gain = (base > Fixed{} ? base : fx(26)) * (yield > Fixed{} ? yield : fx(1));
-                    taiga::bus::add(game, sim, taiga::bus::kFoodAdd, gain);
+                    taiga::s2::addFood(sim, bear.e, gain);
                     notice("Лосось", gain);
-                    game.setVar(sim, taiga::bus::kFishCaught, Fixed::fromInt(v.fishE + 1));
+                    taiga::s2::salmonCatch(sim, e).bite = true;   // stage 2 counts the fish
                     sim.emit({kEvNative, 1, bear.e, e, 3, Vec3{bear.p.x, bear.y, bear.p.y}});   // 3 salmon caught
                 } else {
                 const Fixed amount = (deer ? fx(46) : fx(29)) * (yield > Fixed{} ? yield : fx(1)) * (scarce ? fx(72, 100) : fx(1));
-                taiga::bus::add(game, sim, taiga::bus::kFoodAdd, amount);
+                taiga::s2::addFood(sim, bear.e, amount);
                 hunter(sim, bear.e).game += 1;
                 notice(deer ? "Олень" : "Заяц", amount);
                 sim.emit({kEvNative, 1, bear.e, e, deer ? 2 : 1, Vec3{bear.p.x, bear.y, bear.p.y}});   // value: 1 hare, 2 deer caught
                 }
             }
             if (t >= finish && fish) {   // stage 2 hides the salmon and starts its 17 s cooldown
+                if (sim.world().alive(e)) taiga::s2::salmonCatch(sim, e).held = false;   // released: hidden, cooldown
                 v.hunt = 0; v.fishE = int64_t(kNullEntity.packed());
-                game.setVar(sim, taiga::bus::kFishHunt, Fixed{});
                 hold(sim, bear.e).hunting = false;
                 return;
             }
@@ -508,10 +509,10 @@ private:
         // Where the bear looks (wildlife.js focus / look): the nearest animal in a wide cone ahead turns the head.
         Fixed focus{}, look{}, nearest = fx(1000);
         const V2 f = taiga::steer::forward(bear.yaw), r = taiga::steer::right(bear.yaw);
-        const bool blocked = !started || taiga::bus::flag(game, sim, taiga::bus::kSleeping) || taiga::bus::flag(game, sim, taiga::bus::kLost) ||
+        const bool blocked = !started || taiga::s2::sleeping(sim, bear.e) || taiga::s2::lost(sim, bear.e) ||
                              held(sim, bear.e).gesture || climbing(sim, bear.e) ||
-                             taiga::bus::flag(game, sim, taiga::bus::kMeal);
-        const Fixed food = taiga::bus::get(game, sim, taiga::bus::kFood);
+                             taiga::s2::meal(sim, bear.e);
+        const Fixed food = taiga::s2::food(sim, bear.e);
         const bool sharing = taiga::stage3::dynasty(sim.world(), bear.e).sharing;
         const bool full = !sharing && food > fx(85) && taiga::stage3::hunter(sim.world(), bear.e).game > 0;
         const Fixed skill = fx(1) + fx(6, 100) * skillOf(sim, bear.e, taiga::stage4::kSkillHunting);
@@ -537,9 +538,9 @@ private:
         // Salmon of taiga_survival (alive units of type "salmon" are the visible fish): wildlife.js catchAt(p, a, 'fish').
         Entity bestFish = kNullEntity;
         if (const int type = game.rules().findType("salmon"); type >= 0 && !blocked) {
-            const Fixed fishCount = taiga::bus::get(game, sim, taiga::bus::kFish);
+            const int64_t fishCount = taiga::s2::fish(sim, bear.e);
             const bool fullFish = !sharing && !tripFish(sim, bear.p) &&
-                                  food > fx(85) && fishCount > Fixed{};
+                                  food > fx(85) && fishCount > 0;
             auto* rt = taiga::terrain(sim);
             const double bx = taiga::toWorldX(bear.p.x.toDouble()), bz = taiga::toWorldZ(bear.p.y.toDouble());
             const bool shore = !rt || taiga::geo::bankDistance(bx, bz) <= .94 || rt->flooded(bx, bz);
@@ -571,7 +572,7 @@ private:
         v.huntT = (best == kFish ? -fx(59, 100) : -fx(52, 100)).raw;   // wind-up before contact
         if (best == kFish) {
             v.fishE = int64_t(e.packed()); v.huntSY = t.pos.y.raw; v.huntPY = t.pos.y.raw;
-            game.setVar(sim, taiga::bus::kFishHunt, Fixed::fromInt(int64_t(e.packed()) + 1));
+            taiga::s2::salmonCatch(sim, e).held = true;   // in the jaws: stage 2 leaves its Transform alone
         }
         v.huntFed = 0; v.huntHit = 0;
         v.huntSide = bestSide < Fixed{} ? -1 : 1;
@@ -582,14 +583,13 @@ private:
     }
 
     // wildlife.js state.scent: the nearest visible salmon (stage 2 publishes it) or game animal within the nose.
-    static void scent(GameCore& game, Simulation& sim, NativeState&, const Bear& bear) {
+    static void scent(GameCore&, Simulation& sim, NativeState&, const Bear& bear) {
         Slots slots(sim);
         const auto* kc = sim.world().tryGetConst<CatchComponent>(bear.e);
         const int64_t hunting = kc ? kc->hunt : 0;
         Fixed nose = fx(15) + fx(4) * skillOf(sim, bear.e, taiga::stage4::kSkillScent);
         int kind = 0; V2 at{};
-        if (taiga::bus::flag(game, sim, taiga::bus::kFishNear)) {
-            const V2 q{taiga::bus::get(game, sim, taiga::bus::kFishNearX), taiga::bus::get(game, sim, taiga::bus::kFishNearZ)};
+        if (V2 q; taiga::s2::fishNear(sim, bear.e, q.x, q.y)) {
             const Fixed d = taiga::steer::dist(q, bear.p);
             if (d < nose) { nose = d; kind = 3; at = q; }
         }
