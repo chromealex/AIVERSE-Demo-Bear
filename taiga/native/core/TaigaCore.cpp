@@ -104,6 +104,12 @@ public:
         return rt.get();
     }
 
+    // the game's keys (TaigaWorld.h kKeys): raise the mailbox of the pressed one
+    void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) const override {
+        if (c.player != 1 || c.param < 0 || c.param >= taiga::kKeyCount) return;
+        game.setVar(sim, taiga::keyVar(taiga::kKeys[c.param]), Real::fromInt(1));
+    }
+
     void unitSpeed(GameCore&, Simulation&, const NativeState& state, Entity e, Real&, Real& mul) const override {
         if (e == Entity::fromPacked(uint64_t(state.values.at(taiga::kStateBear)))) mul = Real{};   // taiga_core moves it
     }
