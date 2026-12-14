@@ -17,7 +17,8 @@ python3 "$here/tools/aiverse/make_models.py" >/dev/null
 
 cmake -S "$engine" --preset web -B "$build" \
   -DAIVERSE_CONTENT_DIR="$here/taiga" -DAIVERSE_FETCH_TEMPLATES=OFF \
-  -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF
+  -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF \
+  -DCMAKE_EXE_LINKER_FLAGS="-sSTACK_SIZE=1MB"   # the default 64 KB wasm stack overflows in prepareGpuModelDraws under -sASSERTIONS
 cmake --build "$build" --target aiverse_client
 cp "$here/tools/aiverse/favicon.ico" "$build/favicon.ico"   # browsers request it; a 404 fails the smoke test
 python3 "$engine/tools/web/stage_static.py" "$build" "$site"

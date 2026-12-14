@@ -20,7 +20,7 @@
   "viewScripts": ["scripts/view/camp.lua"],
 
   "nativeModules": [
-    {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
+    {"id": "taiga_core", "command": 32768, "config": {"bear": "bear", "stickYaw": 0}},
     {"id": "taiga_construction", "config": {"stock": [3, 5, 4]}},
     {"id": "taiga_journeys", "config": {}}
   ],
