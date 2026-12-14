@@ -16,8 +16,25 @@
   },
 
   "nativeModules": [
-    {"id": "taiga_core", "config": {"bear": "bear", "originX": -64, "originZ": -96}}
+    {"id": "taiga_core", "config": {"bear": "bear", "originX": -64, "originZ": -96}},
+    {"id": "taiga_construction", "config": {"stock": [3, 5, 4]}},
+    {"id": "taiga_journeys", "config": {}}
   ],
+
+  "commands": {
+    "taiga_labor":  {"label": "Действие", "hotkey": "E", "tip": "Построить, доставить, собрать или поесть из тайника", "native": "taiga_construction"},
+    "build_wall":   {"label": "Заслон", "hotkey": "1", "tip": "Брёвна 2 · Ветки 1. Защищает от ветра у берлоги", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction"},
+    "build_roof":   {"label": "Навес", "hotkey": "2", "tip": "Брёвна 3 · Ветки 4 · Трава 1. Укрытие для медвежат", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction"},
+    "build_bed":    {"label": "Лежанка", "hotkey": "3", "tip": "Ветки 2 · Трава 3. Отдых: расход сил вдвое меньше", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction"},
+    "build_store":  {"label": "Тайник", "hotkey": "4", "tip": "Брёвна 1 · Ветки 2 · Трава 1. Запас лишней сытости", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction"},
+    "build_hut":    {"label": "Стоянка", "hotkey": "5", "tip": "Брёвна 2 · Ветки 2 · Трава 1. Запас еды и отдых в пути", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction"},
+    "build_remove": {"label": "Разобрать", "hotkey": "X", "tip": "Материалы вернутся в запас", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction"},
+    "trip_falls":   {"label": "Лососевый каскад", "tip": "Поймайте лосося у водопада · Ветки +4 · Трава +2", "native": "taiga_journeys"},
+    "trip_marsh":   {"label": "Камышовая топь", "tip": "Пересеките озеро · Брёвна +1 · Трава +5", "native": "taiga_journeys"},
+    "trip_stag":    {"label": "Белый олень", "tip": "Подкрадитесь к оленю · Брёвна +2 · Ветки +3", "native": "taiga_journeys"},
+    "trip_ice":     {"label": "Ледяной грот", "tip": "Найдите ледяную арку · Брёвна +3 · Ветки +2 · Трава +2", "native": "taiga_journeys"},
+    "trip_cancel":  {"label": "Отменить маршрут", "native": "taiga_journeys"}
+  },
 
   "types": {
     "bear": {
@@ -51,6 +68,25 @@
                    "view": {"model": "models/rock.glb", "height": 0.6, "fit": false, "procedural": []}},
     "boulder":    {"name": "Валун", "structure": {"footprint": [2, 2], "terrain": "any"}, "invulnerable": true, "selectable": false, "health": {"max": 1},
                    "view": {"model": "models/boulder.glb", "height": 1.6, "fit": false, "procedural": []}},
+    "wall":   {"name": "Заслон", "structure": {"footprint": [1, 1], "terrain": "any"}, "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/wall.glb", "height": 1.06, "fit": false, "procedural": []}},
+    "roof":   {"name": "Навес", "structure": {"footprint": [1, 1], "terrain": "any"}, "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/roof.glb", "height": 1.46, "fit": false, "procedural": []}},
+    "bed":    {"name": "Лежанка", "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/bed.glb", "height": 0.16, "fit": false, "procedural": []}},
+    "store":  {"name": "Тайник", "structure": {"footprint": [1, 1], "terrain": "any"}, "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/store.glb", "height": 0.6, "fit": false, "procedural": []}},
+    "hut":    {"name": "Стоянка", "structure": {"footprint": [2, 2], "terrain": "any"}, "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/hut.glb", "height": 1.95, "fit": false, "procedural": []}},
+    "build_site":      {"name": "Стройка", "selectable": false, "health": {"max": 1},
+                        "view": {"model": "models/build_site.glb", "height": 0.55, "fit": false, "procedural": []}},
+    "supply_logs":     {"name": "Брёвна", "selectable": false, "health": {"max": 1},
+                        "view": {"model": "models/supply_logs.glb", "height": 0.6, "fit": false, "procedural": []}},
+    "supply_branches": {"name": "Ветки", "selectable": false, "health": {"max": 1},
+                        "view": {"model": "models/supply_branches.glb", "height": 0.3, "fit": false, "procedural": []}},
+    "supply_grass":    {"name": "Трава", "selectable": false, "health": {"max": 1},
+                        "view": {"model": "models/supply_grass.glb", "height": 0.55, "fit": false, "procedural": []}},
+
     "log":        {"name": "Бревно", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false, "health": {"max": 1},
                    "view": {"model": "models/log.glb", "scale": 1, "fit": false, "center": false, "procedural": []}}
   }

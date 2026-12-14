@@ -1,0 +1,2 @@
+aiverse_native_module(ID taiga_construction VERSION 1 ENTRY createTaigaConstruction SOURCES TaigaConstruction.cpp)
+aiverse_native_use_libraries(aiverse_native_taiga_construction construction)
