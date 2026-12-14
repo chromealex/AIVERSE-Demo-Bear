@@ -76,8 +76,9 @@ int main(int argc, char** argv) {
             const auto stageOf = [&] { const auto* d = denOf(); return (long long)(d ? d->stage : 0); };
             for (int tries = 0; motion && tries < 40 && stageOf() == 0; ++tries) {
                 if (tries) moveBear(motion->ctl.p.x + 3, motion->ctl.p.z);
-                game->setVar(*sim, "taiga_key_build", Real::fromInt(1));
-                sim->step();
+                Command b; b.tick = uint32_t(sim->tick()); b.player = 1; b.type = 32770; b.param = 0;   // B (TaigaBuild)
+                sim->submit(b);
+                for (int k = 0; k < 6 && stageOf() == 0; ++k) sim->step();   // the command lands after the input delay
             }
             CHECK(stageOf() == 1, "a den site found (stage %lld)", (long long)stageOf());
             const auto* d = denOf();
@@ -85,7 +86,7 @@ int main(int argc, char** argv) {
             double maxDig = 0;
             for (int i = 0; i < 20 * 12; ++i) {
                 sim->step();
-                maxDig = std::max(maxDig, taiga::bus::get(*game, *sim, "taiga_bear_dig").toDouble());
+                maxDig = std::max(maxDig, w.get<sv::DenJob>(bearOf()).dig / 1000.0);
             }
             CHECK(stageOf() == 2, "dug in 12 s (stage %lld, dig %lld)", (long long)stageOf(),
                   (long long)(denOf() ? denOf()->dig : -1));
@@ -112,7 +113,7 @@ int main(int argc, char** argv) {
             moveBear(anchor.first / 1000.0 + 4, anchor.second / 1000.0);
             for (int i = 0; i < 25; ++i) sim->step();
             const int near = shownNear();
-            std::printf("salmon shown at the pool %d (fish near %.0f)\n", near, taiga::bus::get(*game, *sim, taiga::bus::kFishNear).toDouble());
+            std::printf("salmon shown at the pool %d (fish near %.0f)\n", near, double(w.get<sv::Trail>(bearOf()).fishNear));
             CHECK(near > 0, "salmon shown near the bear");
             moveBear(homeX, homeZ);
             for (int i = 0; i < 25; ++i) sim->step();
@@ -126,28 +127,28 @@ int main(int argc, char** argv) {
             sim->step();
             if (i % 2000 == 0)
                 std::printf("t=%d meal=%.3f cold=%.3f snow=%.3f surge=%.3f\n", i,
-                            taiga::bus::get(*game, *sim, taiga::bus::kMeal).toDouble(),
-                            taiga::bus::get(*game, *sim, taiga::bus::kCold).toDouble(),
-                            taiga::bus::get(*game, *sim, taiga::bus::kSnow).toDouble(),
-                            taiga::bus::get(*game, *sim, "taiga_surge").toDouble());
+                            w.has<taiga::BearHold>(bearOf()) ? w.get<taiga::BearHold>(bearOf()).meal : 0.0,
+                            w.resource<sv::Year>()->cold / 1000.0, w.resource<sv::Year>()->snowpack / 1000.0,
+                            w.resource<taiga::WorldFrost>()->surge);
             if (i % 2000 == 0) {
                 int shown = 0;
                 w.each<sv::Salmon>([&](Entity e, sv::Salmon&) { if (const auto* u = w.tryGet<Unit>(e); u && !(u->flags & kUnitHidden)) ++shown; });
-                std::printf("  salmon shown %d, near %.0f\n", shown, taiga::bus::get(*game, *sim, taiga::bus::kFishNear).toDouble());
+                std::printf("  salmon shown %d, near %.0f\n", shown, double(w.get<sv::Trail>(bearOf()).fishNear));
             }
         }
         for (const auto& [name, value] : game->state(*sim).trig.vars) std::printf("  %s = %.3f\n", name.c_str(), value.toDouble());
         CHECK(sim->tick() >= uint64_t(ticks), "tick %llu", (unsigned long long)sim->tick());
-        CHECK(taiga::bus::get(*game, *sim, taiga::bus::kCold).toDouble() > 0.1, "winter frost after the autumn");
+        CHECK((w.resource<sv::Year>()->cold / 1000.0) > 0.1, "winter frost after the autumn");
         // snow and ice live in PHYSIS (written by taiga_survival), the surge is the NEREID map water rise
+        CHECK(std::abs(w.resource<taiga::WorldFrost>()->cold - w.resource<sv::Year>()->cold / 1000.0) < 1e-9, "WorldFrost follows the year");
         CHECK(physis::externalSnowIce(sim->world()), "map physis.snowIce external");
         physis::Sample cell{};
         CHECK(physis::sample(sim->world(), 25, 25, cell), "PHYSIS grid over the map");
-        const double snow = taiga::bus::get(*game, *sim, taiga::bus::kSnow).toDouble();
-        const double cold = taiga::bus::get(*game, *sim, taiga::bus::kCold).toDouble();
+        const double snow = (w.resource<sv::Year>()->snowpack / 1000.0);
+        const double cold = (w.resource<sv::Year>()->cold / 1000.0);
         CHECK(std::abs(cell.surface.snowpack.toDouble() - snow) < 2e-3 && std::abs(cell.surface.ice.toDouble() - cold) < 2e-3,
               "PHYSIS snow %.3f ice %.3f vs bus %.3f %.3f", cell.surface.snowpack.toDouble(), cell.surface.ice.toDouble(), snow, cold);
-        CHECK(std::abs(lib::nereid::mapWaterRise(sim->world()).toDouble() - taiga::bus::get(*game, *sim, "taiga_surge").toDouble()) < 2e-3,
+        CHECK(std::abs(lib::nereid::mapWaterRise(sim->world()).toDouble() - w.resource<taiga::WorldFrost>()->surge) < 2e-3,
               "NEREID rise follows the surge");
         // ECS state: the salmon are persistent entities with their ecology node, the module keeps no NativeState
         int salmon = 0, hidden = 0;

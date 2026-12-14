@@ -19,8 +19,8 @@
   },
 
   "nativeModules": [
-    {"id": "taiga_core", "command": 32768, "config": {"bear": "bear", "stickYaw": 0}},
-    {"id": "taiga_survival", "config": {"bear": "bear", "originX": -400, "originZ": -400}}
+    {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
+    {"id": "taiga_survival", "command": 32770, "config": {"bear": "bear"}}
   ],
 
   "overlays": [

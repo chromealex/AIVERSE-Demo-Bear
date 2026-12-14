@@ -3,8 +3,8 @@
 // reference and changes only the top-down context:
 //   - TopDownFire (read by taiga_core as "run") on Shift instead of Space / right mouse (main.js: ShiftLeft/Right);
 //   - CameraOrbitHold on the right mouse button: dragging orbits the camera around the bear (main.js drag);
-//   - the game's keys of main.js `actions` as Taiga* actions (game.json topDown.moduleActions sends them to
-//     taiga_core, which raises the mailbox variables taiga_key_* for the module that owns the action). F and X leave
+//   - the game's keys of main.js `actions` as Taiga* actions (each owner module maps its keys to its own command in
+//     game.json topDown.moduleActions). F and X leave
 //     TopDownEnter / TopDownWeaponNext (Enter and Tab keep them).
 // Build and run against the engine checkout (third_party/aiverse or $AIVERSE_ROOT):
 //   g++ -std=c++20 -I "$AIVERSE_ROOT" tools/aiverse/make_actions.cpp "$AIVERSE_ROOT/engine/data/Json.cpp" "$AIVERSE_ROOT/engine/core/Fixed.cpp" -o "$BUILD_ROOT/make_actions"
@@ -18,7 +18,7 @@ namespace ei = aiverse::lib::gameplay::inputflow;
 
 int main() {
     auto asset = platform::enhanced_presets::unitsReference();
-    // keep in step with kKeys in taiga/native/core/TaigaWorld.h and topDown.moduleActions in taiga/game.json
+    // keep in step with the owners' entries in game.json topDown.moduleActions (TaigaWorld.h lists the owners)
     const std::pair<const char*, platform::Key> keys[] = {
         {"TaigaSwat", platform::Key::E}, {"TaigaInteract", platform::Key::F}, {"TaigaCall", platform::Key::H},
         {"TaigaBuild", platform::Key::B}, {"TaigaLabor", platform::Key::G}, {"TaigaPlan", platform::Key::V},
