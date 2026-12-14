@@ -44,7 +44,7 @@ struct Ctx {
     Hero& p; Fixed dt, now;
     bool started, sleeping, lost;
     int rate;
-    taiga::family::LineageResource* r = nullptr;   // per-match counters and the tree scan (World resource)
+    taiga::family::LineageComponent* r = nullptr;   // the bear's lineage component (start, tree scan)
     int workers[3] = {0, 0, 0};                     // village helper slots claimed this tick
 };
 
@@ -583,7 +583,7 @@ void scanTrees(Ctx& c) {
     v.treeR = taiga::real(tree->r);
 }
 // The scanned tree; true when it is within reach for a mark (dynasty.js guide: dist < tree.r + 2.08).
-bool scanned(const taiga::family::LineageResource* res, V2& tree, Fixed& r) {
+bool scanned(const taiga::family::LineageComponent* res, V2& tree, Fixed& r) {
     if (!res || !res->treeHas) return false;
     tree = res->tree; r = res->treeR;
     return true;
@@ -886,18 +886,24 @@ public:
         }
         taiga::buildGround(game.mapData(), state);
         taiga::family::registerTypes(sim);
-        auto& res = sim.world().setResource<taiga::family::LineageResource>();
-        res.l.nature.seed = uint64_t(config.getInt("seed", 4242));
-        res.l.base = {Fixed::fromInt(config.getInt("baseX", 400)), Fixed::fromInt(config.getInt("baseZ", 400))};
-        res.l.care = Fixed{};
+        // the lineage starts on the bear's entity at the first tick (the bear may not exist yet)
+        state.values["seed"] = config.getInt("seed", 4242);
+        state.values["baseX"] = config.getInt("baseX", 400);
+        state.values["baseZ"] = config.getInt("baseZ", 400);
     }
 
     void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
         Hero p;
         p.e = taiga::findBear(game, sim);
         auto* t = p.e == kNullEntity ? nullptr : sim.world().tryGet<Transform>(p.e);
-        auto* res = sim.world().resource<taiga::family::LineageResource>();
-        if (!t || !res) return;
+        if (!t) return;
+        if (!sim.world().has<taiga::family::LineageComponent>(p.e)) {
+            auto& fresh = sim.world().add<taiga::family::LineageComponent>(p.e);
+            fresh.l.nature.seed = uint64_t(state.values["seed"]);
+            fresh.l.base = {Fixed::fromInt(state.values["baseX"]), Fixed::fromInt(state.values["baseZ"])};
+            fresh.l.care = Fixed{};
+        }
+        auto* res = &sim.world().get<taiga::family::LineageComponent>(p.e);
         Life l = taiga::family::gatherLife(sim, p.e);
         p.b.p = {t->pos.x, t->pos.z}; p.b.y = t->pos.y; p.b.yaw = t->yaw;
         taiga::MapGround ground(game, sim, state);
@@ -1033,7 +1039,7 @@ public:
             taiga::MapGround ground(game, sim, copy);
             Ctx c{game, sim, copy, l, ground, p, Fixed::fromRatio(1, rate), Fixed::fromRatio(int64_t(sim.tick()), rate), true,
                   taiga::bus::flag(game, sim, taiga::bus::kSleeping), taiga::bus::flag(game, sim, taiga::bus::kLost), rate,
-                  sim.world().resource<taiga::family::LineageResource>()};
+                  const_cast<taiga::family::LineageComponent*>(sim.world().tryGetConst<taiga::family::LineageComponent>(bearE))};
             const Guide g = guide(c);
             const char* stage = adult(l) ? (l.winters >= 7 ? "Старейшина" : "Взрослый") : "Медвежонок";
             Json gj = Json::object();

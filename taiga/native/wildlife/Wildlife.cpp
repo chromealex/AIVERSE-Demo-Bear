@@ -36,46 +36,81 @@ constexpr int kHares = 9, kDeer = 4;                 // wildlife.js: 13 game ani
 constexpr int64_t kHareSpecies = 1, kDeerSpecies = 2, kHerd = 1;
 constexpr int64_t kBearTarget = 1000, kFireTarget = 1001;   // perceived target ids (not animal ids)
 
-// ---- ECS storage (registered persistent types, see setup)
-// WildResource (resource "taiga.wildlife.pool"): the hares' survival-ecology state, the deer herd, and per pool slot
-// the cooldown / retry time and the placement draw. PreyComponent ("taiga.wildlife.prey") on each hare / deer unit:
-// its pool slot and gait phase. CatchComponent ("taiga.wildlife.catch") on the bear: the catch in progress and the
-// head turn towards the animal ahead.
+// ---- ECS storage (registered persistent types, see setup): every piece of state sits on the entity it belongs to.
+//   AnimalComponent  ("taiga.wildlife.animal") on one entity per pool animal (wildlife.js keeps hidden animals too):
+//                    its id, cooldown after a catch, placement retry and draw counter. Its body is a unit while shown.
+//   BodyComponent    ("taiga.wildlife.body") on the shown hare / deer unit: the animal id and gait phase.
+//   EcologyComponent ("taiga.wildlife.ecology") on a hare unit: the engine's survival-ecology EcologyAnimal.
+//   HerdComponent    ("taiga.wildlife.herd") on the herd entity: the engine's herds-taming Herd and its seed.
+//   CatchComponent   ("taiga.wildlife.catch") on the bear: the catch in progress and the head turn.
 constexpr int kSlotsN = 14;
-struct WildResource {
-    mech::EcologyAnimalState hares;
-    mech::HerdState herd;
-    int64_t cool[kSlotsN] = {}, retry[kSlotsN] = {}, draw[kSlotsN] = {};   // Fixed raw seconds / counters by slot id
-    bool moved = false; V2 last{};
-};
-struct PreyComponent { int64_t id = 0; Fixed phase{}; };
+struct AnimalComponent { int64_t id = 0, cool = 0, retry = 0, draw = 0; };   // cool / retry: Fixed raw seconds
+struct BodyComponent { int64_t id = 0; Fixed phase{}; };
+struct EcologyComponent { mech::EcologyAnimal a; };
+struct HerdComponent { mech::Herd herd; uint64_t seed = 1; };
 struct CatchComponent {
     int64_t hunt = 0, fishE = 0, huntSide = 0, huntHit = 0, huntFed = 0;
     int64_t huntT = 0, huntOffset = 0, huntSX = 0, huntSY = 0, huntSZ = 0, huntPX = 0, huntPY = 0, huntPZ = 0;
     int64_t huntRot = 0, huntYaw = 0, huntDepth = 0, focus = 0, look = 0;   // Fixed raw values
+    bool moved = false; V2 last{};                                          // the bear has left its start
 };
-}  // namespace
-namespace {
-void io(aiverse::Archive& a, WildResource& r) {
-    a(r.hares, r.herd);
-    for (int i = 0; i < kSlotsN; ++i) a(r.cool[i], r.retry[i], r.draw[i]);
-    a(r.moved, r.last);
-}
-void io(aiverse::Archive& a, PreyComponent& c) { a(c.id, c.phase); }
+void io(aiverse::Archive& a, AnimalComponent& c) { a(c.id, c.cool, c.retry, c.draw); }
+void io(aiverse::Archive& a, BodyComponent& c) { a(c.id, c.phase); }
+void io(aiverse::Archive& a, EcologyComponent& c) { mech::io(a, c.a); }
+void io(aiverse::Archive& a, HerdComponent& c) { mech::io(a, c.herd); a(c.seed); }
 void io(aiverse::Archive& a, CatchComponent& c) {
     a(c.hunt, c.fishE, c.huntSide, c.huntHit, c.huntFed, c.huntT, c.huntOffset, c.huntSX, c.huntSY, c.huntSZ, c.huntPX, c.huntPY, c.huntPZ);
-    a(c.huntRot, c.huntYaw, c.huntDepth, c.focus, c.look);
+    a(c.huntRot, c.huntYaw, c.huntDepth, c.focus, c.look, c.moved, c.last);
 }
-// slot id -> its live unit (built from the PreyComponent pool each call)
+// slot id -> its shown unit (from the BodyComponent pool)
 struct Slots {
     Entity e[kSlotsN];
     Slots(Simulation& sim) {
         for (auto& x : e) x = kNullEntity;
-        sim.world().eachExistingConst<PreyComponent>([&](Entity en, const PreyComponent& c) {
+        sim.world().eachExistingConst<BodyComponent>([&](Entity en, const BodyComponent& c) {
             if (c.id > 0 && c.id < kSlotsN && taiga::unitAlive(sim, en)) e[c.id] = en;
         });
     }
 };
+// The tick's working view: the engine mechanics' state assembled from the components, written back after the tick.
+struct Wild {
+    mech::EcologyAnimalState hares;
+    mech::HerdState herd;
+    int64_t cool[kSlotsN] = {}, retry[kSlotsN] = {}, draw[kSlotsN] = {};
+    Entity animal[kSlotsN];
+    Entity herdE = kNullEntity;
+};
+Wild gather(Simulation& sim) {
+    Wild w;
+    for (auto& x : w.animal) x = kNullEntity;
+    auto& world = sim.world();
+    world.eachExistingConst<AnimalComponent>([&](Entity e, const AnimalComponent& c) {
+        if (c.id <= 0 || c.id >= kSlotsN) return;
+        w.animal[c.id] = e; w.cool[c.id] = c.cool; w.retry[c.id] = c.retry; w.draw[c.id] = c.draw;
+    });
+    world.eachExistingConst<EcologyComponent>([&](Entity e, const EcologyComponent& c) {
+        if (taiga::unitAlive(sim, e)) w.hares.animals[c.a.id] = c.a;
+    });
+    // the policies only need their clock to advance: one step per tick
+    w.hares.initialized = w.herd.initialized = sim.tick() > 0;
+    w.hares.lastTick = int64_t(sim.tick()) - 1; w.herd.lastTick = sim.tick() ? uint32_t(sim.tick() - 1) : 0;
+    world.eachExistingConst<HerdComponent>([&](Entity e, const HerdComponent& c) {
+        w.herdE = e; w.herd.herds[c.herd.id] = c.herd; w.herd.seed = c.seed;
+    });
+    return w;
+}
+void scatter(Simulation& sim, const Wild& w, const Slots& slots) {
+    auto& world = sim.world();
+    for (int id = 1; id < kSlotsN; ++id)
+        if (w.animal[id] != kNullEntity) if (auto* c = world.tryGet<AnimalComponent>(w.animal[id])) { c->cool = w.cool[id]; c->retry = w.retry[id]; c->draw = w.draw[id]; }
+    for (const auto& [id, a] : w.hares.animals) {
+        if (id <= 0 || id >= kSlotsN || !taiga::unitAlive(sim, slots.e[id])) continue;
+        const Entity e = slots.e[id];
+        (world.has<EcologyComponent>(e) ? world.get<EcologyComponent>(e) : world.add<EcologyComponent>(e)).a = a;
+    }
+    if (w.herdE != kNullEntity)
+        if (auto* c = world.tryGet<HerdComponent>(w.herdE)) { const auto it = w.herd.herds.find(c->herd.id); if (it != w.herd.herds.end()) c->herd = it->second; }
+}
 CatchComponent& catchOf(Simulation& sim, Entity bear) {
     auto& w = sim.world();
     return w.has<CatchComponent>(bear) ? w.get<CatchComponent>(bear) : w.add<CatchComponent>(bear);
@@ -128,16 +163,20 @@ public:
         st.values["deerType"] = game.rules().findType(config.getStr("deer", "deer"));
         st.values["seed"] = config.getInt("seed", 82);
         taiga::buildGround(game.mapData(), st);
-        sim.registerPersistentResource<WildResource>("taiga.wildlife.pool", 1);
-        sim.registerPersistentComponent<PreyComponent>("taiga.wildlife.prey", 1);
+        sim.registerPersistentComponent<AnimalComponent>("taiga.wildlife.animal", 1);
+        sim.registerPersistentComponent<BodyComponent>("taiga.wildlife.body", 1);
+        sim.registerPersistentComponent<EcologyComponent>("taiga.wildlife.ecology", 1);
+        sim.registerPersistentComponent<HerdComponent>("taiga.wildlife.herd", 1);
         sim.registerPersistentComponent<CatchComponent>("taiga.wildlife.catch", 1);
-        auto& res = sim.world().setResource<WildResource>();
-        mech::HerdState& herd = res.herd;
+        auto& world = sim.world();
+        for (int id = 1; id <= kHares + kDeer; ++id) world.add<AnimalComponent>(world.create(), AnimalComponent{id, 0, 0, 0});
+        mech::HerdState herd;
         herd.seed = uint64_t(st.values["seed"]);
         mech::Herd h; h.id = kHerd; h.species = kDeerSpecies;
         for (int id = kHares + 1; id <= kHares + kDeer; ++id) h.members.push_back(id);
         h.home = {Fixed::fromInt(400), {}, Fixed::fromInt(400)};
         mech::addHerd(herd, h);
+        world.add<HerdComponent>(world.create(), HerdComponent{herd.herds.at(kHerd), herd.seed});
     }
 
     void tick(GameCore& game, Simulation& sim, NativeState& st) const override {
@@ -150,14 +189,12 @@ public:
         } else return;
         taiga::MapGround ground(game, sim, st);
         auto& v = st.values;
-        auto* resP = sim.world().resource<WildResource>();
-        if (!resP) return;
-        auto& res = *resP;
+        Wild res = gather(sim);
         auto& k = catchOf(sim, bear.e);
         Slots slots(sim);
-        const bool started = taiga::bus::flag(game, sim, taiga::bus::kStarted) || res.moved;
-        if (!res.moved && res.last != V2{} && res.last != bear.p) res.moved = true;
-        res.last = bear.p;
+        const bool started = taiga::bus::flag(game, sim, taiga::bus::kStarted) || k.moved;
+        if (!k.moved && k.last != V2{} && k.last != bear.p) k.moved = true;
+        k.last = bear.p;
         const bool scarce = taiga::bus::get(game, sim, taiga::bus::kOutlook) == Fixed::fromInt(1);
         const bool migration = taiga::bus::get(game, sim, taiga::bus::kOutlook) == Fixed::fromInt(2);
         const bool fire = taiga::bus::get(game, sim, taiga::bus::kIncident) == Fixed::fromInt(2);
@@ -184,7 +221,7 @@ public:
                 continue;
             }
             const Entity u = game.spawn(sim, uint16_t(v[isDeer(id) ? "deerType" : "hareType"]), 0, Vec3{at.x, ground.height(at), at.y});
-            sim.world().add<PreyComponent>(u, PreyComponent{id, Fixed{}});
+            sim.world().add<BodyComponent>(u, BodyComponent{id, Fixed{}});
             slots.e[id] = u;
             if (!isDeer(id)) {
                 res.hares.animals.erase(id);
@@ -299,7 +336,8 @@ public:
         }
 
         scent(game, sim, st, bear);
-        hunt(game, sim, st, ground, bear, now, dt, started, scarce);
+        hunt(game, sim, st, ground, bear, now, dt, started, scarce, res);
+        scatter(sim, res, Slots(sim));
     }
 
     // kHookSpeed: the bear stands still through the whole catch (main.js zeroes the stick while p.hunt).
@@ -359,12 +397,12 @@ private:
         Mover b;
         const auto& t = sim.world().get<Transform>(e);
         b.p = {t.pos.x, t.pos.z}; b.y = t.pos.y; b.yaw = t.yaw;
-        if (const auto* c = sim.world().tryGetConst<PreyComponent>(e)) b.phase = c->phase;
+        if (const auto* c = sim.world().tryGetConst<BodyComponent>(e)) b.phase = c->phase;
         b.size = isDeer(id) ? fx(15, 10) : fx(6, 10);
         return b;
     }
     static void store(Simulation& sim, Entity e, const Mover& b) {
-        if (auto* c = sim.world().tryGet<PreyComponent>(e)) c->phase = b.phase;
+        if (auto* c = sim.world().tryGet<BodyComponent>(e)) c->phase = b.phase;
         taiga::placeUnit(sim, e, b);
     }
 
@@ -372,9 +410,8 @@ private:
     // grab curve, turn it across the muzzle, feed at 0.48 s; the view (viewSnapshot) rolls it over and fades it out.
     // The bear stands still for the whole catch (main.js: no stick input while p.hunt), see unitSpeed().
     static void hunt(GameCore& game, Simulation& sim, NativeState&, const taiga::MapGround& ground, const Bear& bear,
-                     Fixed now, Fixed dt, bool started, bool scarce) {
+                     Fixed now, Fixed dt, bool started, bool scarce, Wild& res) {
         auto& v = catchOf(sim, bear.e);
-        auto& res = *sim.world().resource<WildResource>();
         Slots slots(sim);
         const Fixed size = bearSize(game, sim);
         if (v.hunt) {
