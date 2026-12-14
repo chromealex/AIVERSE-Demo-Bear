@@ -51,6 +51,9 @@ jobs:
         if: failure()
         # Reloads the build, and once the page stops answering, prints the main thread's call stack (CDP Debugger.pause).
         run: node tools/aiverse/smoke-hang.mjs build/aiverse-web 150 "map=0" 2>&1 | grep -v DEP0169 || true
+      - name: Frame rate at a quarter of the pixels (on failure)
+        if: failure()
+        run: VIEWPORT=640x380 NO_PROFILE=1 node tools/aiverse/smoke-hang.mjs build/aiverse-web 90 "map=0" 2>&1 | grep -v DEP0169 | grep -E "frames=|quality|first map" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

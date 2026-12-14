@@ -20,7 +20,8 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
-const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+const [vw, vh] = (process.env.VIEWPORT ?? '1280x760').split('x').map(Number);   // a smaller canvas tells fill-bound from draw-bound
+const page = await browser.newPage({ viewport: { width: vw, height: vh } });
 const t0 = Date.now();
 const stamp = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
 page.on('console', (m) => console.log(`${stamp()} [${m.type()}] ${m.text().slice(0, 200)}`));
@@ -96,6 +97,7 @@ for (let waited = 0; waited < seconds; waited += 5) {
     break;
   }
   // under 1 frame a second for two probes in a row: the page crawls; profile it
+  if (process.env.NO_PROFILE) { last = frames; continue; }
   if (last !== null && (process.env.FORCE_PROFILE || frames - last < 5) && ++slow >= 2) { await profile(25000); await gpuTrace(20000).catch((e) => console.log(`trace failed: ${e.message}`)); break; }
   if (last !== null && frames - last >= 5) slow = 0;
   last = frames;
