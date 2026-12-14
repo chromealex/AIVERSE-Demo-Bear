@@ -52,6 +52,13 @@ inline constexpr const char* kVarSnow = "taiga_snow";          // snow pack 0..1
 inline constexpr const char* kVarOldAge = "taiga_old_age";     // p.oldAge 0..1: slower sprint
 inline constexpr const char* kVarSwimming = "taiga_skill_swimming";   // p.swimming: skill level
 
+// The game's keys (main.js `actions`): InputFlow actions Taiga* (taiga/input/actions.json) reach taiga_core as its
+// command 32768 with param = index here (game.json topDown.moduleActions); taiga_core sets the mailbox variable
+// "taiga_key_<name>" to 1 and the module that owns the action consumes it (reads, then resets it to 0).
+inline constexpr const char* kKeys[] = {"swat", "interact", "call", "build", "labor", "plan", "town", "journal", "expeditions", "track"};
+inline constexpr int kKeyCount = 10;
+inline std::string keyVar(const char* name) { return std::string("taiga_key_") + name; }
+
 // The shared world. Held by an ECS resource (copies share it: the game is single-player, no rollback).
 // Other modules may write rt->bear.p (x / z / yaw / phase / aligning: building jobs) and rt->lastX / lastZ directly.
 // Saves: taiga_core keeps the controller and the world edits in its NativeState every tick and rebuilds the
