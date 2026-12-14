@@ -2,9 +2,12 @@
 // hibernation, digging and lining the den, the salmon of the river and fishing them. Rules in SurvivalRules.h
 // (world-calendar + survival-ecology), the shore in TaigaWater.h, the shared variables in TaigaBus.h.
 //
-// State: NativeState values / arrays only (rollback, saves and hashes come with them). Presentation: HUD overlays
-// in rules.json read the trigger variables this module sets; messages go through GameCore::postMessage; the den
-// mound and the salmon are ordinary rules types ("den", "salmon") spawned by this module.
+// State: ECS only (Components.h): Satiety, Trail and DenJob on the bear, Den on the den mound, Salmon and
+// mech::EcologyResourceNode on every salmon, the resources SurvivalWorld, Year and River. All are registered for
+// saves, rollback and the checksum in setup; the module's NativeState stays empty. Snow and ice are PHYSIS state, the
+// flood is the NEREID map water rise. Presentation: HUD overlays in rules.json read the trigger variables published
+// here; messages go through GameCore::postMessage; the den mound and the salmon are rules types ("den", "salmon").
+#include "Components.h"
 #include "DenPath.h"
 #include "SurvivalRules.h"
 #include "TaigaBus.h"
@@ -30,67 +33,34 @@ i64 mm(Real r) { return (r * Real::fromInt(1000)).floorInt(); }
 i64 mmRound(Real r) { return (r * Real::fromInt(1000) + Real::fromRatio(1, 2)).floorInt(); }   // bus values with fractions
 Real metres(i64 v) { return Real::fromRatio(v, 1000); }
 Real ratio(i64 v, i64 den) { return Real::fromRatio(v, den); }
+i64 micro(double x) { return i64(std::llround(x * 1e6)); }
+double unmicro(i64 x) { return double(x) / 1e6; }
+i64 packedPlusOne(Entity e) { return i64(e.packed()) + 1; }
 
 // The shore distance of docs/world.js (geo::bankDistance, stage 1's 1:1 port; positive on land), world mm.
 i64 bankMm(i64 x, i64 z) { return i64(std::llround(taiga::geo::bankDistance(double(x) / 1000.0, double(z) / 1000.0) * 1000.0)); }
 
-// The shore: derived, immutable data of the map (its water cells), rebuilt only when the map's rows change. Keyed
-// by the content of the rows, so it can never answer for another map; it holds no simulation state.
-const taiga::TaigaWater& waterOf(GameCore& game, i64 originX, i64 originZ) {
-    static uint64_t key = 0;
-    static taiga::TaigaWater water;
+// The shore: derived, immutable data of the map's water cells. A world resource that is not persisted (it is rebuilt
+// from the map whenever the key of the rows differs), so it holds no simulation state.
+struct Shore {
+    uint64_t key = 0;
+    taiga::TaigaWater water;
+};
+const taiga::TaigaWater& waterOf(GameCore& game, Simulation& sim, i64 originX, i64 originZ) {
     const Json& rows = game.mapData()["terrain"]["rows"];
     uint64_t h = 1469598103934665603ull ^ uint64_t(originX) * 31 ^ uint64_t(originZ) * 131;
     for (const auto& row : rows.items())
         for (char ch : row.str()) h = (h ^ uint8_t(ch)) * 1099511628211ull;
-    if (h != key || water.empty()) {
+    Shore* shore = sim.world().resource<Shore>();
+    if (!shore) shore = &sim.world().setResource<Shore>();
+    if (h != shore->key || shore->water.empty()) {
         std::vector<std::string> r;
         for (const auto& row : rows.items()) r.push_back(row.str());
-        water = taiga::TaigaWater(r, originX, originZ);
-        key = h;
+        shore->water = taiga::TaigaWater(r, originX, originZ);
+        shore->key = h;
     }
-    return water;
+    return shore->water;
 }
-
-// Keys of the module's NativeState.
-namespace k {
-constexpr const char* bear = "bear";
-constexpr const char* originX = "originX";     // world mm of map cell (0, 0)
-constexpr const char* originZ = "originZ";
-constexpr const char* lastX = "lastX";          // the bear a tick ago, world mm
-constexpr const char* lastZ = "lastZ";
-constexpr const char* headX = "headX";          // last heading while moving (mm per tick)
-constexpr const char* headZ = "headZ";
-constexpr const char* started = "started";
-constexpr const char* lost = "lost";
-constexpr const char* food = "food";            // survival meter 0..100000
-constexpr const char* bodyStep = "bodyStep";    // stepSurvival tick counter
-constexpr const char* overflow = "overflow";    // milli %, cumulative
-constexpr const char* fish = "fish";
-constexpr const char* mealUntil = "mealUntil";
-constexpr const char* season = "season";
-constexpr const char* seasonTicks = "seasonTicks";
-constexpr const char* years = "years";
-constexpr const char* sleepTicks = "sleepTicks";
-constexpr const char* home = "home";
-constexpr const char* request = "request";      // the den button was pressed
-constexpr const char* stage = "stage";          // DenStage
-constexpr const char* placed = "placed";
-constexpr const char* siteX = "siteX"; constexpr const char* siteZ = "siteZ"; constexpr const char* siteY = "siteY";
-constexpr const char* workX = "workX"; constexpr const char* workZ = "workZ";
-constexpr const char* grassX = "grassX"; constexpr const char* grassZ = "grassZ";
-constexpr const char* roots = "roots";
-constexpr const char* dig = "dig";              // progress, micro (0..1e6)
-constexpr const char* collection = "collection";
-constexpr const char* lining = "lining";
-constexpr const char* job = "job";              // 0 none, 1 walking to the work point, 2 working
-constexpr const char* jobX = "jobX"; constexpr const char* jobZ = "jobZ";
-constexpr const char* denEntity = "denEntity";
-constexpr const char* fishTick = "fishTick";    // last stepEcologyResources tick
-// arrays (one entry per salmon)
-constexpr const char* fx = "fishX"; constexpr const char* fz = "fishZ"; constexpr const char* ffreeze = "fishFreeze";
-constexpr const char* fent = "fishEntity"; constexpr const char* famount = "fishAmount"; constexpr const char* fdepleted = "fishDepleted";
-}  // namespace k
 
 // Trigger variables of the HUD (rules.json "overlays"), besides the TaigaBus ones.
 namespace hud {
@@ -106,64 +76,45 @@ constexpr const char* denPct = "taiga_den_pct";        // progress of the curren
 constexpr const char* denJob = "taiga_den_job";        // 0 none, 1 walking, 2 working
 }  // namespace hud
 
-// Reads a value of the module's state; a key that was never written reads as 0 (no exceptions on the web build).
-int64_t get(const std::map<std::string, int64_t>& values, const char* key) {
-    const auto it = values.find(key);
-    return it == values.end() ? 0 : it->second;
+bool registered(const Simulation& sim, const char* id) {
+    for (const auto& s : sim.persistentEcs().schemas()) if (s.id == id) return true;
+    return false;
 }
+template <class T> void component(Simulation& sim, const char* id) { if (!registered(sim, id)) sim.registerPersistentComponent<T>(id, 1); }
+template <class T> void resource(Simulation& sim, const char* id) { if (!registered(sim, id)) sim.registerPersistentResource<T>(id, 1); }
 
 class TaigaSurvival final : public NativeModule {
 public:
-    void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
+    void setup(GameCore& game, Simulation& sim, NativeState&, const Json& config) const override {
         const std::string bear = config.getStr("bear", "bear");
         if (game.rules().findType(bear) < 0) throw std::runtime_error("native module 'taiga_survival': unknown bear type '" + bear + "'");
         for (const char* t : {"salmon", "den"})
             if (game.rules().findType(t) < 0) throw std::runtime_error(std::string("native module 'taiga_survival': rules type '") + t + "' is missing");
-        auto& v = state.values;
-        v["bearType"] = game.rules().findType(bear);
-        v[k::originX] = mm(config.getFx("originX", Real{}));
-        v[k::originZ] = mm(config.getFx("originZ", Real{}));
-        v[k::bear] = int64_t(kNullEntity.packed());
-        v[k::food] = kStartFood;
-        v[k::season] = kAutumn;
-        v[k::stage] = int(DenStage::Find);
-        v[k::denEntity] = int64_t(kNullEntity.packed());
-
-        // Salmon lie in the deeper water, at least 7 m apart, up to 29 of them (the JS shoal) in map order.
-        const auto& water = waterOf(game, v[k::originX], v[k::originZ]);
-        auto& xs = state.arrays[k::fx]; auto& zs = state.arrays[k::fz]; auto& fr = state.arrays[k::ffreeze];
-        std::vector<std::pair<i64, i64>> picked;
-        for (int cz = 0; cz < water.height(); ++cz)
-            for (int cx = 0; cx < water.width(); ++cx) {
-                const i64 bank = water.cellBankMm(cx, cz);
-                if (bank > -1000) continue;
-                const i64 x = water.centreXMm(cx), z = water.centreZMm(cz);
-                bool near = false;
-                for (auto [px, pz] : picked) near = near || hypotMm(px - x, pz - z) < 7000;
-                if (near) continue;
-                picked.push_back({x, z});
-            }
-        const size_t stride = std::max<size_t>(1, (picked.size() + 28) / 29);
-        for (size_t i = 0; i < picked.size() && xs.size() < 29; i += stride) {
-            const auto [x, z] = picked[i];
-            const i64 grain = i64((uint64_t(x) * 2654435761u ^ uint64_t(z) * 40503u) % 48);
-            xs.push_back(x); zs.push_back(z);
-            fr.push_back(freezePointMilli(-bankMm(x, z), grain));
-        }
-        state.arrays[k::fent].assign(xs.size(), int64_t(kNullEntity.packed()));
-        state.arrays[k::famount].assign(xs.size(), 1);
-        state.arrays[k::fdepleted].assign(xs.size(), -1);
-        (void)sim;
+        component<Satiety>(sim, "taiga.survival.satiety");
+        component<Trail>(sim, "taiga.survival.trail");
+        component<DenJob>(sim, "taiga.survival.den_job");
+        component<Den>(sim, "taiga.survival.den");
+        component<Salmon>(sim, "taiga.survival.salmon");
+        component<mech::EcologyResourceNode>(sim, "survival_ecology.resource_node");
+        resource<SurvivalWorld>(sim, "taiga.survival.world");
+        resource<Year>(sim, "taiga.survival.year");
+        resource<River>(sim, "taiga.survival.river");
+        auto& w = sim.world();
+        SurvivalWorld sw;
+        sw.originX = mm(config.getFx("originX", Real{}));
+        sw.originZ = mm(config.getFx("originZ", Real{}));
+        w.setResource<SurvivalWorld>(sw);
+        w.setResource<Year>();
+        w.setResource<River>();
     }
 
     uint32_t hooks() const override { return kHookSpeed; }
     // world.js: wading through a flooded bank slows the bear to 46 %; hibernation holds it still.
-    void unitSpeed(GameCore&, Simulation&, const NativeState& state, Entity e, Real&, Real& mul) const override {
-        const auto& v = state.values;
-        const auto bear = v.find(k::bear);
-        if (bear == v.end() || Entity::fromPacked(uint64_t(bear->second)) != e) return;
-        if (const auto f = v.find("flooded"); f != v.end() && f->second) mul = mul * Real::fromRatio(46, 100);
-        if (const auto s = v.find(k::sleepTicks); s != v.end() && s->second > 0) mul = Real{};
+    void unitSpeed(GameCore&, Simulation& sim, const NativeState&, Entity e, Real&, Real& mul) const override {
+        const auto* sw = sim.world().resource<SurvivalWorld>();
+        if (!sw || sw->bear != e) return;
+        if (const auto* r = sim.world().resource<River>(); r && r->flooded) mul = mul * Real::fromRatio(46, 100);
+        if (const auto* y = sim.world().resource<Year>(); y && y->sleepTicks > 0) mul = Real{};
     }
 
     static bool loaded(GameCore& game, const char* id) {
@@ -173,49 +124,63 @@ public:
 
     // "build_den" (stage 4's plan chose the den: construction.js sim.dig -> input.build) and "den" (scripts): the same
     // request as B. As in the JS the site is searched at the bear (seasons.js spot(world, p)); a point is ignored.
-    bool scriptCommand(GameCore&, Simulation&, NativeState& state, const ScriptCommandDef& def, const Command&) const override {
+    bool scriptCommand(GameCore&, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command&) const override {
         if (def.id != "den" && def.id != "build_den") return false;
-        state.values[k::request] = 1;
+        const auto* sw = sim.world().resource<SurvivalWorld>();
+        if (sw) if (auto* job = sim.world().tryGet<DenJob>(sw->bear)) job->request = true;
         return true;
     }
 
-    void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
-        auto& v = state.values;
+    void tick(GameCore& game, Simulation& sim, NativeState&) const override {
+        auto& w = sim.world();
+        auto* sw = w.resource<SurvivalWorld>();
+        auto* year = w.resource<Year>();
+        auto* river = w.resource<River>();
+        if (!sw || !year || !river) return;
         const i64 rate = sim.tickRate();
         const i64 tick = sim.tick();
-        Entity bear = Entity::fromPacked(uint64_t(get(v, k::bear)));
-        if (bear == kNullEntity || !sim.world().alive(bear)) {
-            bear = taiga::findBear(game, sim);
-            v[k::bear] = int64_t(bear.packed());
-            if (bear == kNullEntity) return;
-            const auto* t = sim.world().tryGet<Transform>(bear);
+        if (sw->bear == kNullEntity || !w.alive(sw->bear)) {
+            sw->bear = taiga::findBear(game, sim);
+            if (sw->bear == kNullEntity) return;
+            const auto* t = w.tryGet<Transform>(sw->bear);
             if (!t) return;
-            v[k::lastX] = mm(t->pos.x) + v[k::originX]; v[k::lastZ] = mm(t->pos.z) + v[k::originZ];
+            if (!w.has<Satiety>(sw->bear)) {
+                auto& s = w.add<Satiety>(sw->bear);
+                mech::survivalAddBody(bearSurvivalConfig(false), s.body, kBearBody);
+                s.body.bodies.at(kBearBody).hunger = kStartFood;
+            }
+            if (!w.has<DenJob>(sw->bear)) w.add<DenJob>(sw->bear);
+            auto& trail = w.has<Trail>(sw->bear) ? w.get<Trail>(sw->bear) : w.add<Trail>(sw->bear);
+            trail.lastX = mm(t->pos.x) + sw->originX; trail.lastZ = mm(t->pos.z) + sw->originZ;
         }
-        const auto* tr = sim.world().tryGet<Transform>(bear);
-        if (!tr) return;
+        const auto* tr = w.tryGet<Transform>(sw->bear);
+        auto* satiety = w.tryGet<Satiety>(sw->bear);
+        auto* job = w.tryGet<DenJob>(sw->bear);
+        auto* trail = w.tryGet<Trail>(sw->bear);
+        if (!tr || !satiety || !job || !trail) return;
         // B (taiga_key_build, set by taiga_core): the den action once a site exists (seasons.js input.build). Before
         // that B opens stage 4's plan (main.js openPlan), which answers with build_den; without stage 4 it digs here.
         static const std::string buildKey = taiga::keyVar("build");
         // main.js routes keys to the plan while it is open and ignores the bear's keys under the field book / camp overview.
         const bool keysFree = !taiga::bus::flag(game, sim, taiga::bus::kPlanning) && !taiga::bus::flag(game, sim, taiga::bus::kModal);
-        if (taiga::bus::flag(game, sim, buildKey.c_str()) && (v[k::placed] || !loaded(game, "taiga_construction"))) {
-            if (keysFree) v[k::request] = 1;   // a press under the plan / a modal view is dropped, as in main.js
+        const bool placed = sw->den != kNullEntity && w.alive(sw->den) && w.has<Den>(sw->den);
+        if (taiga::bus::flag(game, sim, buildKey.c_str()) && (placed || !loaded(game, "taiga_construction"))) {
+            if (keysFree) job->request = true;   // a press under the plan / a modal view is dropped, as in main.js
             game.setVar(sim, buildKey, Real{});
         }
-        Ctx c{game, sim, state, bear, tick, rate};
-        c.x = mm(tr->pos.x) + v[k::originX];
-        c.z = mm(tr->pos.z) + v[k::originZ];
-        const i64 stepX = c.x - v[k::lastX], stepZ = c.z - v[k::lastZ];
-        c.moving = hypotMm(stepX, stepZ) * rate > 250;   // > 0.25 m/s
-        if (c.moving) { v[k::headX] = stepX; v[k::headZ] = stepZ; }
-        v[k::lastX] = c.x; v[k::lastZ] = c.z;
-        if (c.moving && !v[k::lost]) v[k::started] = 1;
+        Ctx c{game, sim, *sw, *year, *river, *satiety, *trail, *job, placed ? w.tryGet<Den>(sw->den) : nullptr, sw->bear, tick, rate};
+        c.x = mm(tr->pos.x) + sw->originX;
+        c.z = mm(tr->pos.z) + sw->originZ;
+        const i64 stepX = c.x - trail->lastX, stepZ = c.z - trail->lastZ;
+        trail->moving = hypotMm(stepX, stepZ) * rate > 250;   // > 0.25 m/s
+        if (trail->moving) { trail->headX = stepX; trail->headZ = stepZ; }
+        trail->lastX = c.x; trail->lastZ = c.z;
+        if (trail->moving && !year->lost) year->started = true;
 
         cover(c);
-        river(c);
+        river_(c);
         feed(c);
-        year(c);
+        yearStep(c);
         den(c);
         salmon(c);
         lose(c);
@@ -224,144 +189,79 @@ public:
 
 private:
     struct Ctx {
-        GameCore& game; Simulation& sim; NativeState& state; Entity bear; i64 tick, rate;
-        i64 x = 0, z = 0; bool moving = false;
+        GameCore& game; Simulation& sim;
+        SurvivalWorld& sw; Year& year; River& river; Satiety& sat; Trail& trail; DenJob& job; Den* den;
+        Entity bear; i64 tick, rate;
+        i64 x = 0, z = 0;
     };
+    static i64& food(Ctx& c) { return c.sat.body.bodies.at(kBearBody).hunger; }
     static void tell(Ctx& c, const std::string& text, float seconds = 3.f) {
         c.game.postMessage(c.sim, 1, text, {}, seconds);
     }
-    static bool sleeping(const Ctx& c) { return get(c.state.values, k::sleepTicks) > 0; }
-    static bool playing(const Ctx& c) {
-        const auto& v = c.state.values;
-        return get(v, k::started) && !get(v, k::lost);
-    }
+    static bool sleeping(const Ctx& c) { return c.year.sleepTicks > 0; }
+    static bool playing(const Ctx& c) { return c.year.started && !c.year.lost; }
     static i64 skill(Ctx& c, const char* name) { return taiga::bus::get(c.game, c.sim, name).floorInt(); }
 
     // ---- satiety: survival-ecology body, stepped once a second; meals and losses apply at once
     static void eat(Ctx& c, i64 amount) {
-        auto& v = c.state.values;
-        const i64 next = v[k::food] + amount;
-        v[k::overflow] += std::max<i64>(0, next - kSurvivalMeterMax());
-        v[k::food] = std::clamp<i64>(next, 0, kSurvivalMeterMax());
+        const i64 next = food(c) + amount;
+        c.sat.overflow += std::max<i64>(0, next - mech::kSurvivalMeterMax);
+        food(c) = std::clamp<i64>(next, 0, mech::kSurvivalMeterMax);
     }
-    static constexpr i64 kSurvivalMeterMax() { return mech::kSurvivalMeterMax; }
 
     static void feed(Ctx& c) {
-        auto& v = c.state.values;
         const i64 add = mm(taiga::bus::take(c.game, c.sim, taiga::bus::kFoodAdd));      // % -> milli % = meter
         const i64 loss = mm(taiga::bus::take(c.game, c.sim, taiga::bus::kFoodLoss));
-        if (v[k::lost]) return;
-        if (add > 0) { eat(c, add); v[k::mealUntil] = c.tick + seconds(kMealS10, c.rate); }
-        if (loss > 0) v[k::food] = std::max<i64>(0, v[k::food] - loss);
+        if (c.year.lost) return;
+        if (add > 0) { eat(c, add); c.sat.mealUntil = c.tick + seconds(kMealS10, c.rate); }
+        if (loss > 0) food(c) = std::max<i64>(0, food(c) - loss);
         if (!playing(c) || sleeping(c) || c.tick % c.rate != 0) return;
-        const bool winter = v[k::season] == kWinter;
+        const bool winter = c.year.season == kWinter;
         // dynasty.js conditions(): s.drain from taiga_family (winters, drought, early frost), 1 without it; halved resting
         const i64 family = mmRound(taiga::bus::get(c.game, c.sim, taiga::bus::kDrain));
         const i64 drain = (family > 0 ? family : 1000) / (taiga::bus::flag(c.game, c.sim, taiga::bus::kResting) ? 2 : 1);
         const auto cfg = bearSurvivalConfig(winter, drain);
-        mech::SurvivalState body;
-        mech::survivalAddBody(cfg, body, kBearBody);
-        auto& b = body.bodies.at(kBearBody);
-        b.hunger = v[k::food];
-        body.lastTick = v[k::bodyStep]; body.initialized = v[k::bodyStep] > 0;
         mech::SurvivalInput in;
-        in.bodies[kBearBody].exertionMilli = bearExertion(cfg, c.moving ? 1000 : 0, 0, drain, skill(c, taiga::bus::kSkillStamina));
-        if (mech::stepSurvival(cfg, body, v[k::bodyStep] + 1, in)) {
-            v[k::bodyStep] = body.lastTick;
-            v[k::food] = body.bodies.at(kBearBody).hunger;
-        }
-        if (v[k::food] <= 0) v[k::lost] = 1;
+        in.bodies[kBearBody].exertionMilli = bearExertion(cfg, c.trail.moving ? 1000 : 0, 0, drain, skill(c, taiga::bus::kSkillStamina));
+        mech::stepSurvival(cfg, c.sat.body, c.sat.body.lastTick + 1, in);
+        if (food(c) <= 0) c.year.lost = 1;
     }
 
     // ---- the year: world-calendar season clock, hibernation
-    static YearState yearState(const NativeState& s) {
-        const auto& v = s.values;
-        return {int(get(v, k::season)), get(v, k::seasonTicks), get(v, k::years), get(v, k::sleepTicks), get(v, k::home) != 0};
-    }
+    static YearState yearState(const Year& y) { return {int(y.season), y.seasonTicks, y.years, y.sleepTicks, y.home}; }
     static YearSettings settings(const Ctx& c) { YearSettings s; s.tickRate = c.rate; return s; }
 
-    static void year(Ctx& c) {
-        auto& v = c.state.values;
+    static void yearStep(Ctx& c) {
+        auto& y = c.year;
         if (!playing(c)) return;
-        if (v[k::sleepTicks] > 0) {
-            if (--v[k::sleepTicks] == 0) {
-                v[k::season] = kSpring; v[k::seasonTicks] = 0; v[k::years] += 1;
+        if (y.sleepTicks > 0) {
+            if (--y.sleepTicks == 0) {
+                y.season = kSpring; y.seasonTicks = 0; y.years += 1;
                 const i64 cost = sleepCost(c) - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation));
-                v[k::food] = std::max(kSleepFloor, v[k::food] - std::max<i64>(0, cost));
+                food(c) = std::max(kSleepFloor, food(c) - std::max<i64>(0, cost));
                 tell(c, "Наступила весна");
             }
             return;
         }
-        v[k::seasonTicks] += 1;
+        y.seasonTicks += 1;
         const auto s = settings(c);
-        const i64 length = i64(wcal::calendarTickOf(kSeasonUnits[size_t(v[k::season])] * wcal::kMinutesPerDay, calendarConfig(s)));
-        if (v[k::seasonTicks] >= length) {
-            v[k::seasonTicks] -= length;
-            v[k::season] = (v[k::season] + 1) % 4;
-            if (v[k::season] == kWinter && !v[k::home]) v[k::lost] = 2;
-            if (v[k::season] == kSpring) { v[k::years] += 1; tell(c, "Наступила весна"); }
-            if (v[k::season] == kWinter && v[k::home]) tell(c, "Пришла зима. Идите в берлогу и ложитесь спать", 5.f);
+        const i64 length = i64(wcal::calendarTickOf(kSeasonUnits[size_t(y.season)] * wcal::kMinutesPerDay, calendarConfig(s)));
+        if (y.seasonTicks >= length) {
+            y.seasonTicks -= length;
+            y.season = (y.season + 1) % 4;
+            if (y.season == kWinter && !y.home) y.lost = 2;
+            if (y.season == kSpring) { y.years += 1; tell(c, "Наступила весна"); }
+            if (y.season == kWinter && y.home) tell(c, "Пришла зима. Идите в берлогу и ложитесь спать", 5.f);
         }
     }
 
     // ---- the den: seasons.js camp() and den.js
-    struct Terrain final : DenTerrain {
-        Ctx& c;
-        std::vector<std::pair<i64, i64>> trees, mature;   // world mm
-        std::vector<std::pair<i64, i64>> stones;
-        explicit Terrain(Ctx& ctx) : c(ctx) {
-            const auto& v = c.state.values;
-            auto collect = [&](const char* type, std::vector<std::pair<i64, i64>>& out) {
-                const int id = c.game.rules().findType(type);
-                if (id < 0) return;
-                for (Entity e : c.game.unitsOf(c.sim, 0, id))
-                    if (const auto* t = c.sim.world().tryGet<Transform>(e)) {
-                        const i64 x = mm(t->pos.x) + get(v, k::originX), z = mm(t->pos.z) + get(v, k::originZ);
-                        if (hypotMm(x - c.x, z - c.z) < 14000) out.push_back({x, z});
-                    }
-            };
-            for (const char* t : {"pine_young", "pine", "pine_tall", "birch"}) collect(t, trees);
-            for (const char* t : {"pine", "pine_tall"}) collect(t, mature);
-            for (const char* t : {"rock", "boulder", "log", "den"}) collect(t, stones);
-        }
-        i64 heightMm(i64 x, i64 z) const override {
-            if (auto* rt = taiga::runtime(c.sim)) return i64(std::llround(rt->world.ground(double(x) / 1000.0, double(z) / 1000.0) * 1000.0));
-            const auto& v = c.state.values;
-            Vec3 p; p.x = metres(x - get(v, k::originX)); p.z = metres(z - get(v, k::originZ));
-            return mm(c.game.groundHeight(c.sim, p));
-        }
-        i64 bankMm(i64 x, i64 z) const override { return ::bankMm(x, z); }
-        // den.js: obstacles from stage 1's world (world.near / distance, exact trunks, rocks, logs, stumps)
-        bool blocked(i64 x, i64 z, i64 r) const override {
-            if (auto* rt = taiga::runtime(c.sim)) {
-                const double wx = double(x) / 1000.0, wz = double(z) / 1000.0;
-                for (const taiga::geo::Block* o : rt->world.near(wx, wz))
-                    if (taiga::geo::distance(*o, wx, wz) < double(r) / 1000.0) return true;
-                return false;
-            }
-            for (const auto* list : {&trees, &stones})
-                for (auto [ox, oz] : *list) if (hypotMm(ox - x, oz - z) < r + 300) return true;
-            return false;
-        }
-        bool roots(i64 x, i64 z, i64 r) const override {
-            if (auto* rt = taiga::runtime(c.sim)) {
-                const double wx = double(x) / 1000.0, wz = double(z) / 1000.0;
-                for (const taiga::geo::Block* o : rt->world.near(wx, wz))
-                    if (o->kind == taiga::geo::Kind::Tree && o->width > .21 && taiga::geo::distance(*o, wx, wz) < double(r) / 1000.0) return true;
-                return false;
-            }
-            for (auto [ox, oz] : mature) if (hypotMm(ox - x, oz - z) < r) return true;
-            return false;
-        }
-    };
-
-    static std::pair<i64, i64> target(const NativeState& s) {
-        const auto& v = s.values;
-        return DenStage(get(v, k::stage)) == DenStage::Gather ? std::pair{get(v, k::grassX), get(v, k::grassZ)}
-                                                             : std::pair{get(v, k::workX), get(v, k::workZ)};
+    static std::pair<i64, i64> target(const Ctx& c) {
+        if (!c.den) return {0, 0};
+        return DenStage(c.den->stage) == DenStage::Gather ? std::pair{c.den->grassX, c.den->grassZ} : std::pair{c.den->workX, c.den->workZ};
     }
-    static i64 reach(const NativeState& s) {
-        switch (DenStage(get(s.values, k::stage))) {
+    static i64 reach(const Ctx& c) {
+        switch (c.den ? DenStage(c.den->stage) : DenStage::Find) {
             case DenStage::Gather: return kGrassReachMm;
             case DenStage::Home: return kHomeReachMm;
             default: return kDenReachMm;
@@ -369,25 +269,24 @@ private:
     }
     static i64 distanceTo(const Ctx& c, std::pair<i64, i64> p) { return hypotMm(p.first - c.x, p.second - c.z); }
 
-    // den.js place(site): the site in world mm (state), its yaw in micro-radians; the mound entity of type "den"
+    // den.js place(site): the mound entity of type "den" carries the site (Den component)
     static void placeDen(Ctx& c, const dp::Site& site) {
-        auto& v = c.state.values;
-        v[k::placed] = 1;
-        v[k::siteX] = i64(std::llround(site.x * 1000)); v[k::siteZ] = i64(std::llround(site.z * 1000)); v[k::siteY] = i64(std::llround(site.y * 1000));
-        v[k::workX] = i64(std::llround(site.workX * 1000)); v[k::workZ] = i64(std::llround(site.workZ * 1000));
-        v[k::grassX] = i64(std::llround(site.grassX * 1000)); v[k::grassZ] = i64(std::llround(site.grassZ * 1000));
-        v["siteYaw"] = micro(site.yaw); v[k::roots] = site.roots;
-        v[k::stage] = int(DenStage::Dig);
-        v["strokes"] = 0;
-        Vec3 p; p.x = metres(v[k::siteX] - v[k::originX]); p.z = metres(v[k::siteZ] - v[k::originZ]);
+        Den d;
+        d.x = i64(std::llround(site.x * 1000)); d.z = i64(std::llround(site.z * 1000)); d.y = i64(std::llround(site.y * 1000));
+        d.workX = i64(std::llround(site.workX * 1000)); d.workZ = i64(std::llround(site.workZ * 1000));
+        d.grassX = i64(std::llround(site.grassX * 1000)); d.grassZ = i64(std::llround(site.grassZ * 1000));
+        d.yaw = micro(site.yaw); d.roots = site.roots;
+        d.stage = int32_t(DenStage::Dig);
+        Vec3 p; p.x = metres(d.x - c.sw.originX); p.z = metres(d.z - c.sw.originZ);
         p.y = c.game.groundHeight(c.sim, p);
         const Entity mound = c.game.spawn(c.sim, uint16_t(c.game.rules().findType("den")), 0, p);
-        v[k::denEntity] = int64_t(mound.packed());
         if (auto* u = c.sim.world().tryGet<Unit>(mound)) {
             // The entrance (+z of the model) faces back towards the work point.
             u->facing.x = ratio(-i64(std::llround(site.dx * 1000)), 1000); u->facing.z = ratio(-i64(std::llround(site.dz * 1000)), 1000);
             u->facing.y = Real{};
         }
+        c.den = &c.sim.world().add<Den>(mound, d);
+        c.sw.den = mound;
     }
 
     // dynasty.js conditions(): s.sleepCost (18 + winters, + 10 in an early-frost year) from taiga_family, in %
@@ -399,35 +298,27 @@ private:
 
     // ---- the den job (seasons.js update(): the request, the scripted walk to the cut, digging, grass, lining) ----
     // Doubles as in the JS, on stage 1's world; the walk writes the bear's controller pose (rt->bear.p) directly.
-    static i64 micro(double x) { return i64(std::llround(x * 1e6)); }
-    static double unmicro(i64 x) { return double(x) / 1e6; }
-    static void storeLeg(NativeState& s, const char* tag, const dp::Leg& l) {
-        auto& v = s.values; const std::string t = tag;
-        v[t + "x"] = micro(l.x); v[t + "z"] = micro(l.z); v[t + "ex"] = micro(l.endX); v[t + "ez"] = micro(l.endZ);
-        v[t + "yaw"] = micro(l.yaw); v[t + "ang"] = micro(l.angle); v[t + "dur"] = micro(l.duration);
+    static DenLeg toMicro(const dp::Leg& l) {
+        return {micro(l.x), micro(l.z), micro(l.endX), micro(l.endZ), micro(l.yaw), micro(l.angle), micro(l.duration)};
     }
-    static dp::Leg loadLeg(const NativeState& s, const char* tag) {
-        const auto& v = s.values; const std::string t = tag;
-        return {unmicro(get(v, (t + "x").c_str())), unmicro(get(v, (t + "z").c_str())), unmicro(get(v, (t + "ex").c_str())),
-                unmicro(get(v, (t + "ez").c_str())), unmicro(get(v, (t + "yaw").c_str())), unmicro(get(v, (t + "ang").c_str())),
-                unmicro(get(v, (t + "dur").c_str()))};
+    static dp::Leg fromMicro(const DenLeg& l) {
+        return {unmicro(l.x), unmicro(l.z), unmicro(l.endX), unmicro(l.endZ), unmicro(l.yaw), unmicro(l.angle), unmicro(l.duration)};
     }
     static void startJob(Ctx& c, const dp::Path& path) {
-        auto& v = c.state.values;
-        storeLeg(c.state, "jobA", path.first);
-        v["jobNext"] = path.hasNext;
-        if (path.hasNext) storeLeg(c.state, "jobB", path.next);
-        v["jobElapsed"] = 0; v["jobLast"] = 0; v["jobArrived"] = 0;
-        v[k::job] = 1;
+        auto& j = c.job;
+        j.a = toMicro(path.first);
+        j.hasNext = path.hasNext;
+        if (path.hasNext) j.b = toMicro(path.next);
+        j.elapsed = 0; j.last = 0; j.arrived = false;
+        j.state = 1;
     }
-    static dp::Site siteOf(const NativeState& s) {
-        const auto& v = s.values;
+    static dp::Site siteOf(const Den& d) {
         dp::Site site;
-        site.x = double(get(v, k::siteX)) / 1000; site.z = double(get(v, k::siteZ)) / 1000; site.y = double(get(v, k::siteY)) / 1000;
-        site.workX = double(get(v, k::workX)) / 1000; site.workZ = double(get(v, k::workZ)) / 1000;
-        site.yaw = unmicro(get(v, "siteYaw")); site.dx = std::cos(site.yaw); site.dz = -std::sin(site.yaw);
-        site.roots = get(v, k::roots) != 0;
-        site.grassX = double(get(v, k::grassX)) / 1000; site.grassZ = double(get(v, k::grassZ)) / 1000;
+        site.x = double(d.x) / 1000; site.z = double(d.z) / 1000; site.y = double(d.y) / 1000;
+        site.workX = double(d.workX) / 1000; site.workZ = double(d.workZ) / 1000;
+        site.yaw = unmicro(d.yaw); site.dx = std::cos(site.yaw); site.dz = -std::sin(site.yaw);
+        site.roots = d.roots;
+        site.grassX = double(d.grassX) / 1000; site.grassZ = double(d.grassZ) / 1000;
         return site;
     }
     // the player's stick this tick (main.js move = |turn| + |forward| > .13)
@@ -437,103 +328,104 @@ private:
     }
 
     static void den(Ctx& c) {
-        auto& v = c.state.values;
-        const bool request = v[k::request] != 0;
-        v[k::request] = 0;
+        auto& j = c.job;
+        const bool request = j.request;
+        j.request = false;
         auto* rt = taiga::runtime(c.sim);
         double dig = 0, rake = 0, nose = 0;   // p.dig, p.rake, p.noseDown of this tick
-        const auto publish = [&] {
-            c.game.setVar(c.sim, taiga::bus::kBearDig, ratio(i64(std::llround(dig * 1000)), 1000));
-            c.game.setVar(c.sim, taiga::bus::kBearRake, ratio(i64(std::llround(std::fmod(rake, 2 * dp::kPi) * 1000)), 1000));
-            c.game.setVar(c.sim, taiga::bus::kBearNose, ratio(i64(std::llround(nose * 1000)), 1000));
+        const auto publishPose = [&] {
+            j.dig = i64(std::llround(dig * 1000));
+            j.rake = i64(std::llround(std::fmod(rake, 2 * dp::kPi) * 1000));
+            j.nose = i64(std::llround(nose * 1000));
             // p.working = !!job; building.js writes it only while the den does not work (construction.js update)
-            const i64 working = v[k::job] != 0;
-            if (working != v["working"]) { c.game.setVar(c.sim, taiga::kVarWorking, Real::fromInt(working)); v["working"] = working; }
+            const bool working = j.state != 0;
+            if (working != j.working) { c.game.setVar(c.sim, taiga::kVarWorking, Real::fromInt(working)); j.working = working; }
         };
-        if (v[k::lost] || !rt) { v[k::job] = 0; publish(); return; }
+        if (c.year.lost || !rt) { j.state = 0; publishPose(); return; }
         auto& p = rt->bear.p;
         auto& world = rt->world;
         const double dt = 1.0 / double(c.rate);
-        const bool canSleep = v[k::season] == kWinter;
+        const bool canSleep = c.year.season == kWinter;
         const i64 required = sleepCost(c) - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation)) + kSleepMargin;
-        const DenStage stage = DenStage(v[k::stage]);
-        const auto [tx, tz] = target(c.state);
-        const bool ready = !v[k::placed] || std::hypot(p.x - tx / 1000.0, p.z - tz / 1000.0) <= reach(c.state) / 1000.0;
+        const DenStage stage = c.den ? DenStage(c.den->stage) : DenStage::Find;
+        const auto [tx, tz] = target(c);
+        const bool ready = !c.den || std::hypot(p.x - tx / 1000.0, p.z - tz / 1000.0) <= reach(c) / 1000.0;
         const bool move = stick(c) > .13;
-        if (v[k::job] && move && !request) { v[k::job] = 0; tell(c, "Остановились. Нажмите ещё раз, чтобы продолжить", 2.f); }
+        if (j.state && move && !request) { j.state = 0; tell(c, "Остановились. Нажмите ещё раз, чтобы продолжить", 2.f); }
         if (request) {
-            if (v[k::job]) { v[k::job] = 0; tell(c, "Работа приостановлена", 1.8f); }
+            if (j.state) { j.state = 0; tell(c, "Работа приостановлена", 1.8f); }
             else if (!sleeping(c)) {
                 if (p.hasClimb || taiga::geo::bankDistance(p.x, p.z) < .2) tell(c, "Сначала выйдите на сухую землю");
                 else if (taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting) || taiga::var(c.game, c.sim, taiga::kVarSignal) != 0 ||
-                         v[k::mealUntil] > c.tick)
+                         c.sat.mealUntil > c.tick)
                     tell(c, "Дождитесь окончания действия");
                 else if (!ready)
-                    tell(c, stage == DenStage::Gather ? "Подойдите к траве на 2 м" : v[k::home] ? "Подойдите к берлоге на 1,9 м"
-                                                                                           : "Идите по стрелке до входа. Копать можно с 6 м");
-                else if (v[k::home]) {
+                    tell(c, stage == DenStage::Gather ? "Подойдите к траве на 2 м" : c.year.home ? "Подойдите к берлоге на 1,9 м"
+                                                                                             : "Идите по стрелке до входа. Копать можно с 6 м");
+                else if (c.year.home) {
                     if (canSleep) {
-                        if (v[k::food] < required) tell(c, "Для спячки нужно " + std::to_string((required + 999) / 1000) + "% сытости");
-                        else { v[k::sleepTicks] = seconds(31, c.rate); p.speed = 0; }
+                        if (food(c) < required) tell(c, "Для спячки нужно " + std::to_string((required + 999) / 1000) + "% сытости");
+                        else { c.year.sleepTicks = seconds(31, c.rate); p.speed = 0; }
                     }
                 } else {
                     const dp::Pose here{p.x, p.z, p.y, p.yaw};
-                    if (!v[k::placed]) {
-                        if (const auto site = dp::spot(world, here)) { placeDen(c, *site); v[k::started] = 1; }
+                    if (!c.den) {
+                        if (const auto site = dp::spot(world, here)) { placeDen(c, *site); c.year.started = true; }
                         else tell(c, "Поищите сухой склон или корни большого дерева", 4.f);
                     }
-                    if (v[k::placed]) {
-                        const dp::Site site = siteOf(c.state);
+                    if (c.den) {
+                        const dp::Site site = siteOf(*c.den);
                         std::optional<dp::Path> path;
-                        if (DenStage(v[k::stage]) == DenStage::Gather) {
+                        if (DenStage(c.den->stage) == DenStage::Gather) {
                             if (const auto leg = dp::approach(world, here, site.grassX, site.grassZ, nullptr, false)) path = dp::Path{*leg, false, {}};
                         } else path = dp::denPath(world, here, site);
-                        if (!path) tell(c, DenStage(v[k::stage]) == DenStage::Gather ? "Обойдите траву с другой стороны"
-                                                                                     : "Путь закрыт. Обойдите препятствие и нажмите ещё раз", 4.f);
+                        if (!path) tell(c, DenStage(c.den->stage) == DenStage::Gather ? "Обойдите траву с другой стороны"
+                                                                                      : "Путь закрыт. Обойдите препятствие и нажмите ещё раз", 4.f);
                         else { startJob(c, *path); p.speed = 0; p.turn = 0; }
                     }
                 }
             }
         }
-        if (v[k::job]) {
-            v["jobElapsed"] += micro(dt);
-            const dp::Leg leg = loadLeg(c.state, "jobA");
-            const double t = dp::smooth(0, leg.duration, unmicro(v["jobElapsed"]));
-            if (!v["jobArrived"]) {
+        if (j.state && c.den) {
+            Den& d = *c.den;
+            j.elapsed += micro(dt);
+            const dp::Leg leg = fromMicro(j.a);
+            const double t = dp::smooth(0, leg.duration, unmicro(j.elapsed));
+            if (!j.arrived) {
                 const double x = dp::mix(leg.x, leg.endX, t), z = dp::mix(leg.z, leg.endZ, t);
-                p.phase += (std::hypot(x - p.x, z - p.z) + std::abs(leg.angle * (t - unmicro(v["jobLast"]))) * .37) / 1.247;
+                p.phase += (std::hypot(x - p.x, z - p.z) + std::abs(leg.angle * (t - unmicro(j.last))) * .37) / 1.247;
                 p.x = x; p.z = z; p.yaw = leg.yaw + leg.angle * t;
-                v["jobLast"] = micro(t); v["jobArrived"] = t == 1; p.aligning = true;
-                if (t == 1 && v["jobNext"]) {   // job = job.next
-                    storeLeg(c.state, "jobA", loadLeg(c.state, "jobB"));
-                    v["jobNext"] = 0; v["jobElapsed"] = 0; v["jobLast"] = 0; v["jobArrived"] = 0;
+                j.last = micro(t); j.arrived = t == 1; p.aligning = true;
+                if (t == 1 && j.hasNext) {   // job = job.next
+                    j.a = j.b;
+                    j.hasNext = false; j.elapsed = 0; j.last = 0; j.arrived = false;
                 }
             } else {
                 // family helpers (stage 4, village.js camp.help): dig and lining go (1 + help) times faster
                 const i64 help = stage == DenStage::Gather ? 0 : std::max<i64>(0, mm(taiga::bus::get(c.game, c.sim, taiga::bus::kDenHelp)));
-                auto progress = [&](const char* key, i64 s10) {
-                    v[key] = std::min<i64>(1000000, v[key] + 1000000 * 10 * (1000 + help) / (s10 * c.rate * 1000));
-                    return double(v[key]) / 1e6;
+                auto progress = [&](i64& value, i64 s10) {
+                    value = std::min<i64>(1000000, value + 1000000 * 10 * (1000 + help) / (s10 * c.rate * 1000));
+                    return double(value) / 1e6;
                 };
                 if (stage == DenStage::Dig) {
-                    const double q = progress(k::dig, 72), strokes = q * 18;
+                    const double q = progress(d.dig, 72), strokes = q * 18;
                     rake = strokes * dp::kPi;
                     dig = dp::smooth(0, .04, q) * (1 - dp::smooth(.94, 1, q));
                     nose = dig * (.65 + .22 * std::sin(2 * rake - .7));
-                    if (i64(strokes) > v["strokes"]) { v["strokes"] = i64(strokes); v["scoops"] += 1; }
-                    if (q >= 1) { v[k::stage] = int(DenStage::Gather); v[k::job] = 0; tell(c, "Нора выкопана. Соберите сухую траву по стрелке", 4.f); }
+                    if (i64(strokes) > d.strokes) { d.strokes = i64(strokes); d.scoops += 1; }
+                    if (q >= 1) { d.stage = int32_t(DenStage::Gather); j.state = 0; tell(c, "Нора выкопана. Соберите сухую траву по стрелке", 4.f); }
                 } else if (stage == DenStage::Gather) {
-                    const double q = progress(k::collection, 13);
+                    const double q = progress(d.collection, 13);
                     nose = std::sin(dp::kPi * q);
-                    if (q >= 1) { v[k::stage] = int(DenStage::Line); v[k::job] = 0; tell(c, "Отнесите траву ко входу в берлогу", 3.f); }
+                    if (q >= 1) { d.stage = int32_t(DenStage::Line); j.state = 0; tell(c, "Отнесите траву ко входу в берлогу", 3.f); }
                 } else if (stage == DenStage::Line) {
-                    const double q = progress(k::lining, 36);
+                    const double q = progress(d.lining, 36);
                     rake = q * dp::kPi * 8; dig = .77 * std::sin(dp::kPi * q); nose = .85 * std::pow(std::sin(dp::kPi * q), .46);
-                    if (q >= 1) { v[k::stage] = int(DenStage::Home); v[k::home] = 1; v[k::job] = 0; tell(c, "Берлога готова"); }
+                    if (q >= 1) { d.stage = int32_t(DenStage::Home); c.year.home = true; j.state = 0; tell(c, "Берлога готова"); }
                 }
             }
         }
-        publish();
+        publishPose();
     }
 
     // ---- season cover for the terrain (engine terrain.cover, threshold mode): static per-cell thresholds written
@@ -544,8 +436,7 @@ private:
     //              footing()'s land factor raises it; 0 = no snow (water cells)
     //   ice_edge:  world.js freezePoint() / 1.27 on water cells under the ice top; 0 = never freezes
     static void cover(Ctx& c) {
-        auto& v = c.state.values;
-        GridFields* gf = c.game.gridFields();
+                GridFields* gf = c.game.gridFields();
         auto* rt = taiga::runtime(c.sim);
         if (!gf || !rt) return;
         const int lineField = gf->find("snow_line"), edgeField = gf->find("ice_edge");
@@ -553,12 +444,12 @@ private:
         const auto& grid = c.game.state(c.sim).grid;
         const int W = grid.w, H = grid.h;
         constexpr int kRows = 4;
-        const i64 band = v["coverRow"];
+        const i64 band = c.river.coverRow;
         const int bands = (H + kRows - 1) / kRows, mid = bands / 2;
         if (band >= bands || W <= 0) return;
         const i64 row = i64(band % 2 == 0 ? mid + band / 2 : mid - (band / 2 + 1)) * kRows;
         namespace geo = taiga::geo;
-        const double ox = double(get(v, k::originX)) / 1000.0, oz = double(get(v, k::originZ)) / 1000.0;
+        const double ox = double(c.sw.originX) / 1000.0, oz = double(c.sw.originZ) / 1000.0;
         const int r1 = std::min<int>(H, int(row) + kRows);
         // tree shade of world.js snowField(): per cell, the strongest shade of the trees around
         std::vector<float> shade(size_t(W) * size_t(r1 - row), 0.f);
@@ -601,7 +492,7 @@ private:
                 line += (1 - land) * .95;   // a thin bank snows later (amount x land in JS)
                 gf->write(c.sim, lineField, cx, cz, 0, int32_t(std::clamp(std::lround(line * 1000.0), 1L, 1000L)), 0);
             }
-        v["coverRow"] = band + 1;
+        c.river.coverRow = band + 1;
     }
 
     // ---- the river: flood surge (events.js: world.surge = .42 * smooth(0,20,t) * smooth(0,23,left) while a flood runs)
@@ -614,23 +505,22 @@ private:
     }
     static i64 groundMm(Ctx& c, i64 x, i64 z) {
         if (auto* rt = taiga::runtime(c.sim)) return i64(std::llround(rt->world.ground(double(x) / 1000.0, double(z) / 1000.0) * 1000.0));
-        const auto& v = c.state.values;
-        Vec3 p; p.x = metres(x - get(v, k::originX)); p.z = metres(z - get(v, k::originZ));
+        Vec3 p; p.x = metres(x - c.sw.originX); p.z = metres(z - c.sw.originZ);
         return mm(c.game.groundHeight(c.sim, p));
     }
     // world.js flooded(): low banks under the raised water.
     static bool flooded(Ctx& c, i64 surge, i64 x, i64 z) {
         return surge > 0 && bankMm(x, z) < 3400 && groundMm(c, x, z) < kWaterLevelMm + surge;
     }
-    static void river(Ctx& c) {
-        auto& v = c.state.values;
-        v["surge"] = surgeMm(c);
-        v["flooded"] = flooded(c, v["surge"], c.x, c.z);
+    static void river_(Ctx& c) {
+        c.river.surge = surgeMm(c);
+        c.river.flooded = flooded(c, c.river.surge, c.x, c.z);
     }
 
-    // ---- salmon: one renewable node per fish, river ice hides them, the moving bear catches them.
-    // Slots 0..28 are the resident fish (setup), 29..48 the migrating shoal of a salmon run (wildlife.js addShoal).
-    static constexpr size_t kResident = 29, kShoal = 20;
+    // ---- salmon: one persistent entity per fish (Salmon + mech::EcologyResourceNode), river ice, cooldown and
+    // distance hide them (kUnitHidden); stage 3's hunt catches them, a simplified catch runs without taiga_wildlife.
+    // Slots 0..28 are the resident fish, 29..48 the migrating shoal of a salmon run (wildlife.js addShoal).
+    static constexpr int32_t kResident = 29, kShoal = 20;
     static bool deep(const Ctx&, i64 x, i64 z) { return bankMm(x, z) < -300; }
 
     // Where fish i swims next (one waypoint a second): circles round its pool where the water allows
@@ -656,62 +546,112 @@ private:
         return deep(c, ax, az + dz) ? std::pair{ax + 1110 * sinMilli(second * 510 + i64(i) * 3130) / 1000, az + dz} : std::pair{ax, az};
     }
 
-    static void salmon(Ctx& c) {
-        auto& v = c.state.values;
-        auto& a = c.state.arrays;
-        auto& xs = a[k::fx]; auto& zs = a[k::fz]; auto& fr = a[k::ffreeze];
-        auto& ent = a[k::fent]; auto& amount = a[k::famount]; auto& depleted = a[k::fdepleted];
+    static Entity spawnSalmon(Ctx& c, int32_t slot, i64 x, i64 z, i64 freeze, bool resident) {
         const int type = c.game.rules().findType("salmon");
-        const Climate cl = climate(yearState(c.state), settings(c));
-        const bool run = taiga::bus::get(c.game, c.sim, taiga::bus::kIncident).floorInt() == taiga::bus::kIncidentSalmon;
-        if (xs.size() < kResident + kShoal) {   // grow old states to the full table (shoal slots start empty)
-            const size_t n = kResident + kShoal;
-            xs.resize(n, 0); zs.resize(n, 0); fr.resize(n, 1000);
-            ent.resize(n, int64_t(kNullEntity.packed())); amount.resize(n, 0); depleted.resize(n, -1);
+        Vec3 p; p.x = metres(x - c.sw.originX); p.z = metres(z - c.sw.originZ);
+        p.y = c.game.groundHeight(c.sim, p);
+        const Entity e = c.game.spawn(c.sim, uint16_t(type), 0, p);
+        auto& w = c.sim.world();
+        w.add<Salmon>(e, Salmon{slot, x, z, freeze});
+        auto n = fishNode(i64(slot) + 1, c.rate);
+        if (!resident) { n.regrowPerPeriod = 0; n.amount = 0; }
+        w.add<mech::EcologyResourceNode>(e, n);
+        if (auto* u = w.tryGet<Unit>(e)) u->flags |= kUnitHidden;
+        return e;
+    }
+    // Salmon lie in the deeper water, at least 7 m apart, up to 29 of them (the JS shoal) in map order.
+    static void seed(Ctx& c) {
+        if (c.sw.seeded) return;
+        c.sw.seeded = true;
+        const auto& water = waterOf(c.game, c.sim, c.sw.originX, c.sw.originZ);
+        std::vector<std::pair<i64, i64>> picked;
+        for (int cz = 0; cz < water.height(); ++cz)
+            for (int cx = 0; cx < water.width(); ++cx) {
+                const i64 bank = water.cellBankMm(cx, cz);
+                if (bank > -1000) continue;
+                const i64 x = water.centreXMm(cx), z = water.centreZMm(cz);
+                bool near = false;
+                for (auto [px, pz] : picked) near = near || hypotMm(px - x, pz - z) < 7000;
+                if (near) continue;
+                picked.push_back({x, z});
+            }
+        const size_t stride = std::max<size_t>(1, (picked.size() + 28) / 29);
+        int32_t slot = 0;
+        for (size_t i = 0; i < picked.size() && slot < kResident; i += stride) {
+            const auto [x, z] = picked[i];
+            const i64 grain = i64((uint64_t(x) * 2654435761u ^ uint64_t(z) * 40503u) % 48);
+            spawnSalmon(c, slot++, x, z, freezePointMilli(-bankMm(x, z), grain), true);
         }
+    }
+    // the salmon entities in slot order (deterministic: slot, not pool order)
+    static std::vector<Entity> shoalOf(Ctx& c) {
+        std::vector<std::pair<int32_t, Entity>> all;
+        c.sim.world().each<Salmon>([&](Entity e, Salmon& s) { all.push_back({s.slot, e}); });
+        std::sort(all.begin(), all.end(), [](const auto& l, const auto& r) { return l.first < r.first; });
+        std::vector<Entity> out;
+        for (const auto& [s, e] : all) out.push_back(e);
+        return out;
+    }
+
+    static void salmon(Ctx& c) {
+        auto& w = c.sim.world();
+        auto& r = c.river;
+        seed(c);
+        const Climate cl = climate(yearState(c.year), settings(c));
+        const bool run = taiga::bus::get(c.game, c.sim, taiga::bus::kIncident).floorInt() == taiga::bus::kIncidentSalmon;
         // A salmon run brings a shoal into the river near the bear (within 34 m), it leaves when the run ends.
-        if (run && !v["shoal"]) {
+        if (run && !r.shoal) {
             std::vector<std::pair<i64, std::pair<i64, i64>>> cells;
             for (i64 dz = -34000; dz <= 34000; dz += 1000)
                 for (i64 dx = -34000; dx <= 34000; dx += 1000) {
                     const i64 x = c.x + dx, z = c.z + dz;
                     if (bankMm(x, z) > -1000) continue;
-                    auto centre = [](i64 w, i64 origin) { const i64 m = w - origin; return origin + (m >= 0 ? m / 1000 : (m - 999) / 1000) * 1000 + 500; };
-                    cells.push_back({hypotMm(dx, dz), {centre(x, v[k::originX]), centre(z, v[k::originZ])}});
+                    auto centre = [](i64 v, i64 origin) { const i64 m = v - origin; return origin + (m >= 0 ? m / 1000 : (m - 999) / 1000) * 1000 + 500; };
+                    cells.push_back({hypotMm(dx, dz), {centre(x, c.sw.originX), centre(z, c.sw.originZ)}});
                 }
-            std::stable_sort(cells.begin(), cells.end(), [](const auto& l, const auto& r) { return l.first < r.first; });
-            size_t slot = kResident;
+            std::stable_sort(cells.begin(), cells.end(), [](const auto& l, const auto& rr) { return l.first < rr.first; });
+            std::vector<Entity> shoal;
+            for (Entity e : shoalOf(c)) if (w.get<Salmon>(e).slot >= kResident) shoal.push_back(e);
+            int32_t slot = kResident;
+            std::vector<std::pair<i64, i64>> placedAt;
             for (const auto& [d, p] : cells) {
                 if (slot >= kResident + kShoal) break;
                 bool near = false;
-                for (size_t j = kResident; j < slot; ++j) near = near || hypotMm(xs[j] - p.first, zs[j] - p.second) < 2500;
+                for (auto [px, pz] : placedAt) near = near || hypotMm(px - p.first, pz - p.second) < 2500;
                 if (near) continue;
-                xs[slot] = p.first; zs[slot] = p.second; fr[slot] = freezePointMilli(-bankMm(p.first, p.second), 0);
-                amount[slot] = 1; depleted[slot] = -1; ++slot;
+                placedAt.push_back(p);
+                const i64 freeze = freezePointMilli(-bankMm(p.first, p.second), 0);
+                const size_t k = size_t(slot - kResident);
+                Entity e = k < shoal.size() ? shoal[k] : spawnSalmon(c, slot, p.first, p.second, freeze, false);
+                auto& s = w.get<Salmon>(e);
+                s.anchorX = p.first; s.anchorZ = p.second; s.freeze = freeze;
+                auto& n = w.get<mech::EcologyResourceNode>(e);
+                n.amount = 1; n.depletedAt = -1;
+                if (auto* t = w.tryGet<Transform>(e)) {   // the shoal fish enters at its anchor
+                    t->pos.x = metres(p.first - c.sw.originX); t->pos.z = metres(p.second - c.sw.originZ);
+                    t->pos.y = c.game.groundHeight(c.sim, t->pos);
+                }
+                ++slot;
             }
-            v["shoal"] = 1;
-        } else if (!run && v["shoal"]) {
-            for (size_t i = kResident; i < xs.size(); ++i) amount[i] = 0;
-            v["shoal"] = 0;
+            r.shoal = true;
+        } else if (!run && r.shoal) {
+            for (Entity e : shoalOf(c)) if (w.get<Salmon>(e).slot >= kResident) w.get<mech::EcologyResourceNode>(e).amount = 0;
+            r.shoal = false;
         }
 
-        // Ecology resource step: harvests of this tick, then regrowth after the cooldown (shoal fish do not regrow).
+        const std::vector<Entity> fish = shoalOf(c);
+        // Ecology resource step over the salmon's own nodes: harvests of this tick, then regrowth after the cooldown.
         mech::EcologyResourceState nodes;
-        for (size_t i = 0; i < xs.size(); ++i) {
-            auto n = fishNode(i64(i) + 1, c.rate);
-            if (i >= kResident) n.regrowPerPeriod = 0;
-            n.amount = amount[i]; n.depletedAt = depleted[i];
-            mech::ecologyAddResource(nodes, n);
-        }
-        nodes.lastTick = v[k::fishTick]; nodes.initialized = v[k::fishTick] > 0;
+        for (Entity e : fish) mech::ecologyAddResource(nodes, w.get<mech::EcologyResourceNode>(e));
+        nodes.lastTick = r.fishTick; nodes.initialized = r.fishTick > 0;
         mech::EcologyResourceInput input;
 
-        const i64 hx = v[k::headX], hz = v[k::headZ];
-        const i64 surge = v["surge"];
-        const bool canFish = playing(c) && !sleeping(c) && c.moving && v[k::mealUntil] <= c.tick && v[k::job] == 0
+        const i64 hx = c.trail.headX, hz = c.trail.headZ;
+        const i64 surge = r.surge;
+        const bool canFish = playing(c) && !sleeping(c) && c.trail.moving && c.sat.mealUntil <= c.tick && c.job.state == 0
                              && !taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting)
-                             && (v[k::food] <= kFullMilli || v[k::fish] == 0 || taiga::bus::flag(c.game, c.sim, taiga::bus::kSharing))
-                             && (bankMm(c.x, c.z) <= 940 || v["flooded"]);
+                             && (food(c) <= kFullMilli || c.sat.fish == 0 || taiga::bus::flag(c.game, c.sim, taiga::bus::kSharing))
+                             && (bankMm(c.x, c.z) <= 940 || r.flooded);
         const i64 second = c.tick / c.rate;
         // Stage 3's hunt (wildlife.js catchAt/advanceHunt for fish) catches them when taiga_wildlife is loaded:
         // it holds one (taiga_fish_hunt), bites at .48 s (taiga_fish_caught, counted here), and on release
@@ -719,168 +659,171 @@ private:
         const bool shared = loaded(c.game, "taiga_wildlife");
         const i64 held = shared ? taiga::bus::get(c.game, c.sim, taiga::bus::kFishHunt).floorInt() : 0;
         if (const i64 bit = shared ? taiga::bus::take(c.game, c.sim, taiga::bus::kFishCaught).floorInt() : 0; bit > 0) {
-            v[k::fish] += 1;
-            v["fishBitten"] = bit;
+            c.sat.fish += 1;
+            r.bitten = bit;
         }
-        int released = -1;
-        if (v["fishHeld"] > 0 && held != v["fishHeld"]) {
-            if (v["fishBitten"] == v["fishHeld"])
-                for (size_t i = 0; i < ent.size(); ++i)
-                    if (ent[i] + 1 == v["fishHeld"]) { released = int(i); input.harvests.push_back({i64(i) + 1, 1, 1}); }
-            v["fishBitten"] = 0;
+        Entity released = kNullEntity;
+        if (r.held > 0 && held != r.held) {
+            if (r.bitten == r.held)
+                for (Entity e : fish)
+                    if (packedPlusOne(e) == r.held) { released = e; input.harvests.push_back({w.get<mech::EcologyResourceNode>(e).id, 1, 1}); }
+            r.bitten = 0;
         }
-        v["fishHeld"] = held;
-        int caught = -1;
+        r.held = held;
+        Entity caught = kNullEntity;
         i64 nearest = 31000, nearX = 0, nearZ = 0;
-        for (size_t i = 0; i < xs.size(); ++i) {
-            Entity e = Entity::fromPacked(uint64_t(ent[i]));
-            const bool alive = e != kNullEntity && c.sim.world().alive(e);
-            if (alive && held > 0 && ent[i] + 1 == held) continue;   // in the bear's jaws: stage 3 moves it
-            i64 px = xs[i], pz = zs[i];   // wildlife.js: hidden beyond 31 m of the bear
-            if (alive) if (const auto* t = c.sim.world().tryGet<Transform>(e)) { px = mm(t->pos.x) + v[k::originX]; pz = mm(t->pos.z) + v[k::originZ]; }
-            const i64 iceHere = iceMilli(cl.ice, bankMm(xs[i], zs[i]), fr[i]);
-            const bool visible = amount[i] > 0 && i != size_t(released) && fishVisible(iceHere)
-                                 && groundMm(c, xs[i], zs[i]) < kWaterLevelMm + surge - 180 && hypotMm(px - c.x, pz - c.z) < 31000;
-            if (visible && !alive && type >= 0) {
-                Vec3 p; p.x = metres(xs[i] - v[k::originX]); p.z = metres(zs[i] - v[k::originZ]);
-                p.y = c.game.groundHeight(c.sim, p);
-                e = c.game.spawn(c.sim, uint16_t(type), 0, p);
-                ent[i] = int64_t(e.packed());
-            } else if (!visible && alive) {
-                if (auto* u = c.sim.world().tryGet<Unit>(e)) u->hp = Real{};
-                ent[i] = int64_t(kNullEntity.packed());
+        for (Entity e : fish) {
+            if (held > 0 && packedPlusOne(e) == held) continue;   // in the bear's jaws: stage 3 moves it
+            const auto& s = w.get<Salmon>(e);
+            const auto& n = w.get<mech::EcologyResourceNode>(e);
+            auto* u = w.tryGet<Unit>(e);
+            const auto* t = w.tryGet<Transform>(e);
+            if (!u || !t) continue;
+            const i64 fishX = mm(t->pos.x) + c.sw.originX, fishZ = mm(t->pos.z) + c.sw.originZ;
+            const i64 iceHere = iceMilli(cl.ice, bankMm(s.anchorX, s.anchorZ), s.freeze);
+            // wildlife.js: visible when off cooldown, under open water deeper than .18 m and within 31 m of the bear
+            const bool visible = n.amount > 0 && e != released && fishVisible(iceHere)
+                                 && groundMm(c, s.anchorX, s.anchorZ) < kWaterLevelMm + surge - 180 && hypotMm(fishX - c.x, fishZ - c.z) < 31000;
+            const bool hidden = (u->flags & kUnitHidden) != 0;
+            if (!visible) {
+                if (!hidden) {   // hidden fish return to their pool
+                    u->flags |= kUnitHidden;
+                    c.game.orderUnits(c.sim, {e}, kCmdStop, t->pos);
+                }
+                continue;
             }
-            if (!visible || e == kNullEntity || !c.sim.world().alive(e)) continue;
-            const auto* t = c.sim.world().tryGet<Transform>(e);
-            if (!t) continue;
-            const i64 fishX = mm(t->pos.x) + v[k::originX], fishZ = mm(t->pos.z) + v[k::originZ];
-            if ((c.tick + i64(i)) % c.rate == 0) {
-                const auto [wx, wz] = waypoint(c, i, xs[i], zs[i], fishZ, second);
-                Vec3 q; q.x = metres(wx - v[k::originX]); q.z = metres(wz - v[k::originZ]);
+            if (hidden) u->flags &= uint16_t(~kUnitHidden);
+            if ((c.tick + i64(s.slot)) % c.rate == 0) {
+                const auto [wx, wz] = waypoint(c, size_t(s.slot), s.anchorX, s.anchorZ, fishZ, second);
+                Vec3 q; q.x = metres(wx - c.sw.originX); q.z = metres(wz - c.sw.originZ);
                 c.game.orderUnits(c.sim, {e}, kCmdMove, q);
             }
             const i64 d = hypotMm(fishX - c.x, fishZ - c.z);
             if (d < nearest) { nearest = d; nearX = fishX; nearZ = fishZ; }
-            if (caught >= 0 || !canFish || shared) continue;
+            if (caught != kNullEntity || !canFish || shared) continue;
             if (!inSwipe(c.x, c.z, hx, hz, fishX, fishZ, skill(c, taiga::bus::kSkillHunting))) continue;
             const i64 midX = (c.x * 3 + fishX * 7) / 10, midZ = (c.z * 3 + fishZ * 7) / 10;
             if (iceMilli(cl.ice, bankMm(midX, midZ), freezePointMilli(-bankMm(midX, midZ), 0)) > 240) continue;
-            caught = int(i);
-            input.harvests.push_back({i64(i) + 1, 1, 1});
+            caught = e;
+            input.harvests.push_back({n.id, 1, 1});
         }
-        v["fishNear"] = nearest < 31000;
-        v["fishNearX"] = nearX; v["fishNearZ"] = nearZ;
+        r.fishNear = nearest < 31000;
+        r.nearX = nearX; r.nearZ = nearZ;
         if (mech::stepEcologyResources(nodes, c.tick, input)) {
-            v[k::fishTick] = c.tick;
-            for (size_t i = 0; i < xs.size(); ++i) {
-                const auto& n = nodes.nodes.at(i64(i) + 1);
-                amount[i] = n.amount; depleted[i] = n.depletedAt;
+            r.fishTick = c.tick;
+            for (Entity e : fish) {
+                auto& n = w.get<mech::EcologyResourceNode>(e);
+                n = nodes.nodes.at(n.id);
             }
         }
-        if (caught >= 0 && amount[size_t(caught)] == 0) {
-            Entity e = Entity::fromPacked(uint64_t(ent[size_t(caught)]));
-            if (auto* u = c.sim.world().tryGet<Unit>(e)) u->hp = Real{};
-            ent[size_t(caught)] = int64_t(kNullEntity.packed());
-            const i64 before = v[k::food];
+        if (released != kNullEntity)
+            if (auto* u = w.tryGet<Unit>(released)) u->flags |= kUnitHidden;
+        if (caught != kNullEntity && w.get<mech::EcologyResourceNode>(caught).amount == 0) {
+            if (auto* u = w.tryGet<Unit>(caught)) u->flags |= kUnitHidden;
+            const i64 before = food(c);
             eat(c, run ? kSalmonRunFood : kFishFood);
-            v[k::fish] += 1;
-            v[k::mealUntil] = c.tick + seconds(kMealS10, c.rate);
-            tell(c, "Лосось   +" + std::to_string((v[k::food] - before + 500) / 1000) + "% сытости", 2.5f);
+            c.sat.fish += 1;
+            c.sat.mealUntil = c.tick + seconds(kMealS10, c.rate);
+            tell(c, "Лосось   +" + std::to_string((food(c) - before + 500) / 1000) + "% сытости", 2.5f);
             SimEvent ev; ev.type = kEvNative; ev.value = 1; ev.player = 1; ev.a = c.bear;   // presentation: the bear caught a salmon
-            ev.pos.x = metres(c.x - v[k::originX]); ev.pos.z = metres(c.z - v[k::originZ]);
+            ev.pos.x = metres(c.x - c.sw.originX); ev.pos.z = metres(c.z - c.sw.originZ);
             c.sim.emit(ev);
         }
     }
 
     // ---- losing: starvation or a winter without a den ends the bear
     static void lose(Ctx& c) {
-        auto& v = c.state.values;
-        if (!v[k::lost] || v["lostTold"]) return;
-        v["lostTold"] = 1;
-        tell(c, v[k::lost] == 1 ? "Медведь не пережил голод" : "Зима пришла без укрытия", 8.f);
+        if (!c.year.lost || c.year.lostTold) return;
+        c.year.lostTold = true;
+        tell(c, c.year.lost == 1 ? "Медведь не пережил голод" : "Зима пришла без укрытия", 8.f);
         if (auto* u = c.sim.world().tryGet<Unit>(c.bear)) u->hp = Real{};
     }
 
     static void publish(Ctx& c) {
-        auto& v = c.state.values;
         namespace bus = taiga::bus;
         auto set = [&](const char* name, i64 value) { c.game.setVar(c.sim, name, Real::fromInt(value)); };
         auto setMilli = [&](const char* name, i64 milli) { c.game.setVar(c.sim, name, ratio(milli, 1000)); };
-        const auto ys = yearState(c.state);
+        const auto ys = yearState(c.year);
         const auto s = settings(c);
-        setMilli(bus::kFood, v[k::food]);
-        set(bus::kSeason, v[k::season]);
-        set(bus::kYear, v[k::years]);
+        const auto& y = c.year;
+        const auto& r = c.river;
+        setMilli(bus::kFood, food(c));
+        set(bus::kSeason, y.season);
+        set(bus::kYear, y.years);
         set(bus::kSleeping, sleeping(c));
-        set(bus::kWinter, v[k::season] == kWinter);
-        set(bus::kFish, v[k::fish]);
+        set(bus::kWinter, y.season == kWinter);
+        set(bus::kFish, c.sat.fish);
         set(bus::kFishFood, bus::get(c.game, c.sim, bus::kIncident).floorInt() == bus::kIncidentSalmon ? kSalmonRunFood / 1000 : kFishFood / 1000);
-        set(bus::kFishNear, v["fishNear"]);
-        setMilli(bus::kFishNearX, v["fishNearX"] - v[k::originX]); setMilli(bus::kFishNearZ, v["fishNearZ"] - v[k::originZ]);
-        setMilli(bus::kSurge, v["surge"]);
-        set(bus::kFlooded, v["flooded"]);
-        set(bus::kStarted, v[k::started]);
-        set(bus::kLost, v[k::lost]);
-        setMilli(bus::kFoodOverflow, v[k::overflow]);
-        c.game.setVar(c.sim, bus::kMeal, ratio(std::max<i64>(0, v[k::mealUntil] - c.tick), c.rate));
-        const bool atDen = v[k::home] && hypotMm(v[k::workX] - c.x, v[k::workZ] - c.z) <= 2000;
+        set(bus::kFishNear, r.fishNear);
+        setMilli(bus::kFishNearX, r.nearX - c.sw.originX); setMilli(bus::kFishNearZ, r.nearZ - c.sw.originZ);
+        setMilli(bus::kSurge, r.surge);
+        set(bus::kFlooded, r.flooded);
+        set(bus::kStarted, y.started);
+        set(bus::kLost, y.lost);
+        setMilli(bus::kFoodOverflow, c.sat.overflow);
+        c.game.setVar(c.sim, bus::kMeal, ratio(std::max<i64>(0, c.sat.mealUntil - c.tick), c.rate));
+        const Den* d = c.den;
+        const bool atDen = y.home && d && hypotMm(d->workX - c.x, d->workZ - c.z) <= 2000;
         set(bus::kShelter, atDen);
-        set(bus::kDen, v[k::placed]);
-        set(bus::kDenReady, v[k::home]);
-        if (v[k::placed]) {
-            setMilli(bus::kDenX, v[k::siteX] - v[k::originX]); setMilli(bus::kDenZ, v[k::siteZ] - v[k::originZ]);
-            const double turns = unmicro(v["siteYaw"]) / (2 * dp::kPi);
+        set(bus::kDen, d != nullptr);
+        set(bus::kDenReady, y.home);
+        if (d) {
+            setMilli(bus::kDenX, d->x - c.sw.originX); setMilli(bus::kDenZ, d->z - c.sw.originZ);
+            const double turns = unmicro(d->yaw) / (2 * dp::kPi);
             setMilli(bus::kDenYaw, i64(std::llround((turns - std::floor(turns)) * 1000)));
         }
+        // the bear's den pose for stage 1's view (p.dig, p.rake, p.noseDown)
+        setMilli(bus::kBearDig, c.job.dig); setMilli(bus::kBearRake, c.job.rake); setMilli(bus::kBearNose, c.job.nose);
         // HUD
-        set(hud::foodPct, (v[k::food] + 999) / 1000);
-        set(hud::lowFood, v[k::food] < 24000);
+        set(hud::foodPct, (food(c) + 999) / 1000);
+        set(hud::lowFood, food(c) < 24000);
         const i64 left = remainingSeconds(ys, s);
         set(hud::minutes, left / 60); set(hud::tens, left % 60 / 10); set(hud::ones, left % 10);
-        set(hud::urgent, left <= 60 && !v[k::home] && v[k::season] == kAutumn);
-        const DenStage stage = DenStage(v[k::stage]);
-        set(hud::denStage, v[k::placed] ? i64(stage) : 0);
-        set(hud::denJob, v[k::job]);
-        set(hud::denDist, v[k::placed] ? (distanceTo(c, target(c.state)) + 500) / 1000 : 0);
-        const i64 pct = stage == DenStage::Dig ? v[k::dig] : stage == DenStage::Gather ? v[k::collection] : v[k::lining];
+        set(hud::urgent, left <= 60 && !y.home && y.season == kAutumn);
+        const DenStage stage = d ? DenStage(d->stage) : DenStage::Find;
+        set(hud::denStage, d ? i64(stage) : 0);
+        set(hud::denJob, c.job.state);
+        set(hud::denDist, d ? (distanceTo(c, target(c)) + 500) / 1000 : 0);
+        const i64 pct = !d ? 0 : stage == DenStage::Dig ? d->dig : stage == DenStage::Gather ? d->collection : d->lining;
         set(hud::denPct, pct / 10000);
         const Climate cl = climate(ys, s);
         setMilli(bus::kCold, cl.ice); setMilli(bus::kSnow, cl.snowpack); setMilli(bus::kSnowfall, cl.snow);
         // the den hooks of stage 4's family helpers (village.js camp.activity(), seasons.js progress)
-        const bool working = v[k::job] && v["jobArrived"] && (stage == DenStage::Dig || stage == DenStage::Line);
+        const bool working = d && c.job.state && c.job.arrived && (stage == DenStage::Dig || stage == DenStage::Line);
         set(bus::kDenActivity, working ? (stage == DenStage::Dig ? 1 : 2) : 0);
-        setMilli(bus::kDenProgress, (stage == DenStage::Dig ? v[k::dig] : stage == DenStage::Line ? v[k::lining] : 0) / 1000);
+        setMilli(bus::kDenProgress, (!d ? 0 : stage == DenStage::Dig ? d->dig : stage == DenStage::Line ? d->lining : 0) / 1000);
         if (auto* rt = taiga::runtime(c.sim); rt) rt->world.setFrost(double(cl.ice) / 1000.0, double(cl.snowpack) / 1000.0);
         // Snow and ice are PHYSIS state (map physis.snowIce "external": this module is their one writer); the
         // flood surge is the NEREID map water rise. The terrain cover and the water draw from them.
         if (physis::externalSnowIce(c.sim.world())) {
-            if (cl.snowpack != v["physisSnow"] || cl.ice != v["physisIce"]) {   // milli, written on change
+            if (cl.snowpack != r.physisSnow || cl.ice != r.physisIce) {   // milli, written on change
                 physis::writeSnowIce(c.sim.world(), ratio(cl.snowpack, 1000), ratio(cl.ice, 1000));
-                v["physisSnow"] = cl.snowpack; v["physisIce"] = cl.ice;
+                c.river.physisSnow = cl.snowpack; c.river.physisIce = cl.ice;
             }
         }
-        lib::nereid::setMapWaterRise(c.sim.world(), ratio(v["surge"], 1000));
+        lib::nereid::setMapWaterRise(c.sim.world(), ratio(r.surge, 1000));
         shareDen(c);
     }
     // The den in stage 1's world (collision, the earthwork the bear walks on): world.setDen as in den.js, only on change.
     static void shareDen(Ctx& c) {
-        auto& v = c.state.values;
         auto* rt = taiga::runtime(c.sim);
         if (!rt) return;
-        const i64 key = v[k::placed] ? 1 + v[k::dig] / 10000 : 0;   // 1 % steps of the dig
-        if (rt->world.den() && key == v["sharedDen"]) return;
-        if (!key) { if (rt->world.den()) rt->world.setDen(nullptr); v["sharedDen"] = 0; return; }
+        Den* d = c.den;
+        const i64 key = d ? 1 + d->dig / 10000 : 0;   // 1 % steps of the dig
+        if (!key) { if (rt->world.den()) rt->world.setDen(nullptr); return; }
+        if (rt->world.den() && key == d->shared) return;
         taiga::geo::DenSite site;
-        site.x = double(v[k::siteX]) / 1000.0; site.z = double(v[k::siteZ]) / 1000.0;
-        site.y = double(groundMm(c, v[k::siteX], v[k::siteZ])) / 1000.0;
-        site.workX = double(v[k::workX]) / 1000.0; site.workZ = double(v[k::workZ]) / 1000.0;
-        const double yaw = unmicro(v["siteYaw"]);
+        site.x = double(d->x) / 1000.0; site.z = double(d->z) / 1000.0;
+        site.y = double(groundMm(c, d->x, d->z)) / 1000.0;
+        site.workX = double(d->workX) / 1000.0; site.workZ = double(d->workZ) / 1000.0;
+        const double yaw = unmicro(d->yaw);
         site.dx = std::cos(yaw); site.dz = -std::sin(yaw);
-        site.progress = double(v[k::dig]) / 1000000.0;
+        site.progress = double(d->dig) / 1000000.0;
         rt->world.setDen(&site);
-        v["sharedDen"] = key;
+        d->shared = key;
     }
 };
 }  // namespace
+
 
 std::unique_ptr<aiverse::game::NativeModule> createTaigaSurvival() { return std::make_unique<TaigaSurvival>(); }

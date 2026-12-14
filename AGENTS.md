@@ -32,11 +32,11 @@ saves; then the Pages switch.
 
 - Location: `third_party/aiverse` (git submodule; `git submodule update --init --depth 1 third_party/aiverse`),
   or `AIVERSE_ROOT`.
-- Pinned revision: `3982287c7ee938c958833f36f6a9880d11264d25` (branch `claude/taiga-engine-hooks` of chromealex/AIVERSE#585: camera behind the hero, scene body pose,
-  kHookCamera, topDown.moduleActions, season cover from PHYSIS/NEREID; main 5c16a62 underneath). Move it back to `main` once #585 is merged. Do not move it otherwise
+- Pinned revision: `17af7f6751e032b6628805b26b6400dc855ae0b6` (branch `claude/taiga-engine-hooks` of chromealex/AIVERSE#585: camera behind the hero, scene body pose,
+  kHookCamera, topDown.moduleActions, season cover from PHYSIS/NEREID, kUnitHidden; main 5c16a62 underneath). Move it back to `main` once #585 is merged. Do not move it otherwise
   without being asked.
 - Before the first edit of a session, run
-  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev 3982287c7ee938c958833f36f6a9880d11264d25 --target web`
+  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev 17af7f6751e032b6628805b26b6400dc855ae0b6 --target web`
   and fix what it reports.
 
 ## Before writing code

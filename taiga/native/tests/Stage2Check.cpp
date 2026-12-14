@@ -2,6 +2,7 @@
 // taiga/game.json, rules.json and the map, then run the match and read the survival bus.
 //   taiga_stage2_check <taiga project dir>
 // Built only with -DTAIGA_STAGE2_CHECK=ON (see native/CMakeLists.txt); exit code 0 = every check passed.
+#include "../survival/Components.h"
 #include "../survival/TaigaBus.h"
 #include "../core/TaigaWorld.h"
 #include "engine/physis/Physis.h"
@@ -50,35 +51,61 @@ int main(int argc, char** argv) {
         for (const auto& id : game->native().ids()) std::printf(" %s", id.c_str());
         std::printf("\n");
         // the calendar runs once the bear has moved: start it, keep the bear fed, run past the autumn (720 s)
-        size_t survival = 0;
-        for (size_t i = 0; i < game->native().ids().size(); ++i) if (game->native().ids()[i] == "taiga_survival") survival = i;
+        namespace sv = taiga::survival;
+        auto& w = sim->world();
+        const auto denOf = [&]() -> const sv::Den* {
+            const auto* sw = w.resource<sv::SurvivalWorld>();
+            return sw && w.alive(sw->den) ? w.tryGet<sv::Den>(sw->den) : nullptr;
+        };
         // den: B at the start (taiga_key_build), else try spots east along the start row until one takes;
         // the scripted walk, then 7.2 s of digging moves the den to the grass stage
         {
             auto* rt = taiga::runtime(*sim);
             CHECK(rt != nullptr, "stage 1 runtime");
-            const auto stageOf = [&] { return sim->world().resource<NativeStore>()->modules[survival].values["stage"]; };
+            const auto stageOf = [&] { const auto* d = denOf(); return (long long)(d ? d->stage : 0); };
             for (int tries = 0; rt && tries < 40 && stageOf() == 0; ++tries) {
                 if (tries) { rt->bear.p.x += 3; rt->bear.p.y = rt->world.ground(rt->bear.p.x, rt->bear.p.z); }
                 game->setVar(*sim, "taiga_key_build", Real::fromInt(1));
                 sim->step();
             }
             CHECK(stageOf() == 1, "a den site found (stage %lld)", (long long)stageOf());
-            const auto& v = sim->world().resource<NativeStore>()->modules[survival].values;
-            std::printf("den at %.2f %.2f, job %lld\n", v.at("siteX") / 1000.0, v.at("siteZ") / 1000.0, (long long)v.at("job"));
+            const auto* d = denOf();
+            const auto* sw = w.resource<sv::SurvivalWorld>();
+            if (d && sw) std::printf("den at %.2f %.2f, job %d\n", d->x / 1000.0, d->z / 1000.0, int(w.get<sv::DenJob>(sw->bear).state));
             double maxDig = 0;
             for (int i = 0; i < 20 * 12; ++i) {
                 sim->step();
                 maxDig = std::max(maxDig, taiga::bus::get(*game, *sim, "taiga_bear_dig").toDouble());
             }
             CHECK(stageOf() == 2, "dug in 12 s (stage %lld, dig %lld)", (long long)stageOf(),
-                  (long long)sim->world().resource<NativeStore>()->modules[survival].values["dig"]);
+                  (long long)(denOf() ? denOf()->dig : -1));
             CHECK(maxDig > .9, "dig pose published (max %.3f)", maxDig);
+        }
+        // salmon: shown (kUnitHidden cleared) near the bear on open water, hidden again beyond 31 m
+        {
+            auto* rt = taiga::runtime(*sim);
+            std::pair<long long, long long> anchor{0, 0};
+            w.each<sv::Salmon>([&](Entity, sv::Salmon& s) { if (s.slot == 0) anchor = {s.anchorX, s.anchorZ}; });
+            const auto shownNear = [&] {
+                int shown = 0;
+                w.each<sv::Salmon>([&](Entity e, sv::Salmon&) { if (const auto* u = w.tryGet<Unit>(e); u && !(u->flags & kUnitHidden)) ++shown; });
+                return shown;
+            };
+            const double homeX = rt->bear.p.x, homeZ = rt->bear.p.z;
+            rt->bear.p.x = anchor.first / 1000.0 + 4; rt->bear.p.z = anchor.second / 1000.0;
+            rt->bear.p.y = rt->world.ground(rt->bear.p.x, rt->bear.p.z);
+            for (int i = 0; i < 25; ++i) sim->step();
+            const int near = shownNear();
+            std::printf("salmon shown at the pool %d (fish near %.0f)\n", near, taiga::bus::get(*game, *sim, taiga::bus::kFishNear).toDouble());
+            CHECK(near > 0, "salmon shown near the bear");
+            rt->bear.p.x = homeX; rt->bear.p.z = homeZ; rt->bear.p.y = rt->world.ground(homeX, homeZ);
+            for (int i = 0; i < 25; ++i) sim->step();
+            CHECK(shownNear() < near, "salmon hidden away from the bear (%d)", shownNear());
         }
         const int ticks = 20 * 780;
         for (int i = 0; i < ticks; ++i) {
-            auto& v = sim->world().resource<NativeStore>()->modules[survival].values;
-            v["started"] = 1; v["food"] = 90000;
+            w.resource<sv::Year>()->started = true;
+            if (auto* sat = w.tryGet<sv::Satiety>(w.resource<sv::SurvivalWorld>()->bear)) sat->body.bodies.at(sv::kBearBody).hunger = 90000;
             sim->step();
             if (i % 2000 == 0)
                 std::printf("t=%d meal=%.3f cold=%.3f snow=%.3f surge=%.3f\n", i,
@@ -86,6 +113,11 @@ int main(int argc, char** argv) {
                             taiga::bus::get(*game, *sim, taiga::bus::kCold).toDouble(),
                             taiga::bus::get(*game, *sim, taiga::bus::kSnow).toDouble(),
                             taiga::bus::get(*game, *sim, "taiga_surge").toDouble());
+            if (i % 2000 == 0) {
+                int shown = 0;
+                w.each<sv::Salmon>([&](Entity e, sv::Salmon&) { if (const auto* u = w.tryGet<Unit>(e); u && !(u->flags & kUnitHidden)) ++shown; });
+                std::printf("  salmon shown %d, near %.0f\n", shown, taiga::bus::get(*game, *sim, taiga::bus::kFishNear).toDouble());
+            }
         }
         for (const auto& [name, value] : game->state(*sim).trig.vars) std::printf("  %s = %.3f\n", name.c_str(), value.toDouble());
         CHECK(sim->tick() >= uint64_t(ticks), "tick %llu", (unsigned long long)sim->tick());
@@ -100,6 +132,30 @@ int main(int argc, char** argv) {
               "PHYSIS snow %.3f ice %.3f vs bus %.3f %.3f", cell.surface.snowpack.toDouble(), cell.surface.ice.toDouble(), snow, cold);
         CHECK(std::abs(lib::nereid::mapWaterRise(sim->world()).toDouble() - taiga::bus::get(*game, *sim, "taiga_surge").toDouble()) < 2e-3,
               "NEREID rise follows the surge");
+        // ECS state: the salmon are persistent entities with their ecology node, the module keeps no NativeState
+        int salmon = 0, hidden = 0;
+        w.each<sv::Salmon>([&](Entity e, sv::Salmon&) {
+            ++salmon;
+            CHECK(w.has<sv::mech::EcologyResourceNode>(e), "salmon without its ecology node");
+            if (const auto* u = w.tryGet<Unit>(e); u && (u->flags & kUnitHidden)) ++hidden;
+        });
+        std::printf("salmon entities %d (hidden %d)\n", salmon, hidden);
+        CHECK(salmon >= 29, "resident salmon are entities (%d)", salmon);
+        for (size_t i = 0; i < game->native().ids().size(); ++i)
+            if (game->native().ids()[i] == "taiga_survival") {
+                const auto& st = w.resource<NativeStore>()->modules[i];
+                CHECK(st.values.empty() && st.arrays.empty(), "taiga_survival keeps NativeState (%zu values)", st.values.size());
+            }
+        // save round trip: the registered components and resources come back with the same checksum
+        const uint64_t before = sim->checksum();
+        const std::string bytes = sim->serialize();
+        auto copy = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
+        copy->setup(rules, map);
+        std::string loadErr;
+        CHECK(copy->deserialize(bytes, &loadErr), "load: %s", loadErr.c_str());
+        CHECK(copy->checksum() == before, "checksum after load %llx vs %llx", (unsigned long long)copy->checksum(), (unsigned long long)before);
+        const auto* y2 = copy->world().resource<sv::Year>();
+        CHECK(y2 && y2->season == w.resource<sv::Year>()->season && y2->started, "Year resource restored");
 
     } catch (const std::exception& e) {
         std::printf("EXCEPTION %s\n", e.what());
