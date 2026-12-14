@@ -66,6 +66,10 @@ public:
             const int i = scriptArgIndex(def, name);
             return i < 0 || size_t(i) >= cmd.args.size() ? d : cmd.args[size_t(i)];
         };
+        if (def.id == "ui_mode") {   // the view's modal screens: 0 none, 1 the field book, 2 the camp overview
+            taiga::bus::set(game, sim, "taiga_modal", Real::fromInt(int(arg("mode", 0))));
+            return true;
+        }
         if (def.id == "legacy_chunk" || def.id == "legacy_end") return legacy(game, sim, state, def, cmd);
         if (def.id == "village_toggle") {   // village.js toggle(): pause / resume the camp's work
             if (!s.village) return false;
@@ -138,8 +142,26 @@ public:
         const auto in = taiga::hero::stick(sim);
         // Moving: the player steers (building.js: |forward| + |turn| > .12 stops the job).
         const bool moving = in.moveMag > 0;
-        const bool labor = taiga::hero::pressed(sim, hero, taiga::hero::ability(game, "labor"));
-        const bool planKey = taiga::hero::pressed(sim, hero, taiga::hero::ability(game, "plan"));
+        // main.js keydown: the overview takes every key (V / M close it), the planning panel takes V and its own
+        // keys, the open field book only J / X (taiga_journeys); the rest are the actions of the free bear.
+        const int modal = taiga::bus::get(game, sim, "taiga_modal").floorInt();
+        const bool laborKey = taiga::hero::key(game, sim, "labor"), vKey = taiga::hero::key(game, sim, "plan"),
+                   mKey = taiga::hero::key(game, sim, "town");
+        const bool labor = laborKey && modal == 0 && !s.plan;
+        const bool planKey = vKey && modal == 0;
+        // M: the family camp overview (construction.js enterTown / exitTown), toggled by the view script on a change
+        if ((mKey && modal != 1 && !s.plan) || (vKey && modal == 2)) state.values["townPresses"] += 1;
+        // B (taiga_key_build): before the den has a site it opens the plan (main.js: input.build && !calendar.site()),
+        // inside the plan it closes it (construction.js key); otherwise it is taiga_survival's den action.
+        bool bOpen = false, bClose = false;
+        {
+            static const std::string bVar = taiga::keyVar("build");
+            if (bus::flag(game, sim, bVar.c_str()) && (s.plan || !den(game, sim).placed)) {
+                game.setVar(sim, bVar, Real{});
+                bClose = s.plan;
+                bOpen = !s.plan && modal == 0;
+            }
+        }
 
         // The family camp (village.js step) runs every tick, the planning panel included.
         {
@@ -165,7 +187,12 @@ public:
         }
 
         // Planning (construction.js): the bear stands still.
-        if (planKey) {
+        if (bClose) b::close(s);
+        else if (bOpen && !s.plan) {
+            if (const auto why = b::open(query(game, sim, frame), *bear, s, den(game, sim), busy(game, sim)); !why.empty()) out.messages.push_back(why);
+            else pin(state, *bear);
+        }
+        if (planKey && !bClose && !bOpen) {
             if (s.plan) b::close(s);
             else if (const auto why = b::open(query(game, sim, frame), *bear, s, den(game, sim), busy(game, sim)); !why.empty()) out.messages.push_back(why);
             else pin(state, *bear);
@@ -187,6 +214,13 @@ public:
             }
             bus::set(game, sim, taiga::kVarPlanning, s.plan ? 1_fx : Real{});
             bus::set(game, sim, taiga::kVarBusy, Real{});
+            apply(game, sim, state, frame, s, out);
+            return;
+        }
+        // construction.js update(): building.update runs only while the den is not being dug (busy = !work && ...).
+        if (bus::get(game, sim, "taiga_den_job") != Real{}) {
+            bus::set(game, sim, taiga::kVarBusy, Real{});
+            bus::set(game, sim, kBuildTarget, Real{});
             apply(game, sim, state, frame, s, out);
             return;
         }
@@ -216,6 +250,11 @@ public:
         // Bus outputs. taiga_core reads busy / planning: main.js steps the controller with no input while a job
         // runs (build.update returned busy) and not at all while the planning panel is open.
         bus::set(game, sim, taiga::kVarBusy, s.job != b::Job::None ? 1_fx : Real{});
+        // p.working = !!job (building.js), written on a change only: taiga_survival writes it for the den job
+        if (const int64_t working = s.job != b::Job::None; working != v["working"]) {
+            bus::set(game, sim, taiga::kVarWorking, Real::fromInt(int(working)));
+            v["working"] = working;
+        }
         bus::set(game, sim, taiga::kVarPlanning, s.plan ? 1_fx : Real{});
         bus::set(game, sim, bus::kInsulation, m::num(out.insulation));
         bus::set(game, sim, bus::kResting, out.resting ? 1_fx : Real{});
@@ -310,6 +349,10 @@ public:
             records.push(Json::string("Семейный запас · брёвна " + std::to_string(s.camp.stock[0]) + ", ветки " +
                                       std::to_string(s.camp.stock[1]) + ", трава " + std::to_string(s.camp.stock[2])));
         j.set("records", records);
+        {
+            const auto it = st->values.find("townPresses");
+            j.set("townKey", Json::number(it == st->values.end() ? int64_t(0) : it->second));
+        }
         if (s.village) {
             j.set("villageAt", mapPoint(s.villageX, s.villageZ));
             const b::VillageFacts vf = villageFacts(game, sim, s);

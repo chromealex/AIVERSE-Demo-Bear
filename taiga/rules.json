@@ -31,6 +31,7 @@
     "legacy_chunk": {"label": "Перенос сохранения", "args": [{"name": "seq", "type": "int", "min": 0, "max": 4096}, {"name": "w0", "type": "int", "min": 0, "max": 16777215}, {"name": "w1", "type": "int", "min": 0, "max": 16777215}, {"name": "w2", "type": "int", "min": 0, "max": 16777215}, {"name": "w3", "type": "int", "min": 0, "max": 16777215}, {"name": "w4", "type": "int", "min": 0, "max": 16777215}, {"name": "w5", "type": "int", "min": 0, "max": 16777215}, {"name": "w6", "type": "int", "min": 0, "max": 16777215}, {"name": "w7", "type": "int", "min": 0, "max": 16777215}, {"name": "w8", "type": "int", "min": 0, "max": 16777215}, {"name": "w9", "type": "int", "min": 0, "max": 16777215}, {"name": "w10", "type": "int", "min": 0, "max": 16777215}, {"name": "w11", "type": "int", "min": 0, "max": 16777215}, {"name": "w12", "type": "int", "min": 0, "max": 16777215}, {"name": "w13", "type": "int", "min": 0, "max": 16777215}, {"name": "w14", "type": "int", "min": 0, "max": 16777215}, {"name": "w15", "type": "int", "min": 0, "max": 16777215}], "native": "taiga_construction", "card": false},
     "legacy_end":   {"label": "Перенос сохранения", "args": [{"name": "bytes", "type": "int", "min": 0, "max": 200000}, {"name": "hash", "type": "int", "min": 0, "max": 2147483647}], "native": "taiga_construction", "card": false},
     "village_toggle": {"label": "Работы в лагере", "tip": "Остановить или возобновить работы семьи", "native": "taiga_construction", "card": false},
+    "ui_mode":      {"label": "Экран", "args": [{"name": "mode", "type": "int", "min": 0, "max": 2}], "native": "taiga_construction", "card": false},
     "plan_close":   {"label": "Закрыть", "native": "taiga_construction", "card": false},
     "plan_kind":    {"label": "Постройка", "args": [{"name": "kind", "type": "int", "min": 0, "max": 6}], "native": "taiga_construction", "card": false},
     "plan_nudge":   {"label": "Сдвинуть", "args": [{"name": "dir", "type": "int", "min": 0, "max": 3}], "native": "taiga_construction", "card": false},
@@ -61,12 +62,6 @@
       "key": true,
       "health": {"max": 400, "regen": 0.5},
       "move": {"speed": 2.6, "radius": 0.55},
-      "abilities": [
-        {"id": "labor", "name": "Действие", "target": "none", "cooldown": 0, "autocast": false, "effects": []},
-        {"id": "plan", "name": "Стройка", "target": "none", "cooldown": 0, "autocast": false, "effects": []},
-        {"id": "book", "name": "Журнал", "target": "none", "cooldown": 0, "autocast": false, "effects": []},
-        {"id": "track", "name": "След", "target": "none", "cooldown": 0, "autocast": false, "effects": []}
-      ],
       "sight": 30,
       "view": {
         "model": "models/bear.glb", "height": 1.25, "forward": "+z", "turnSpeed": 6,

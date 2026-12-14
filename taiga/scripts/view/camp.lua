@@ -6,7 +6,7 @@
 local fmt = string.format
 local planOpen, bookOpen, bookPage = false, false, "trips"
 local bookScroll = 0
-local lastBook = nil
+local lastBook, lastTrips, lastTown = nil, nil, nil
 local drag, lastAimSend, pendingAim = false, -1, nil
 local clock = 0
 local townOpen, townAngle, townZoom = false, 0, 1
@@ -252,6 +252,7 @@ end
 local function openBook(on)
     if on == bookOpen then return end
     bookOpen = on
+    view.send("ui_mode", {mode = on and 1 or 0})   -- the simulation ignores the bear's keys behind the book
     if on then
         bookData(view.native_snapshot("taiga_journeys"))
         ui.open("book")
@@ -305,6 +306,7 @@ end)
 local function exitTown()
     if not townOpen then return end
     townOpen = false
+    view.send("ui_mode", {mode = 0})
     ui.close("town")
 end
 local function enterTown()
@@ -321,6 +323,7 @@ local function enterTown()
     townAngle = t.yaw * 2 * math.pi - math.pi / 2 + 0.88   -- the original's v.yaw + .88 (radians)
     townZoom = 1
     townOpen = true
+    view.send("ui_mode", {mode = 2})
     ui.set("town", t)
     ui.open("town")
 end
@@ -350,8 +353,10 @@ local function townView(c)
 end
 
 -- ---------------------------------------------------------------- keys (docs/main.js keydown)
--- The topDown buttons carry G / V / J / N into the match as hero abilities; the keys below are presentation keys
--- of the original: the planning panel (construction.js key), the camp overview (townKey) and X / M / Space / P.
+-- G / V / J / N / X / M are game keys (input/actions.json → topDown.moduleActions → taiga_core → taiga_key_*), taken
+-- by taiga_construction and taiga_journeys; their press counters (book, tripsKey, townKey) open the book and the
+-- overview below. The keys here are the original's panel keys: planning (construction.js key), the overview
+-- (townKey) and Space / P.
 local planKinds = {Num1 = 0, Num2 = 1, Num3 = 2, Num4 = 3, Num5 = 4, Num6 = 5, Num7 = 6}
 local nudges = {W = 0, Up = 0, S = 1, Down = 1, A = 2, Left = 2, D = 3, Right = 3}
 local townKeys = {Q = "left", Left = "left", E = "right", Right = "right", Equal = "in", Minus = "out"}
@@ -359,11 +364,13 @@ ui.on("keydown", function(e)
     local k = e.key
     if e.ctrl or e.alt or e.super then return false end
     if townOpen then
+        -- the overview takes every key (consumed below, so no game key reaches the match): M / V close it
         if k == "M" or k == "V" then exitTown()
         elseif townKeys[k] then townKey(townKeys[k]) end
         return k ~= "Tab"
     end
     if planOpen then
+        -- the panel takes every key (consumed below): V / B close it
         if k == "V" or k == "B" then view.send("plan_close", {})
         elseif k == "Q" or k == "E" then view.send("plan_turn", {dir = k == "Q" and 1 or -1})
         elseif k == "Enter" or k == "Space" then confirmPlan()
@@ -371,9 +378,13 @@ ui.on("keydown", function(e)
         elseif nudges[k] then view.send("plan_nudge", {dir = nudges[k]}) end
         return k ~= "Tab"
     end
-    if bookOpen then return false end
-    if k == "X" then bookPage = "trips"; openBook(true) return true end
-    if k == "M" then enterTown() return true end
+    -- main.js: the open book takes only J / X (journal.js toggle closes it). The game is paused meanwhile and the
+    -- client hands keydown to view scripts only while playing, so until it also does so when paused the book
+    -- closes with its ✕ button or Esc.
+    if bookOpen then
+        if k == "J" or k == "X" then openBook(false) return true end
+        return false
+    end
     if k == "Space" or k == "P" then view.ui_call("game.pause") return true end
     return false
 end)
@@ -426,8 +437,14 @@ view.on_frame(function(dt)
     local c = view.native_snapshot("taiga_construction")
     local j = view.native_snapshot("taiga_journeys")
     if j then
+        -- journal.js toggle(page): J opens the family page, X the expeditions, either closes the open book
         if lastBook ~= nil and j.book ~= lastBook then if not bookOpen then bookPage = "family" end; openBook(not bookOpen) end
-        lastBook = j.book
+        if lastTrips ~= nil and j.tripsKey ~= lastTrips then if not bookOpen then bookPage = "trips" end; openBook(not bookOpen) end
+        lastBook, lastTrips = j.book, j.tripsKey
+    end
+    if c then
+        if lastTown ~= nil and c.townKey ~= lastTown then enterTown() end   -- enterTown toggles like the original
+        lastTown = c.townKey
     end
     legacyStep(c)
     campHud(c, j)

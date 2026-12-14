@@ -1,5 +1,5 @@
-// The bear as the player's top-down hero, seen from the stage 4 modules: its ability buttons (game.json
-// topDown.buttons → InputFlow DirectControlAbility<i> → the hero ability → kEvAbility of this tick), the stick it is
+// The bear as the player's top-down hero, seen from the stage 4 modules: the game keys it owns (G labor, V plan,
+// J journal, N track, X expeditions, M town through taiga_core's taiga_key_* mailboxes), the stick it is
 // steered with (DirectControlPilot.input), and placing it by hand while a job or the planning panel holds it
 // (the original's p.x / p.z / p.yaw writes in building.js and construction.js).
 #pragma once
@@ -16,20 +16,15 @@ namespace taiga::hero {
 using aiverse::Real;
 using aiverse::Vec3;
 
-// Index of ability `id` in the bear type's abilities (-1 when the rules have no such button).
-inline int ability(aiverse::game::GameCore& game, const char* id, const char* type = "bear") {
-    const int t = game.rules().findType(type);
-    if (t < 0) return -1;
-    const auto& list = game.rules().types[size_t(t)].abilities;
-    for (size_t i = 0; i < list.size(); ++i) if (list[i].id == id) return int(i);
-    return -1;
-}
-// Was ability `index` of `bear` cast this tick (its button pressed)?
-inline bool pressed(const aiverse::Simulation& sim, aiverse::Entity bear, int index) {
-    if (index < 0) return false;
-    for (const auto& e : sim.events())
-        if (e.type == aiverse::game::kEvAbility && e.a == bear && e.value == index) return true;
-    return false;
+// Was the game key `name` (core/TaigaWorld.h kKeys: game.json topDown.moduleActions → taiga_core → the GameCore var
+// taiga_key_<name>) pressed since the last tick? The owning module consumes it (reads, then resets it to 0).
+inline bool key(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
+    const std::string var = taiga::keyVar(name);
+    auto& vars = game.state(sim).trig.vars;
+    const auto it = vars.find(var);
+    if (it == vars.end() || it->second == aiverse::Real{}) return false;
+    game.setVar(sim, var, aiverse::Real{});
+    return true;
 }
 // The stick of player 1 (empty input when the game has no direct control).
 inline aiverse::direct_control::Input stick(aiverse::Simulation& sim, uint8_t player = 1) {

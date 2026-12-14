@@ -25,6 +25,7 @@ struct Journeys {
     bool waypoint = false;            // the path to a hut is shown (journeys.js navigate)
     Real waypointX{}, waypointZ{};    // that hut's work spot, world metres
     int64_t bookPresses = 0;          // J presses: the view script opens / closes the field book on a change
+    int64_t tripPresses = 0;          // X presses: the same for the book's expedition page
 };
 
 inline std::vector<int64_t> packBytes(const std::string& bytes) {
@@ -57,6 +58,7 @@ inline void write(const Journeys& j, aiverse::game::NativeState& st) {
     for (const auto& a : j.areas) areaRows.insert(areaRows.end(), {q16(a.x), q16(a.z), a.fish, q16(a.load)});
     v["areasYear"] = j.areasYear; v["waypoint"] = j.waypoint; v["waypointX"] = q16(j.waypointX); v["waypointZ"] = q16(j.waypointZ);
     v["bookPresses"] = j.bookPresses;
+    v["tripPresses"] = j.tripPresses;
     v["fishSeen"] = j.fishSeen; v["gameSeen"] = j.gameSeen; v["marksSeen"] = j.marksSeen; v["seen"] = j.seen; v["tracking"] = j.tracking;
     std::string bytes;
     aiverse::Archive ar(&bytes);
@@ -89,6 +91,7 @@ inline Journeys read(const aiverse::game::NativeState& st) {
     j.areasYear = val("areasYear", 0); j.waypoint = val("waypoint", 0) != 0;
     j.waypointX = fromQ16(val("waypointX", 0)); j.waypointZ = fromQ16(val("waypointZ", 0));
     j.bookPresses = val("bookPresses", 0);
+    j.tripPresses = val("tripPresses", 0);
     if (const auto it = st.arrays.find("quests"); it != st.arrays.end()) {
         const std::string bytes = unpackBytes(it->second);
         if (!bytes.empty()) {

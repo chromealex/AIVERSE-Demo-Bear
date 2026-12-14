@@ -124,10 +124,18 @@ public:
         j.marksSeen = marks;
         j.gameSeen = meat;
         j.fishSeen = fish;
-        // The N and J buttons (main.js KeyN: track, KeyJ: the field book, which the view script opens).
-        const Entity hero = taiga::findBear(game, sim);
-        if (taiga::hero::pressed(sim, hero, taiga::hero::ability(game, "track"))) { j.tracking = !j.tracking; j.waypoint = false; }
-        if (taiga::hero::pressed(sim, hero, taiga::hero::ability(game, "book"))) ++j.bookPresses;
+        // The N, J and X keys (main.js KeyN: track, KeyJ: the field book, KeyX: its expedition page; the view script
+        // opens the book on a change of the press counters).
+        // (main.js keydown: not while the planning panel or the camp overview takes the keys; in the book only J / X)
+        {
+            const int modal = bus::get(game, sim, "taiga_modal").floorInt();
+            const bool free = modal != 2 && !bus::flag(game, sim, "taiga_planning");
+            const bool n = taiga::hero::key(game, sim, "track"), jk = taiga::hero::key(game, sim, "journal"),
+                       x = taiga::hero::key(game, sim, "expeditions");
+            if (n && free && modal == 0) { j.tracking = !j.tracking; j.waypoint = false; }
+            if (jk && free) ++j.bookPresses;
+            if (x && free) ++j.tripPresses;
+        }
 
         t::Notes out;
         t::BearState b{me->x, me->z, speed, speed > m::k(2.6) * m::k(.85), bus::flag(game, sim, bus::kHunting)};
@@ -170,6 +178,7 @@ public:
         out.set("guide", guide);
         out.set("tracking", Json::fromBool(j.tracking));
         out.set("book", Json::number(j.bookPresses));
+        out.set("tripsKey", Json::number(j.tripPresses));
         // Expeditions page (showRoutes).
         int64_t total = 0;
         for (auto c : j.atlas.counts) total += c;

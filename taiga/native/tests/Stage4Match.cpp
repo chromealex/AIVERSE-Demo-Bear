@@ -39,9 +39,11 @@ static void send(game::GameCore& game, Simulation& sim, const std::string& id, s
     if (c.param < 0) { std::printf("FAIL unknown command %s\n", id.c_str()); ++failures; return; }
     sim.submit(c);
 }
-static void ability(Simulation& sim, int index) {   // a topDown button press (tap)
+static void gameKey(Simulation& sim, const char* name) {   // a game key (game.json topDown.moduleActions → taiga_core)
     Command c;
-    c.player = 1; c.type = game::kCmdDirectControlAbility; c.tick = sim.tick() + 1; c.param = index;
+    c.player = 1; c.type = 32768; c.tick = sim.tick() + 1; c.param = -1;
+    for (int i = 0; i < taiga::kKeyCount; ++i) if (std::string(taiga::kKeys[i]) == name) c.param = i;
+    if (c.param < 0) { std::printf("FAIL unknown key %s\n", name); ++failures; return; }
     sim.submit(c);
 }
 static void steer(Simulation& sim, int angle, int mag) {
@@ -50,11 +52,6 @@ static void steer(Simulation& sim, int angle, int mag) {
     direct_control::Input in; in.moveAngle = angle; in.moveMag = mag;
     c.param = direct_control::pack(in);
     sim.submit(c);
-}
-static int abilityIndex(game::GameCore& game, const char* id) {
-    const auto& list = game.rules().types[size_t(game.rules().findType("bear"))].abilities;
-    for (size_t i = 0; i < list.size(); ++i) if (list[i].id == id) return int(i);
-    return -1;
 }
 static Real var(game::GameCore& game, Simulation& sim, const char* name) {
     const auto& v = game.state(sim).trig.vars;
@@ -162,10 +159,9 @@ int main(int argc, char** argv) {
     sim.step(); sim.step();
     CHECK(var(game, sim, "taiga_trip") == Real{});
 
-    // 5. Planning with the V button: the bear stands still under the stick, the panel previews the aim, a bed is
-    //    queued with the confirm command, V again closes the panel; G (labor) is a button too.
-    CHECK(abilityIndex(game, "plan") >= 0 && abilityIndex(game, "labor") >= 0);
-    ability(sim, abilityIndex(game, "plan"));
+    // 5. Planning with the V key: the bear stands still under the stick, the panel previews the aim, a bed is
+    //    queued with the confirm command, V again closes the panel; G (labor) is a game key too.
+    gameKey(sim, "plan");
     sim.step(); sim.step();
     auto plan = b::read(*moduleState(game, sim, "taiga_construction"));
     CHECK(plan.plan);
@@ -199,20 +195,34 @@ int main(int argc, char** argv) {
         sim.step(); sim.step();
         CHECK(b::read(*moduleState(game, sim, "taiga_construction")).lots.size() == lotsBefore + 1);
     }
-    ability(sim, abilityIndex(game, "plan"));
+    gameKey(sim, "plan");
     sim.step(); sim.step();
     CHECK(!b::read(*moduleState(game, sim, "taiga_construction")).plan);
+    std::printf("den placed: %d\n", int(var(game, sim, "taiga_den").floorInt()));
+    if (var(game, sim, "taiga_den") == Real{}) {   // B before the den has a site: the plan (main.js openPlan), B closes it
+        gameKey(sim, "build");
+        sim.step(); sim.step();
+        CHECK(b::read(*moduleState(game, sim, "taiga_construction")).plan);
+        gameKey(sim, "build");
+        sim.step(); sim.step();
+        CHECK(!b::read(*moduleState(game, sim, "taiga_construction")).plan);
+        CHECK(var(game, sim, "taiga_key_build") == Real{});
+    }
     view = game.native().viewSnapshot(game, sim, 1, "taiga_construction");
     std::printf("hint: %s | action: %s\n", view["message"].str().c_str(), view["action"].str().c_str());
 
     // 6. N follows the scent, J counts a book press; the field book pages come from the view snapshot.
-    ability(sim, abilityIndex(game, "track"));
-    ability(sim, abilityIndex(game, "book"));
+    gameKey(sim, "track");
+    gameKey(sim, "journal");
+    gameKey(sim, "expeditions");
+    gameKey(sim, "town");
     sim.step(); sim.step();
     CHECK(var(game, sim, "taiga_tracking") == 1_fx);
     Json book = game.native().viewSnapshot(game, sim, 1, "taiga_journeys");
     std::printf("guide: %s · %s | %s\n", book["guide"]["title"].str().c_str(), book["guide"]["task"].str().c_str(), book["tripStats"].str().c_str());
-    CHECK(book["book"].integer() == 1 && book["goals"].size() == 4 && book["skills"].size() == 5);
+    CHECK(game.native().viewSnapshot(game, sim, 1, "taiga_construction")["townKey"].integer() == 1);
+    CHECK(var(game, sim, "taiga_key_town") == Real{} && var(game, sim, "taiga_key_journal") == Real{});
+    CHECK(book["book"].integer() == 1 && book["tripsKey"].integer() == 1 && book["goals"].size() == 4 && book["skills"].size() == 5);
     CHECK(book["guide"]["title"].str() == "По следу");
 
     if (failures) { std::printf("%d failure(s)\n", failures); return 1; }
