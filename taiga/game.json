@@ -62,17 +62,29 @@
     },
     "camera": {
       "preset": "follow",
-      "pitch": 24,
-      "distance": 9,
-      "minDistance": 6,
-      "maxDistance": 16,
-      "smoothing": 5,
+      "heading": "behind",
+      "headingSmoothing": 9,
+      "yaw": 0,
+      "orbit": {
+        "sensitivity": 0.344,
+        "returnDelay": 1.35,
+        "returnSmoothing": 4.2
+      },
+      "pitch": 14,
+      "distance": 5,
+      "minDistance": 2.75,
+      "maxDistance": 8.4,
+      "fov": 46,
+      "smoothing": 7,
       "lookAhead": 0,
+      "velocityLookAhead": 0.06,
+      "maxLookAhead": 0.5,
       "lookAheadSmoothing": 3,
       "bounds": true,
       "margin": 6,
-      "velocityLookAhead": 0.35,
-      "maxLookAhead": 2.0
-    }
+      "focusHeight": true,
+      "focusLift": 0.86
+    },
+    "stick": "screen"
   }
 }

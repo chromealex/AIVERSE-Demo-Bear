@@ -7,11 +7,14 @@
 //     a Transform moved by another module since the last tick (a push, a hit) is taken over by the controller.
 //   - The trees, rocks, logs, stumps and fallen trees of the seeded world are scene bodies (kHookScene) around the
 //     bear, so the 800 x 800 m map needs no entity per tree and the bear collides with exactly what is drawn.
+//   - Saves: the controller and the world edits (broken and fallen trees) are mirrored into the NativeState as the
+//     bit patterns of their doubles ("bear", "edits"); after a load the Runtime is rebuilt from them, bit exact.
 #include "TaigaWorld.h"
 #include "engine/game/Components.h"
 #include "engine/game/DirectControl.h"
 #include "engine/sim/CommonComponents.h"
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 
@@ -23,6 +26,17 @@ using taiga::geo::Kind;
 constexpr const char* kTypes[] = {"pine_young", "pine", "pine_tall", "birch", "rock", "boulder", "log", "stump"};
 enum BodyType { kPineYoung, kPine, kPineTall, kBirch, kRock, kBoulder, kLog, kStump, kBodyTypes };
 constexpr int kDrawPatches = 4;   // patches (16 m) around the bear's patch that are drawn
+
+std::vector<int64_t> toBits(const std::vector<double>& v) {
+    std::vector<int64_t> out(v.size());
+    if (!v.empty()) std::memcpy(out.data(), v.data(), v.size() * sizeof(double));
+    return out;
+}
+std::vector<double> fromBits(const std::vector<int64_t>& v) {
+    std::vector<double> out(v.size());
+    if (!v.empty()) std::memcpy(out.data(), v.data(), v.size() * sizeof(double));
+    return out;
+}
 
 taiga::bear::Input controls(const direct_control::Input& in, double stickYaw, double frozen) {
     taiga::bear::Input out;
@@ -61,7 +75,33 @@ public:
         }
         state.values["stickYaw"] = q16(config.getFx("stickYaw", Real{}));   // degrees: game.json topDown.camera.yaw
         state.values[taiga::kStateBear] = int64_t(kNullEntity.packed());
+        state.values["tick"] = -1;
         sim.world().setResource<taiga::RuntimeHandle>(taiga::RuntimeHandle{std::make_shared<taiga::Runtime>()});
+        // the bear's AuthoredPose (height, tilt) is added at run time: saves must carry it (GameCore registers the
+        // component only for maps that author poses)
+        PersistentEcsRegistry::ComponentValue probe;
+        if (!sim.persistentEcs().componentDefault("game.authored_pose", probe))
+            sim.registerPersistentComponent<AuthoredPose>("game.authored_pose", 1);
+    }
+
+    // After a load (or a fresh simulation from a save) the Runtime no longer matches the NativeState: rebuild it.
+    static taiga::Runtime* sync(Simulation& sim, NativeState& state) {
+        auto* h = sim.world().resource<taiga::RuntimeHandle>();
+        if (!h) h = &sim.world().setResource<taiga::RuntimeHandle>(taiga::RuntimeHandle{std::make_shared<taiga::Runtime>()});
+        auto& v = state.values;
+        const int64_t tick = v.count("tick") ? v.at("tick") : -1;
+        if (h->rt && h->rt->stateTick == tick) return h->rt.get();
+        auto rt = std::make_shared<taiga::Runtime>();
+        if (tick >= 0 && state.arrays.count("bear")) {
+            rt->world.replay(fromBits(state.arrays["edits"]));
+            if (rt->bear.load(rt->world, fromBits(state.arrays["bear"]))) {
+                rt->placed = true;
+                rt->lastX = fromQ16(v["lastX"]).toDouble(); rt->lastZ = fromQ16(v["lastZ"]).toDouble();
+            }
+        }
+        rt->stateTick = tick;
+        h->rt = rt;
+        return rt.get();
     }
 
     void unitSpeed(GameCore&, Simulation&, const NativeState& state, Entity e, Real&, Real& mul) const override {
@@ -70,8 +110,7 @@ public:
 
     void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
         auto& v = state.values;
-        taiga::Runtime* rt = taiga::runtime(sim);
-        if (!rt) return;
+        taiga::Runtime* rt = sync(sim, state);
         Entity bear = Entity::fromPacked(uint64_t(v.at(taiga::kStateBear)));
         if (bear == kNullEntity || !sim.world().alive(bear)) {
             const auto units = game.unitsOf(sim, 1, int(v.at("bearType")));
@@ -100,12 +139,14 @@ public:
         c.p.oldAge = taiga::var(game, sim, taiga::kVarOldAge);
         c.p.swimming = taiga::var(game, sim, taiga::kVarSwimming);
         const bool frozen = taiga::var(game, sim, taiga::kVarHunting) != 0 || taiga::var(game, sim, taiga::kVarGesture) != 0 ||
-                            taiga::var(game, sim, taiga::kVarMeal) > .32;
+                            taiga::var(game, sim, taiga::kVarMeal) > .32 || taiga::var(game, sim, taiga::kVarBusy) != 0;
+        const bool planning = taiga::var(game, sim, taiga::kVarPlanning) != 0;   // main.js: the bear waits
         direct_control::Input stick;
         if (auto* st = sim.world().resource<DirectControlStore>(); st && st->pilots.size() > 1) stick = st->pilots[1].input;
         const auto input = controls(stick, fromQ16(v.at("stickYaw")).toDouble() * taiga::geo::kPi / 180, frozen);
         const int frames = std::max(1, int(std::lround(60.0 / sim.tickRate())));
-        for (int i = 0; i < frames; i++) c.step(w, 1 / 60.0, input);
+        if (!planning)
+            for (int i = 0; i < frames; i++) c.step(w, 1 / 60.0, input);
 
         // write the pose
         const auto& p = c.p;
@@ -119,6 +160,12 @@ public:
         pose.rotX = taiga::real(-p.tilt * 180 / taiga::geo::kPi);   // nose up while rearing on a trunk
         pose.rotZ = Real{};
         rt->lastX = t->pos.x.toDouble(); rt->lastZ = t->pos.z.toDouble();
+        // mirror for saves
+        state.arrays["bear"] = toBits(c.save());
+        if (state.arrays["edits"].size() != w.edits().size()) state.arrays["edits"] = toBits(w.edits());
+        v["lastX"] = q16(t->pos.x); v["lastZ"] = q16(t->pos.z);
+        v["tick"] = int64_t(sim.tick());
+        rt->stateTick = v["tick"];
 
         const int climb = p.hasClimb ? (p.climb.tree ? 1 : p.climb.jump ? 3 : 2) : 0;
         game.setVar(sim, taiga::kVarClimb, Real::fromInt(climb));

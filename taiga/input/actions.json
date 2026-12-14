@@ -1,0 +1,648 @@
+{
+  "version": 1,
+  "actions": [
+    {"name": "AttackMove", "type": "bool"},
+    {"name": "Patrol", "type": "bool"},
+    {"name": "Repair", "type": "bool"},
+    {"name": "Reclaim", "type": "bool"},
+    {"name": "Stop", "type": "bool"},
+    {"name": "Hold", "type": "bool"},
+    {"name": "FocusCamera", "type": "bool"},
+    {"name": "Move", "type": "bool"},
+    {"name": "CameraPan", "type": "axis2D"},
+    {"name": "IdleCameraPan", "type": "axis2D"},
+    {"name": "Select", "type": "bool"},
+    {"name": "Command", "type": "bool"},
+    {"name": "CameraZoom", "type": "axis1D"},
+    {"name": "TopDownMove", "type": "axis2D"},
+    {"name": "TopDownFire", "type": "bool"},
+    {"name": "TopDownAim", "type": "bool"},
+    {"name": "TopDownEnter", "type": "bool"},
+    {"name": "TopDownWeaponNext", "type": "bool"},
+    {"name": "TopDownWeaponPrev", "type": "bool"},
+    {"name": "TopDownWeapon1", "type": "bool"},
+    {"name": "TopDownWeapon2", "type": "bool"},
+    {"name": "TopDownWeapon3", "type": "bool"},
+    {"name": "TopDownWeapon4", "type": "bool"},
+    {"name": "TopDownWeapon5", "type": "bool"},
+    {"name": "TopDownWeapon6", "type": "bool"},
+    {"name": "TopDownWeapon7", "type": "bool"},
+    {"name": "TopDownWeapon8", "type": "bool"},
+    {"name": "TopDownWeapon9", "type": "bool"},
+    {"name": "TopDownOrbitHold", "type": "bool"},
+    {"name": "TopDownOrbit", "type": "axis1D"},
+    {"name": "CameraTouchDrag", "type": "axis2D"},
+    {"name": "CameraTouchPan", "type": "axis2D"},
+    {"name": "CameraPinch", "type": "axis1D"},
+    {"name": "CameraTwist", "type": "axis1D"},
+    {"name": "PlanetRotate", "type": "axis1D"},
+    {"name": "PlanetPitch", "type": "axis1D"},
+    {"name": "PlanetNextBody", "type": "bool"},
+    {"name": "PossessedMove", "type": "axis2D"},
+    {"name": "PossessedFire", "type": "bool"},
+    {"name": "PossessedWalk", "type": "bool"}
+  ],
+  "contexts": [
+    {
+      "name": "Units.Gameplay",
+      "priority": 0,
+      "active": true,
+      "mappings": [
+        {
+          "id": 1,
+          "action": "AttackMove",
+          "control": {"device": "keyboard", "code": "A"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 2,
+          "action": "Patrol",
+          "control": {"device": "keyboard", "code": "P"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 3,
+          "action": "Repair",
+          "control": {"device": "keyboard", "code": "R"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 4,
+          "action": "Reclaim",
+          "control": {"device": "keyboard", "code": "E"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 5,
+          "action": "Stop",
+          "control": {"device": "keyboard", "code": "S"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 6,
+          "action": "Hold",
+          "control": {"device": "keyboard", "code": "H"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 7,
+          "action": "FocusCamera",
+          "control": {"device": "keyboard", "code": "Space"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 8,
+          "action": "Move",
+          "control": {"device": "keyboard", "code": "M"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        }
+      ]
+    },
+    {
+      "name": "Units.Camera",
+      "priority": 0,
+      "active": true,
+      "mappings": [
+        {
+          "id": 1,
+          "action": "CameraPan",
+          "control": {"device": "keyboard", "code": "Up"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]}
+          ],
+          "consume": false
+        },
+        {
+          "id": 2,
+          "action": "CameraPan",
+          "control": {"device": "keyboard", "code": "Down"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]},
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 3,
+          "action": "CameraPan",
+          "control": {"device": "keyboard", "code": "Left"},
+          "modifiers": [
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 4,
+          "action": "CameraPan",
+          "control": {"device": "keyboard", "code": "Right"},
+          "consume": false
+        },
+        {
+          "id": 5,
+          "action": "IdleCameraPan",
+          "control": {"device": "keyboard", "code": "W"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]}
+          ],
+          "consume": false
+        },
+        {
+          "id": 6,
+          "action": "IdleCameraPan",
+          "control": {"device": "keyboard", "code": "S"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]},
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 7,
+          "action": "IdleCameraPan",
+          "control": {"device": "keyboard", "code": "A"},
+          "modifiers": [
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 8,
+          "action": "IdleCameraPan",
+          "control": {"device": "keyboard", "code": "D"},
+          "consume": false
+        }
+      ]
+    },
+    {
+      "name": "Units.Pointer",
+      "priority": 0,
+      "active": true,
+      "mappings": [
+        {
+          "id": 1,
+          "action": "Select",
+          "control": {"device": "mouseButton", "code": "left"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 2,
+          "action": "Command",
+          "control": {"device": "mouseButton", "code": "right"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 3,
+          "action": "CameraZoom",
+          "control": {"device": "mouseWheel", "code": "y"},
+          "consume": false
+        }
+      ]
+    },
+    {
+      "name": "Units.DirectControl",
+      "priority": 100,
+      "active": false,
+      "mappings": [
+        {
+          "id": 1,
+          "action": "TopDownMove",
+          "control": {"device": "keyboard", "code": "W"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]}
+          ],
+          "consume": false
+        },
+        {
+          "id": 2,
+          "action": "TopDownMove",
+          "control": {"device": "keyboard", "code": "Up"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]}
+          ],
+          "consume": false
+        },
+        {
+          "id": 3,
+          "action": "TopDownMove",
+          "control": {"device": "keyboard", "code": "S"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]},
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 4,
+          "action": "TopDownMove",
+          "control": {"device": "keyboard", "code": "Down"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]},
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 5,
+          "action": "TopDownMove",
+          "control": {"device": "keyboard", "code": "A"},
+          "modifiers": [
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 6,
+          "action": "TopDownMove",
+          "control": {"device": "keyboard", "code": "Left"},
+          "modifiers": [
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 7,
+          "action": "TopDownMove",
+          "control": {"device": "keyboard", "code": "D"},
+          "consume": false
+        },
+        {
+          "id": 8,
+          "action": "TopDownMove",
+          "control": {"device": "keyboard", "code": "Right"},
+          "consume": false
+        },
+        {
+          "id": 9,
+          "action": "TopDownFire",
+          "control": {"device": "keyboard", "code": "LeftShift"},
+          "consume": false
+        },
+        {
+          "id": 10,
+          "action": "TopDownFire",
+          "control": {"device": "keyboard", "code": "RightShift"},
+          "consume": false
+        },
+        {
+          "id": 11,
+          "action": "TopDownAim",
+          "control": {"device": "mouseButton", "code": "left"},
+          "consume": false
+        },
+        {
+          "id": 12,
+          "action": "TopDownEnter",
+          "control": {"device": "keyboard", "code": "F"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 13,
+          "action": "TopDownEnter",
+          "control": {"device": "keyboard", "code": "Enter"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 14,
+          "action": "TopDownWeaponNext",
+          "control": {"device": "keyboard", "code": "X"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 15,
+          "action": "TopDownWeaponNext",
+          "control": {"device": "keyboard", "code": "Tab"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 16,
+          "action": "TopDownWeaponPrev",
+          "control": {"device": "keyboard", "code": "Z"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 17,
+          "action": "TopDownWeapon1",
+          "control": {"device": "keyboard", "code": "Num1"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 18,
+          "action": "TopDownWeapon2",
+          "control": {"device": "keyboard", "code": "Num2"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 19,
+          "action": "TopDownWeapon3",
+          "control": {"device": "keyboard", "code": "Num3"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 20,
+          "action": "TopDownWeapon4",
+          "control": {"device": "keyboard", "code": "Num4"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 21,
+          "action": "TopDownWeapon5",
+          "control": {"device": "keyboard", "code": "Num5"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 22,
+          "action": "TopDownWeapon6",
+          "control": {"device": "keyboard", "code": "Num6"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 23,
+          "action": "TopDownWeapon7",
+          "control": {"device": "keyboard", "code": "Num7"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 24,
+          "action": "TopDownWeapon8",
+          "control": {"device": "keyboard", "code": "Num8"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 25,
+          "action": "TopDownWeapon9",
+          "control": {"device": "keyboard", "code": "Num9"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 26,
+          "action": "TopDownOrbitHold",
+          "control": {"device": "mouseButton", "code": "right"},
+          "consume": false
+        },
+        {
+          "id": 27,
+          "action": "TopDownOrbit",
+          "control": {"device": "mouseAxis", "code": "x"},
+          "triggers": [
+            {"type": "chord", "action": "TopDownOrbitHold"}
+          ],
+          "consume": false
+        }
+      ]
+    },
+    {
+      "name": "Units.Gestures",
+      "priority": 0,
+      "active": true,
+      "mappings": [
+        {
+          "id": 1,
+          "action": "CameraTouchDrag",
+          "control": {"device": "touch", "code": 1},
+          "consume": false
+        },
+        {
+          "id": 2,
+          "action": "CameraTouchDrag",
+          "control": {"device": "touch", "code": 2},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]}
+          ],
+          "consume": false
+        },
+        {
+          "id": 3,
+          "action": "CameraTouchPan",
+          "control": {"device": "touch", "code": 4},
+          "consume": false
+        },
+        {
+          "id": 4,
+          "action": "CameraTouchPan",
+          "control": {"device": "touch", "code": 5},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]}
+          ],
+          "consume": false
+        },
+        {
+          "id": 5,
+          "action": "CameraPinch",
+          "control": {"device": "touch", "code": 3},
+          "consume": false
+        },
+        {
+          "id": 6,
+          "action": "CameraTwist",
+          "control": {"device": "touch", "code": 6},
+          "consume": false
+        }
+      ]
+    },
+    {
+      "name": "Units.Planet",
+      "priority": 80,
+      "active": false,
+      "mappings": [
+        {
+          "id": 1,
+          "action": "PlanetRotate",
+          "control": {"device": "keyboard", "code": "Q"},
+          "consume": false
+        },
+        {
+          "id": 2,
+          "action": "PlanetRotate",
+          "control": {"device": "keyboard", "code": "E"},
+          "modifiers": [
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 3,
+          "action": "PlanetPitch",
+          "control": {"device": "keyboard", "code": "PageUp"},
+          "consume": false
+        },
+        {
+          "id": 4,
+          "action": "PlanetPitch",
+          "control": {"device": "keyboard", "code": "PageDown"},
+          "modifiers": [
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 5,
+          "action": "PlanetNextBody",
+          "control": {"device": "keyboard", "code": "Tab"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": false
+        }
+      ]
+    },
+    {
+      "name": "Units.Possession",
+      "priority": 100,
+      "active": false,
+      "mappings": [
+        {
+          "id": 1,
+          "action": "PossessedMove",
+          "control": {"device": "keyboard", "code": "W"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]}
+          ],
+          "consume": false
+        },
+        {
+          "id": 2,
+          "action": "PossessedMove",
+          "control": {"device": "keyboard", "code": "Up"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]}
+          ],
+          "consume": false
+        },
+        {
+          "id": 3,
+          "action": "PossessedMove",
+          "control": {"device": "keyboard", "code": "S"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]},
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 4,
+          "action": "PossessedMove",
+          "control": {"device": "keyboard", "code": "Down"},
+          "modifiers": [
+            {"type": "swizzle", "order": [1,0,2]},
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 5,
+          "action": "PossessedMove",
+          "control": {"device": "keyboard", "code": "A"},
+          "modifiers": [
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 6,
+          "action": "PossessedMove",
+          "control": {"device": "keyboard", "code": "Left"},
+          "modifiers": [
+            {"type": "negate"}
+          ],
+          "consume": false
+        },
+        {
+          "id": 7,
+          "action": "PossessedMove",
+          "control": {"device": "keyboard", "code": "D"},
+          "consume": false
+        },
+        {
+          "id": 8,
+          "action": "PossessedMove",
+          "control": {"device": "keyboard", "code": "Right"},
+          "consume": false
+        },
+        {
+          "id": 9,
+          "action": "PossessedFire",
+          "control": {"device": "mouseButton", "code": "left"},
+          "consume": false
+        },
+        {
+          "id": 10,
+          "action": "PossessedWalk",
+          "control": {"device": "mouseButton", "code": "right"},
+          "consume": false
+        }
+      ]
+    }
+  ]
+}

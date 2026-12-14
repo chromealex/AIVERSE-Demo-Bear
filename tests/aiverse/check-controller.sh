@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Parity check of the C++ bear controller (taiga/native/core/Bear.cpp) against docs/world.js: the same scripted
-# input (script.mjs) drives both for 2 minutes per seed; positions must agree to 1e-3 m on every frame.
+# input (script.mjs) drives both for 2 minutes per seed; positions must agree to 1e-3 m on every frame, and a run
+# that saves and loads the controller and the world edits every 37 frames must equal the uninterrupted one.
 # Yaw may differ for a single frame at a knife edge of the detour planner (libm vs V8 last-bit rounding), so it
 # is compared with the same tolerance only where the positions agree. Usage: tests/aiverse/check-controller.sh [seeds]
 set -euo pipefail
@@ -11,6 +12,9 @@ fail=0
 for s in ${1:-1 2 3 4 5 6 7 8}; do
   SEED=$s node "$here/bear_js.mjs" 7200 > "$tmp/js.txt"
   SEED=$s "$tmp/bear" 7200 > "$tmp/cpp.txt"
+  # saves: saving and loading every 37 frames (mid-climb, mid-fall included) must not change a single digit
+  SEED=$s RESTORE_EVERY=37 "$tmp/bear" 7200 > "$tmp/restored.txt"
+  cmp -s "$tmp/cpp.txt" "$tmp/restored.txt" || { echo "seed $s: save / load changes the run"; fail=1; }
   python3 - "$tmp/js.txt" "$tmp/cpp.txt" "$s" <<'PY' || fail=1
 import sys
 a=[l.split() for l in open(sys.argv[1])]; b=[l.split() for l in open(sys.argv[2])]
