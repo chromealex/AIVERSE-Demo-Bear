@@ -16,16 +16,16 @@ int main(int argc, char** argv) {
     auto world = std::make_unique<geo::World>();
     auto c = std::make_unique<bear::Controller>();
     c->p.y = world->ground(0, 0);
-    // RESTORE_EVERY=n: every n frames save the controller and the world edits and continue in fresh objects
-    // (what a save / load does); the output must not change
+    // RESTORE_EVERY=n: every n frames save the controller, keep the stumps and fallen logs (in the game: entities)
+    // and continue in fresh objects rebuilt from them (what a save / load does); the output must not change
     const char* re = getenv("RESTORE_EVERY");
     const int every = re ? atoi(re) : 0;
     for (int f = 0; f < frames; f++) {
         if (every > 0 && f > 0 && f % every == 0) {
             const auto state = c->save();
-            const auto edits = world->edits();
             auto w2 = std::make_unique<geo::World>();
-            w2->replay(edits);
+            for (const auto& b : world->stumps()) w2->adoptStump(b);
+            for (const auto& b : world->fallen()) w2->adoptFallen(b);
             auto c2 = std::make_unique<bear::Controller>();
             if (!c2->load(*w2, state)) { fprintf(stderr, "load failed at frame %d\n", f); return 1; }
             world = std::move(w2); c = std::move(c2);

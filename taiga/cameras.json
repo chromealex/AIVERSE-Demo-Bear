@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "cameras": [
+    {
+      "id": 1,
+      "name": "Bear",
+      "camera": {
+        "fov": 0.8029,
+        "near": 0.05,
+        "far": 700
+      },
+      "rig": {
+        "mode": 7,
+        "offset": [
+          0,
+          0.86,
+          0
+        ],
+        "distance": 4.92
+      },
+      "shoulder": {
+        "headingResponse": 9,
+        "orbitSensitivity": 0.344,
+        "recenterAfter": 1.35,
+        "recenterResponse": 4.2,
+        "returnWhileMoving": true,
+        "pitch": 9.85,
+        "minPitch": -4.6,
+        "maxPitch": 49.8,
+        "minDistance": 0.6,
+        "radius": 0.2,
+        "pullIn": 40,
+        "pushOut": 5.6,
+        "pitchSensitivity": 0.229
+      }
+    }
+  ]
+}

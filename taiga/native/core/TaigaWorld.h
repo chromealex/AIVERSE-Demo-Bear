@@ -1,12 +1,14 @@
 // Shared helpers of the Тайга native modules: the world frame, the bear lookup and the shared C++ world.
 // The map is generated from docs/world.js (tools/aiverse/make_map.mjs): 800 x 800 cells, map cell (cx, cz) is original
 // world metres (kOriginX + cx, kOriginZ + cz); 1 cell = 1 m, heights in metres. The bear starts at world (0, 0).
-// taiga_core owns one taiga::Runtime per match: the C++ port of docs/world.js (geo::World: terrain surface, the
-// seeded trees / rocks / logs, stumps and fallen trees) and the bear controller. Other modules read it through
-// taiga::runtime(sim) for world queries in world metres (geo::World::near / clearance, geo::bankDistance, ...).
+// Forest objects and the bear's controller are ECS components (Components.h); taiga::terrain(sim) gives the terrain
+// queries of docs/world.js in world metres (geo::World::ground / footing / clearance, geo::bankDistance, ...).
 #pragma once
 #include "Bear.h"
 #include "World.h"
+#include "Components.h"
+#include <map>
+#include <tuple>
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
 #include <cmath>
@@ -59,21 +61,20 @@ inline constexpr const char* kKeys[] = {"swat", "interact", "call", "build", "la
 inline constexpr int kKeyCount = 10;
 inline std::string keyVar(const char* name) { return std::string("taiga_key_") + name; }
 
-// The shared world. Held by an ECS resource (copies share it: the game is single-player, no rollback).
-// Other modules may write rt->bear.p (x / z / yaw / phase / aligning: building jobs) and rt->lastX / lastZ directly.
-// Saves: taiga_core keeps the controller and the world edits in its NativeState every tick and rebuilds the
-// Runtime from it after a load (stateTick differs from the state's "tick").
-struct Runtime {
+// The terrain of docs/world.js (ground surface, frost, snow, river surge) and the obstacle index the bear collides
+// with, derived from the forest entities (Components.h). Held by an ECS resource (copies share it: single-player, no
+// rollback); never saved: taiga_core rebuilds it from the entities after a load (stamp differs from its NativeState
+// "tick"). Other modules read the terrain through taiga::terrain(sim) and find forest objects as entities.
+struct Terrain {
     geo::World world;
-    bear::Controller bear;
-    bool placed = false;
-    double lastX = 0, lastZ = 0;   // the Transform written last tick (map metres): other modules may push the bear
-    int64_t stateTick = -1;        // the tick this runtime last wrote into the NativeState
+    int64_t stamp = -1;
+    // after a rebuild: entities of generated objects whose patch is not indexed yet, by (patch i, j, seq)
+    std::map<std::tuple<int, int, int>, uint64_t> slots;
 };
-struct RuntimeHandle { std::shared_ptr<Runtime> rt; };
-inline Runtime* runtime(aiverse::Simulation& sim) {
-    auto* h = sim.world().resource<RuntimeHandle>();
-    return h ? h->rt.get() : nullptr;
+struct TerrainHandle { std::shared_ptr<Terrain> t; };
+inline geo::World* terrain(aiverse::Simulation& sim) {
+    auto* h = sim.world().resource<TerrainHandle>();
+    return h && h->t ? &h->t->world : nullptr;
 }
 
 inline double toMapX(double worldX) { return worldX - kOriginX; }
@@ -84,6 +85,7 @@ inline Real real(double v) { return aiverse::fromQ16(int64_t(std::llround(v * 65
 
 // world.js yaw (forward = (cos yaw, -sin yaw)) <-> engine Transform::yaw in turns (0 = +Z, 0.25 = +X)
 inline double yawToTurns(double yaw) { double t = (yaw + geo::kPi / 2) / (2 * geo::kPi); t -= std::floor(t); return t; }
+inline double turnsToYaw(double turns) { return turns * 2 * geo::kPi - geo::kPi / 2; }
 
 // Trigger variable (a missing variable reads as 0).
 inline double var(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
