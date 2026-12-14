@@ -8,7 +8,6 @@
 #include "World.h"
 #include "Components.h"
 #include <map>
-#include <tuple>
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
 #include <cmath>
@@ -62,14 +61,14 @@ inline constexpr int kKeyCount = 10;
 inline std::string keyVar(const char* name) { return std::string("taiga_key_") + name; }
 
 // The terrain of docs/world.js (ground surface, frost, snow, river surge) and the obstacle index the bear collides
-// with, derived from the forest entities (Components.h). Held by an ECS resource (copies share it: single-player, no
+// with, derived from the seeded generator and the forest entities (Components.h). Held by an ECS resource (copies share it: single-player, no
 // rollback); never saved: taiga_core rebuilds it from the entities after a load (stamp differs from its NativeState
 // "tick"). Other modules read the terrain through taiga::terrain(sim) and find forest objects as entities.
 struct Terrain {
     geo::World world;
     int64_t stamp = -1;
-    // after a rebuild: entities of generated objects whose patch is not indexed yet, by (patch i, j, seq)
-    std::map<std::tuple<int, int, int>, uint64_t> slots;
+    // after a rebuild: forest entities whose patch is not generated yet, by position key (taiga_core)
+    std::map<std::pair<int64_t, int64_t>, uint64_t> byPos;
 };
 struct TerrainHandle { std::shared_ptr<Terrain> t; };
 inline geo::World* terrain(aiverse::Simulation& sim) {
