@@ -62,6 +62,24 @@ async function profile(ms) {
   };
   top(self, 'self time'); top(total, 'inclusive time');
 }
+// What the browser's processes (GPU process above all) spend their time on: complete trace events by thread and name.
+async function gpuTrace(ms) {
+  await browser.startTracing(page, { categories: ['gpu', 'gpu.service', 'disabled-by-default-gpu.service', 'toplevel', 'viz', 'cc'] });
+  await new Promise((r) => setTimeout(r, ms));
+  const trace = JSON.parse((await browser.stopTracing()).toString());
+  const events = trace.traceEvents ?? trace;
+  const threads = new Map();
+  for (const e of events) if (e.ph === 'M' && e.name === 'thread_name') threads.set(`${e.pid}:${e.tid}`, e.args?.name ?? '?');
+  const sum = new Map();
+  for (const e of events) {
+    if (e.ph !== 'X' || !e.dur) continue;
+    const k = `${threads.get(`${e.pid}:${e.tid}`) ?? e.tid} | ${e.name}`;
+    const s = sum.get(k) ?? { ms: 0, n: 0 };
+    s.ms += e.dur / 1000; s.n++; sum.set(k, s);
+  }
+  console.log(`${stamp()} trace (ms over ${ms} ms, count):`);
+  for (const [k, v] of [...sum].sort((a, b) => b[1].ms - a[1].ms).slice(0, 50)) console.log(`  ${v.ms.toFixed(0).padStart(7)} ${String(v.n).padStart(6)}  ${k}`);
+}
 let last = null, slow = 0;
 for (let waited = 0; waited < seconds; waited += 5) {
   await new Promise((r) => setTimeout(r, 5000));
@@ -78,7 +96,7 @@ for (let waited = 0; waited < seconds; waited += 5) {
     break;
   }
   // under 1 frame a second for two probes in a row: the page crawls; profile it
-  if (last !== null && (process.env.FORCE_PROFILE || frames - last < 5) && ++slow >= 2) { await profile(25000); break; }
+  if (last !== null && (process.env.FORCE_PROFILE || frames - last < 5) && ++slow >= 2) { await profile(25000); await gpuTrace(20000).catch((e) => console.log(`trace failed: ${e.message}`)); break; }
   if (last !== null && frames - last >= 5) slow = 0;
   last = frames;
 }
