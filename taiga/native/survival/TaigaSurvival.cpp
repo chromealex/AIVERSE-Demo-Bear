@@ -101,7 +101,11 @@ constexpr const char* ice = "taiga_ice";
 constexpr const char* snowpack = "taiga_snowpack";
 }  // namespace hud
 
-int64_t& val(NativeState& s, const char* key) { return s.values[key]; }
+// Reads a value of the module's state; a key that was never written reads as 0 (no exceptions on the web build).
+int64_t get(const std::map<std::string, int64_t>& values, const char* key) {
+    const auto it = values.find(key);
+    return it == values.end() ? 0 : it->second;
+}
 
 class TaigaSurvival final : public NativeModule {
 public:
@@ -147,6 +151,16 @@ public:
         (void)sim;
     }
 
+    uint32_t hooks() const override { return kHookSpeed; }
+    // world.js: wading through a flooded bank slows the bear to 46 %; hibernation holds it still.
+    void unitSpeed(GameCore&, Simulation&, const NativeState& state, Entity e, Real&, Real& mul) const override {
+        const auto& v = state.values;
+        const auto bear = v.find(k::bear);
+        if (bear == v.end() || Entity::fromPacked(uint64_t(bear->second)) != e) return;
+        if (const auto f = v.find("flooded"); f != v.end() && f->second) mul = mul * Real::fromRatio(46, 100);
+        if (const auto s = v.find(k::sleepTicks); s != v.end() && s->second > 0) mul = Real{};
+    }
+
     bool scriptCommand(GameCore&, Simulation&, NativeState& state, const ScriptCommandDef& def, const Command&) const override {
         if (def.id != "den") return false;
         state.values[k::request] = 1;
@@ -157,7 +171,7 @@ public:
         auto& v = state.values;
         const i64 rate = sim.tickRate();
         const i64 tick = sim.tick();
-        Entity bear = Entity::fromPacked(uint64_t(v.at(k::bear)));
+        Entity bear = Entity::fromPacked(uint64_t(get(v, k::bear)));
         if (bear == kNullEntity || !sim.world().alive(bear)) {
             bear = taiga::findBear(game, sim);
             v[k::bear] = int64_t(bear.packed());
@@ -177,6 +191,7 @@ public:
         v[k::lastX] = c.x; v[k::lastZ] = c.z;
         if (c.moving && !v[k::lost]) v[k::started] = 1;
 
+        river(c);
         feed(c);
         year(c);
         den(c);
@@ -194,10 +209,10 @@ private:
     static void tell(Ctx& c, const std::string& text, float seconds = 3.f) {
         c.game.postMessage(c.sim, 1, text, {}, seconds);
     }
-    static bool sleeping(const Ctx& c) { return c.state.values.at(k::sleepTicks) > 0; }
+    static bool sleeping(const Ctx& c) { return get(c.state.values, k::sleepTicks) > 0; }
     static bool playing(const Ctx& c) {
         const auto& v = c.state.values;
-        return v.at(k::started) && !v.at(k::lost);
+        return get(v, k::started) && !get(v, k::lost);
     }
     static i64 skill(Ctx& c, const char* name) { return taiga::bus::get(c.game, c.sim, name).floorInt(); }
 
@@ -238,7 +253,7 @@ private:
     // ---- the year: world-calendar season clock, hibernation
     static YearState yearState(const NativeState& s) {
         const auto& v = s.values;
-        return {int(v.at(k::season)), v.at(k::seasonTicks), v.at(k::years), v.at(k::sleepTicks), v.at(k::home) != 0};
+        return {int(get(v, k::season)), get(v, k::seasonTicks), get(v, k::years), get(v, k::sleepTicks), get(v, k::home) != 0};
     }
     static YearSettings settings(const Ctx& c) { YearSettings s; s.tickRate = c.rate; return s; }
 
@@ -278,7 +293,7 @@ private:
                 if (id < 0) return;
                 for (Entity e : c.game.unitsOf(c.sim, 0, id))
                     if (const auto* t = c.sim.world().tryGet<Transform>(e)) {
-                        const i64 x = mm(t->pos.x) + v.at(k::originX), z = mm(t->pos.z) + v.at(k::originZ);
+                        const i64 x = mm(t->pos.x) + get(v, k::originX), z = mm(t->pos.z) + get(v, k::originZ);
                         if (hypotMm(x - c.x, z - c.z) < 14000) out.push_back({x, z});
                     }
             };
@@ -288,7 +303,7 @@ private:
         }
         i64 heightMm(i64 x, i64 z) const override {
             const auto& v = c.state.values;
-            Vec3 p; p.x = metres(x - v.at(k::originX)); p.z = metres(z - v.at(k::originZ));
+            Vec3 p; p.x = metres(x - get(v, k::originX)); p.z = metres(z - get(v, k::originZ));
             return mm(c.game.groundHeight(c.sim, p));
         }
         i64 bankMm(i64 x, i64 z) const override { return c.water.bankMm(x, z); }
@@ -305,11 +320,11 @@ private:
 
     static std::pair<i64, i64> target(const NativeState& s) {
         const auto& v = s.values;
-        return DenStage(v.at(k::stage)) == DenStage::Gather ? std::pair{v.at(k::grassX), v.at(k::grassZ)}
-                                                             : std::pair{v.at(k::workX), v.at(k::workZ)};
+        return DenStage(get(v, k::stage)) == DenStage::Gather ? std::pair{get(v, k::grassX), get(v, k::grassZ)}
+                                                             : std::pair{get(v, k::workX), get(v, k::workZ)};
     }
     static i64 reach(const NativeState& s) {
-        switch (DenStage(s.values.at(k::stage))) {
+        switch (DenStage(get(s.values, k::stage))) {
             case DenStage::Gather: return kGrassReachMm;
             case DenStage::Home: return kHomeReachMm;
             default: return kDenReachMm;
@@ -358,7 +373,6 @@ private:
                     else if (v[k::food] < required) tell(c, "Для спячки нужно " + std::to_string((required + 999) / 1000) + "% сытости");
                     else {
                         v[k::sleepTicks] = seconds(31, c.rate);
-                        c.game.addBuff(c.sim, c.bear, Stat::Speed, Real{}, Real{}, ratio(31, 10));
                         tell(c, "Медведь засыпает до весны");
                     }
                 } else {
@@ -407,7 +421,57 @@ private:
         }
     }
 
-    // ---- salmon: one renewable node per fish, river ice hides them, the moving bear catches them
+    // ---- the river: flood surge (events.js: world.surge = .42 * smooth(0,20,t) * smooth(0,23,left) while a flood runs)
+    static constexpr i64 kWaterLevelMm = 480;   // world.js water
+    static i64 surgeMm(Ctx& c) {
+        namespace bus = taiga::bus;
+        if (bus::get(c.game, c.sim, bus::kIncident).floorInt() != bus::kIncidentFlood) return 0;
+        const i64 t = mm(bus::get(c.game, c.sim, bus::kIncidentTime)), left = mm(bus::get(c.game, c.sim, bus::kIncidentLeft));
+        return 420 * smoothMilli(0, 20000, t) / 1000 * smoothMilli(0, 23000, left) / 1000;
+    }
+    static i64 groundMm(Ctx& c, i64 x, i64 z) {
+        const auto& v = c.state.values;
+        Vec3 p; p.x = metres(x - get(v, k::originX)); p.z = metres(z - get(v, k::originZ));
+        return mm(c.game.groundHeight(c.sim, p));
+    }
+    // world.js flooded(): low banks under the raised water.
+    static bool flooded(Ctx& c, i64 surge, i64 x, i64 z) {
+        return surge > 0 && c.water.bankMm(x, z) < 3400 && groundMm(c, x, z) < kWaterLevelMm + surge;
+    }
+    static void river(Ctx& c) {
+        auto& v = c.state.values;
+        v["surge"] = surgeMm(c);
+        v["flooded"] = flooded(c, v["surge"], c.x, c.z);
+    }
+
+    // ---- salmon: one renewable node per fish, river ice hides them, the moving bear catches them.
+    // Slots 0..28 are the resident fish (setup), 29..48 the migrating shoal of a salmon run (wildlife.js addShoal).
+    static constexpr size_t kResident = 29, kShoal = 20;
+    static bool deep(const Ctx& c, i64 x, i64 z) { return c.water.bankMm(x, z) < -300; }
+
+    // Where fish i swims next (one waypoint a second): circles round its pool where the water allows
+    // (ids < 13 in the JS game), otherwise bursts back and forth along the channel; the shoal runs upstream (-z).
+    static std::pair<i64, i64> waypoint(const Ctx& c, size_t i, i64 ax, i64 az, i64 fz, i64 second) {
+        if (i >= kResident) {
+            const i64 lane = i64((i - kResident) % 4) * 810 - 1215;
+            const i64 nz = fz - 2350;
+            if (deep(c, ax + lane, nz)) return {ax + lane, nz};
+            return {ax + lane, az};   // wrap behind the player, as the JS shoal does
+        }
+        const i64 r = 2200 + i64(i % 4) * 780, step = (second + i64(i) * 3) % 8;
+        bool ring = true;
+        for (int q = 0; q < 8 && ring; ++q) {
+            const Dir d = direction(q * 4);
+            ring = deep(c, ax + d.dx * r / 1000, az + d.dz * r * 78 / 100000);
+        }
+        if (ring) {
+            const Dir d = direction(int(step) * 4);
+            return {ax + d.dx * r / 1000, az + d.dz * r * 78 / 100000};
+        }
+        const i64 dz = (second + i64(i)) % 2 ? 3000 : -3000;
+        return deep(c, ax, az + dz) ? std::pair{ax + 1110 * sinMilli(second * 510 + i64(i) * 3130) / 1000, az + dz} : std::pair{ax, az};
+    }
+
     static void salmon(Ctx& c) {
         auto& v = c.state.values;
         auto& a = c.state.arrays;
@@ -416,11 +480,40 @@ private:
         const int type = c.game.rules().findType("salmon");
         const Climate cl = climate(yearState(c.state), settings(c));
         const bool run = taiga::bus::get(c.game, c.sim, taiga::bus::kIncident).floorInt() == taiga::bus::kIncidentSalmon;
+        if (xs.size() < kResident + kShoal) {   // grow old states to the full table (shoal slots start empty)
+            const size_t n = kResident + kShoal;
+            xs.resize(n, 0); zs.resize(n, 0); fr.resize(n, 1000);
+            ent.resize(n, int64_t(kNullEntity.packed())); amount.resize(n, 0); depleted.resize(n, -1);
+        }
+        // A salmon run brings a shoal into the river near the bear (within 34 m), it leaves when the run ends.
+        if (run && !v["shoal"]) {
+            std::vector<std::pair<i64, std::pair<i64, i64>>> cells;
+            for (i64 dz = -34000; dz <= 34000; dz += 1000)
+                for (i64 dx = -34000; dx <= 34000; dx += 1000) {
+                    const i64 x = c.x + dx, z = c.z + dz;
+                    if (c.water.bankMm(x, z) <= -1000) cells.push_back({hypotMm(dx, dz), {c.water.centreXMm(c.water.cellX(x)), c.water.centreZMm(c.water.cellZ(z))}});
+                }
+            std::stable_sort(cells.begin(), cells.end(), [](const auto& l, const auto& r) { return l.first < r.first; });
+            size_t slot = kResident;
+            for (const auto& [d, p] : cells) {
+                if (slot >= kResident + kShoal) break;
+                bool near = false;
+                for (size_t j = kResident; j < slot; ++j) near = near || hypotMm(xs[j] - p.first, zs[j] - p.second) < 2500;
+                if (near) continue;
+                xs[slot] = p.first; zs[slot] = p.second; fr[slot] = freezePointMilli(-c.water.bankMm(p.first, p.second), 0);
+                amount[slot] = 1; depleted[slot] = -1; ++slot;
+            }
+            v["shoal"] = 1;
+        } else if (!run && v["shoal"]) {
+            for (size_t i = kResident; i < xs.size(); ++i) amount[i] = 0;
+            v["shoal"] = 0;
+        }
 
-        // Ecology resource step: harvests of this tick, then regrowth after the cooldown.
+        // Ecology resource step: harvests of this tick, then regrowth after the cooldown (shoal fish do not regrow).
         mech::EcologyResourceState nodes;
         for (size_t i = 0; i < xs.size(); ++i) {
             auto n = fishNode(i64(i) + 1, c.rate);
+            if (i >= kResident) n.regrowPerPeriod = 0;
             n.amount = amount[i]; n.depletedAt = depleted[i];
             mech::ecologyAddResource(nodes, n);
         }
@@ -428,14 +521,17 @@ private:
         mech::EcologyResourceInput input;
 
         const i64 hx = v[k::headX], hz = v[k::headZ];
+        const i64 surge = v["surge"];
         const bool canFish = playing(c) && !sleeping(c) && c.moving && v[k::mealUntil] <= c.tick && v[k::job] == 0
                              && !taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting)
-                             && (v[k::food] <= kFullMilli || v[k::fish] == 0)
-                             && c.water.bankMm(c.x, c.z) <= 940;
+                             && (v[k::food] <= kFullMilli || v[k::fish] == 0 || taiga::bus::flag(c.game, c.sim, taiga::bus::kSharing))
+                             && (c.water.bankMm(c.x, c.z) <= 940 || v["flooded"]);
+        const i64 second = c.tick / c.rate;
         int caught = -1;
+        i64 nearest = 31000, nearX = 0, nearZ = 0;
         for (size_t i = 0; i < xs.size(); ++i) {
             const i64 iceHere = iceMilli(cl.ice, c.water.bankMm(xs[i], zs[i]), fr[i]);
-            const bool visible = amount[i] > 0 && fishVisible(iceHere);
+            const bool visible = amount[i] > 0 && fishVisible(iceHere) && groundMm(c, xs[i], zs[i]) < kWaterLevelMm + surge - 180;
             Entity e = Entity::fromPacked(uint64_t(ent[i]));
             const bool alive = e != kNullEntity && c.sim.world().alive(e);
             if (visible && !alive && type >= 0) {
@@ -443,24 +539,31 @@ private:
                 p.y = c.game.groundHeight(c.sim, p);
                 e = c.game.spawn(c.sim, uint16_t(type), 0, p);
                 ent[i] = int64_t(e.packed());
-                // Swim back and forth along the river: patrol to the next deep cell along z.
-                Vec3 q = p; q.z = p.z + Real::fromInt((i % 2) ? 3 : -3);
-                if (c.water.bankMm(xs[i], zs[i] + ((i % 2) ? 3000 : -3000)) < -500) c.game.orderUnits(c.sim, {e}, kCmdPatrol, q);
             } else if (!visible && alive) {
                 if (auto* u = c.sim.world().tryGet<Unit>(e)) u->hp = Real{};
                 ent[i] = int64_t(kNullEntity.packed());
             }
-            if (!visible || caught >= 0 || !canFish || !alive) continue;
+            if (!visible || e == kNullEntity || !c.sim.world().alive(e)) continue;
             const auto* t = c.sim.world().tryGet<Transform>(e);
             if (!t) continue;
             const i64 fishX = mm(t->pos.x) + v[k::originX], fishZ = mm(t->pos.z) + v[k::originZ];
+            if ((c.tick + i64(i)) % c.rate == 0) {
+                const auto [wx, wz] = waypoint(c, i, xs[i], zs[i], fishZ, second);
+                Vec3 q; q.x = metres(wx - v[k::originX]); q.z = metres(wz - v[k::originZ]);
+                c.game.orderUnits(c.sim, {e}, kCmdMove, q);
+            }
+            const i64 d = hypotMm(fishX - c.x, fishZ - c.z);
+            if (d < nearest) { nearest = d; nearX = fishX; nearZ = fishZ; }
+            if (caught >= 0 || !canFish) continue;
             if (!inSwipe(c.x, c.z, hx, hz, fishX, fishZ, skill(c, taiga::bus::kSkillHunting))) continue;
             const i64 midX = (c.x * 3 + fishX * 7) / 10, midZ = (c.z * 3 + fishZ * 7) / 10;
             if (iceMilli(cl.ice, c.water.bankMm(midX, midZ), freezePointMilli(-c.water.bankMm(midX, midZ), 0)) > 240) continue;
             caught = int(i);
             input.harvests.push_back({i64(i) + 1, 1, 1});
         }
-        if (const auto report = mech::stepEcologyResources(nodes, c.tick, input)) {
+        v["fishNear"] = nearest < 31000;
+        v["fishNearX"] = nearX; v["fishNearZ"] = nearZ;
+        if (mech::stepEcologyResources(nodes, c.tick, input)) {
             v[k::fishTick] = c.tick;
             for (size_t i = 0; i < xs.size(); ++i) {
                 const auto& n = nodes.nodes.at(i64(i) + 1);
@@ -504,6 +607,10 @@ private:
         set(bus::kSleeping, sleeping(c));
         set(bus::kWinter, v[k::season] == kWinter);
         set(bus::kFish, v[k::fish]);
+        set(bus::kFishNear, v["fishNear"]);
+        setMilli(bus::kFishNearX, v["fishNearX"] - v[k::originX]); setMilli(bus::kFishNearZ, v["fishNearZ"] - v[k::originZ]);
+        setMilli(bus::kSurge, v["surge"]);
+        set(bus::kFlooded, v["flooded"]);
         set(bus::kStarted, v[k::started]);
         set(bus::kLost, v[k::lost]);
         setMilli(bus::kFoodOverflow, v[k::overflow]);

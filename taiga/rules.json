@@ -74,7 +74,7 @@
       }
     },
 
-    "salmon": {"name": "Лосось", "health": {"max": 1}, "selectable": false, "move": {"speed": 0.6, "radius": 0.15},
+    "salmon": {"name": "Лосось", "health": {"max": 1}, "selectable": false, "move": {"speed": 2.0, "radius": 0.15},
                "view": {"model": "models/salmon.glb", "height": 0.18, "forward": "+z", "turnSpeed": 4,
                         "procedural": [{"type": "pulse", "amp": 0.06, "freq": 1.6, "when": "idle"}, {"type": "pulse", "amp": 0.04, "freq": 3, "when": "moving"}]}},
     "den":    {"name": "Берлога", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false, "health": {"max": 1},
