@@ -54,9 +54,11 @@ int main(int argc, char** argv) {
         namespace sv = taiga::survival;
         auto& w = sim->world();
         const auto denOf = [&]() -> const sv::Den* {
-            const auto* sw = w.resource<sv::SurvivalWorld>();
-            return sw && w.alive(sw->den) ? w.tryGet<sv::Den>(sw->den) : nullptr;
+            const sv::Den* den = nullptr;
+            w.each<sv::Den>([&](Entity, sv::Den& d) { den = &d; });
+            return den;
         };
+        const auto bearOf = [&] { return taiga::findBear(*game, *sim); };
         // den: B at the start (taiga_key_build), else try spots east along the start row until one takes;
         // the scripted walk, then 7.2 s of digging moves the den to the grass stage
         {
@@ -70,8 +72,7 @@ int main(int argc, char** argv) {
             }
             CHECK(stageOf() == 1, "a den site found (stage %lld)", (long long)stageOf());
             const auto* d = denOf();
-            const auto* sw = w.resource<sv::SurvivalWorld>();
-            if (d && sw) std::printf("den at %.2f %.2f, job %d\n", d->x / 1000.0, d->z / 1000.0, int(w.get<sv::DenJob>(sw->bear).state));
+            if (d) std::printf("den at %.2f %.2f, job %d\n", d->x / 1000.0, d->z / 1000.0, int(w.get<sv::DenJob>(bearOf()).state));
             double maxDig = 0;
             for (int i = 0; i < 20 * 12; ++i) {
                 sim->step();
@@ -104,8 +105,9 @@ int main(int argc, char** argv) {
         }
         const int ticks = 20 * 780;
         for (int i = 0; i < ticks; ++i) {
-            w.resource<sv::Year>()->started = true;
-            if (auto* sat = w.tryGet<sv::Satiety>(w.resource<sv::SurvivalWorld>()->bear)) sat->body.bodies.at(sv::kBearBody).hunger = 90000;
+            const Entity bear = bearOf();
+            if (auto* trail = w.tryGet<sv::Trail>(bear)) trail->started = true;
+            if (auto* sat = w.tryGet<sv::Satiety>(bear)) sat->body.bodies.at(sv::kBearBody).hunger = 90000;
             sim->step();
             if (i % 2000 == 0)
                 std::printf("t=%d meal=%.3f cold=%.3f snow=%.3f surge=%.3f\n", i,
@@ -155,7 +157,7 @@ int main(int argc, char** argv) {
         CHECK(copy->deserialize(bytes, &loadErr), "load: %s", loadErr.c_str());
         CHECK(copy->checksum() == before, "checksum after load %llx vs %llx", (unsigned long long)copy->checksum(), (unsigned long long)before);
         const auto* y2 = copy->world().resource<sv::Year>();
-        CHECK(y2 && y2->season == w.resource<sv::Year>()->season && y2->started, "Year resource restored");
+        CHECK(y2 && y2->season == w.resource<sv::Year>()->season && y2->years == w.resource<sv::Year>()->years, "Year resource restored");
 
     } catch (const std::exception& e) {
         std::printf("EXCEPTION %s\n", e.what());

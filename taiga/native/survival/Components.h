@@ -14,58 +14,38 @@ namespace taiga::survival {
 using aiverse::Archive;
 using aiverse::Entity;
 
-// World resource: where the module's map sits and which entities it works with.
-struct SurvivalWorld {
-    i64 originX = 0, originZ = 0;   // world mm of map cell (0, 0)
-    Entity bear{}, den{};           // the bear (rules topDown hero), the den mound once placed
-    bool seeded = false;            // the resident salmon were spawned
-};
-inline void io(Archive& a, SurvivalWorld& x) { a(x.originX, x.originZ, x.bear, x.den, x.seeded); }
-
-// World resource: the year of seasons.js (world-calendar clock) and the run of the game.
+// The one global singleton: the year of seasons.js (world-calendar clock). Everything else is on entities: the
+// bear (Satiety, Trail, Hibernation, DenJob), the den mound (Den), every salmon (Salmon, EcologyResourceNode); the
+// flood level is NEREID's map water rise, snow and ice are PHYSIS.
 struct Year {
     int32_t season = kAutumn;
     i64 seasonTicks = 0, years = 0;
-    i64 sleepTicks = 0;             // hibernation left
-    bool home = false;              // the den is finished
-    bool started = false;           // the bear has moved: the calendar runs
-    int32_t lost = 0;               // 0 playing, 1 starved, 2 winter without a den
-    bool lostTold = false;
 };
-inline void io(Archive& a, Year& x) { a(x.season, x.seasonTicks, x.years, x.sleepTicks, x.home, x.started, x.lost, x.lostTold); }
+inline void io(Archive& a, Year& x) { a(x.season, x.seasonTicks, x.years); }
 
-// World resource: the river (events.js flood surge), the salmon-run shoal, the ecology step and the hunt handshake
-// with stage 3, the snow/ice last written to PHYSIS and the terrain cover rows written so far.
-struct River {
-    i64 surge = 0;                  // mm
-    bool flooded = false;           // the bear stands on a flooded bank
-    bool shoal = false;             // the shoal of a salmon run is in the river
-    i64 fishTick = 0;               // last stepEcologyResources tick
-    i64 held = 0, bitten = 0;       // stage 3: packed id + 1 of the salmon in the jaws / bitten
-    bool fishNear = false;
-    i64 nearX = 0, nearZ = 0;
-    i64 physisSnow = -1, physisIce = -1;   // milli
-    i64 coverRow = 0;
-};
-inline void io(Archive& a, River& x) {
-    a(x.surge, x.flooded, x.shoal, x.fishTick, x.held, x.bitten, x.fishNear, x.nearX, x.nearZ, x.physisSnow, x.physisIce, x.coverRow);
-}
-
-// On the bear: satiety (survival-ecology body kBearBody, hunger = the food meter 0..100000), meals, salmon caught.
+// On the bear: satiety (survival-ecology body kBearBody, hunger = the food meter 0..100000), meals, salmon caught,
+// and how the bear's run ended (0 playing, 1 starved, 2 winter without a den).
 struct Satiety {
     mech::SurvivalState body;
     i64 overflow = 0;               // milli %, cumulative
     i64 mealUntil = 0;              // tick
     i64 fish = 0;
+    int32_t lost = 0;
+    bool lostTold = false;
 };
-inline void io(Archive& a, Satiety& x) { a(x.body, x.overflow, x.mealUntil, x.fish); }
+inline void io(Archive& a, Satiety& x) { a(x.body, x.overflow, x.mealUntil, x.fish, x.lost, x.lostTold); }
 
-// On the bear: its track a tick ago and its last heading while moving.
+// On the bear: its track a tick ago, its last heading while moving, whether it has moved at all (the calendar runs
+// from then on) and whether it wades through a flooded bank.
 struct Trail {
     i64 lastX = 0, lastZ = 0, headX = 0, headZ = 0;
-    bool moving = false;
+    bool moving = false, started = false, wading = false;
 };
-inline void io(Archive& a, Trail& x) { a(x.lastX, x.lastZ, x.headX, x.headZ, x.moving); }
+inline void io(Archive& a, Trail& x) { a(x.lastX, x.lastZ, x.headX, x.headZ, x.moving, x.started, x.wading); }
+
+// On the bear: hibernation left (ticks).
+struct Hibernation { i64 sleepTicks = 0; };
+inline void io(Archive& a, Hibernation& x) { a(x.sleepTicks); }
 
 // A leg of the scripted den walk (den.js job), micro units.
 struct DenLeg { i64 x = 0, z = 0, endX = 0, endZ = 0, yaw = 0, angle = 0, duration = 0; };
@@ -92,18 +72,21 @@ struct Den {
     i64 dig = 0, collection = 0, lining = 0;   // micro 0..1e6
     i64 strokes = 0, scoops = 0;
     i64 shared = 0;                 // last den key given to stage 1's world
+    bool home() const { return stage == int32_t(DenStage::Home); }
 };
 inline void io(Archive& a, Den& x) {
     a(x.stage, x.x, x.y, x.z, x.workX, x.workZ, x.grassX, x.grassZ, x.yaw, x.roots, x.dig, x.collection, x.lining, x.strokes, x.scoops, x.shared);
 }
 
 // On each salmon (rules type "salmon"), next to its mech::EcologyResourceNode: its pool and freezing point.
-// Slots 0..28 are the resident fish, 29..48 the shoal of a salmon run.
+// Slots 0..28 are the resident fish, 29..48 the shoal of a salmon run (`active` while the run lasts). `held`: in the
+// bear's jaws (stage 3's hunt), `bitten`: the bite came (counted), the release then hides it and starts its cooldown.
 struct Salmon {
     int32_t slot = 0;
     i64 anchorX = 0, anchorZ = 0;
     i64 freeze = 1000;              // milli
+    bool active = true, held = false, bitten = false;
 };
-inline void io(Archive& a, Salmon& x) { a(x.slot, x.anchorX, x.anchorZ, x.freeze); }
+inline void io(Archive& a, Salmon& x) { a(x.slot, x.anchorX, x.anchorZ, x.freeze, x.active, x.held, x.bitten); }
 
 }  // namespace taiga::survival
