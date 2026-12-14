@@ -38,7 +38,8 @@ jobs:
         run: tools/aiverse/build-web.sh build/aiverse-site
       - name: Smoke test (headless Chromium)
         run: |
-          npm install --no-save playwright && npx playwright install --with-deps chromium
+          # Playwright 1.63 (headless shell 1243): under 1.66 (Chrome 160) the page stopped producing frames after the first two
+          npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
           node third_party/aiverse/platform/web/smoke.mjs build/aiverse-web build/smoke 40 "map=0"
       - name: Smoke console (on failure)
         if: failure()
