@@ -22,8 +22,9 @@ struct Trip {
     int32_t trail = -1;          // -1 none, 0 falls, 1 marsh, 2 stag, 3 ice (Expeditions.h trails())
     int32_t stage = 0;           // quest stage of the route
     int64_t count = 0;           // expeditions finished in total
-    aiverse::Real x{}, z{};      // where the route leads now, map metres (while trail >= 0)
-    friend void io(aiverse::Archive& a, Trip& v) { a(v.trail, v.stage, v.count, v.x, v.z); }
+    aiverse::Real x{}, z{};      // where the route leads now (destination, then home), map metres (while trail >= 0)
+    aiverse::Real goalX{}, goalZ{};   // the trail's destination (journeys.js trip q), map metres (while trail >= 0)
+    friend void io(aiverse::Archive& a, Trip& v) { a(v.trail, v.stage, v.count, v.x, v.z, v.goalX, v.goalZ); }
 };
 
 struct HuntArea {

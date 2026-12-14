@@ -320,8 +320,10 @@ private:
         trip->stage = now.active ? int32_t(t::stageOf(j.atlas)) : 0;
         trip->count = 0;
         for (auto c : j.atlas.counts) trip->count += c;
-        trip->x = trip->z = Real{};
+        trip->x = trip->z = trip->goalX = trip->goalZ = Real{};
         if (now.active) {
+            const Vec3 goal = frame.toMap(now.x, now.z);
+            trip->goalX = goal.x; trip->goalZ = goal.z;
             const auto r = t::route(j.atlas, {me.x, me.z, Real{}, false, false});
             const Vec3 at = frame.toMap(r.at.x, r.at.z);
             trip->x = at.x; trip->z = at.z;
