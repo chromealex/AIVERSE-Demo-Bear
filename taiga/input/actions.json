@@ -40,7 +40,17 @@
     {"name": "PlanetNextBody", "type": "bool"},
     {"name": "PossessedMove", "type": "axis2D"},
     {"name": "PossessedFire", "type": "bool"},
-    {"name": "PossessedWalk", "type": "bool"}
+    {"name": "PossessedWalk", "type": "bool"},
+    {"name": "TaigaSwat", "type": "bool"},
+    {"name": "TaigaInteract", "type": "bool"},
+    {"name": "TaigaCall", "type": "bool"},
+    {"name": "TaigaBuild", "type": "bool"},
+    {"name": "TaigaLabor", "type": "bool"},
+    {"name": "TaigaPlan", "type": "bool"},
+    {"name": "TaigaTown", "type": "bool"},
+    {"name": "TaigaJournal", "type": "bool"},
+    {"name": "TaigaExpeditions", "type": "bool"},
+    {"name": "TaigaTrack", "type": "bool"}
   ],
   "contexts": [
     {
@@ -320,27 +330,9 @@
           "consume": false
         },
         {
-          "id": 12,
-          "action": "TopDownEnter",
-          "control": {"device": "keyboard", "code": "F"},
-          "triggers": [
-            {"type": "pressed"}
-          ],
-          "consume": false
-        },
-        {
           "id": 13,
           "action": "TopDownEnter",
           "control": {"device": "keyboard", "code": "Enter"},
-          "triggers": [
-            {"type": "pressed"}
-          ],
-          "consume": false
-        },
-        {
-          "id": 14,
-          "action": "TopDownWeaponNext",
-          "control": {"device": "keyboard", "code": "X"},
           "triggers": [
             {"type": "pressed"}
           ],
@@ -459,6 +451,96 @@
             {"type": "chord", "action": "TopDownOrbitHold"}
           ],
           "consume": false
+        },
+        {
+          "id": 28,
+          "action": "TaigaSwat",
+          "control": {"device": "keyboard", "code": "E"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 29,
+          "action": "TaigaInteract",
+          "control": {"device": "keyboard", "code": "F"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 30,
+          "action": "TaigaCall",
+          "control": {"device": "keyboard", "code": "H"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 31,
+          "action": "TaigaBuild",
+          "control": {"device": "keyboard", "code": "B"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 32,
+          "action": "TaigaLabor",
+          "control": {"device": "keyboard", "code": "G"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 33,
+          "action": "TaigaPlan",
+          "control": {"device": "keyboard", "code": "V"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 34,
+          "action": "TaigaTown",
+          "control": {"device": "keyboard", "code": "M"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 35,
+          "action": "TaigaJournal",
+          "control": {"device": "keyboard", "code": "J"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 36,
+          "action": "TaigaExpeditions",
+          "control": {"device": "keyboard", "code": "X"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
+        },
+        {
+          "id": 37,
+          "action": "TaigaTrack",
+          "control": {"device": "keyboard", "code": "N"},
+          "triggers": [
+            {"type": "pressed"}
+          ],
+          "consume": true
         }
       ]
     },

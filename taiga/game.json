@@ -35,12 +35,11 @@
         0.82
       ],
       "renderer": "nereid",
-      "levelVar": "taiga_surge",
-      "levelMax": 0.45
+      "floodMax": 0.45
     },
     "cover": {
       "field": "snow_line",
-      "var": "taiga_snow",
+      "level": "physis",
       "range": 1,
       "band": [
         -0.04,
@@ -56,7 +55,7 @@
       "specular": 0.06,
       "ice": {
         "field": "ice_edge",
-        "var": "taiga_cold",
+        "level": "physis",
         "range": 1.27,
         "band": [
           -0.059,
@@ -122,13 +121,56 @@
       "focusLift": 0.86
     },
     "stick": "screen",
-    "buttons": [
+    "moduleActions": [
       {
-        "ability": "den",
-        "key": "B",
-        "anchor": [1, 1],
-        "offset": [-150, -80],
-        "radius": 30
+        "action": "TaigaSwat",
+        "command": 32768,
+        "param": 0
+      },
+      {
+        "action": "TaigaInteract",
+        "command": 32768,
+        "param": 1
+      },
+      {
+        "action": "TaigaCall",
+        "command": 32768,
+        "param": 2
+      },
+      {
+        "action": "TaigaBuild",
+        "command": 32768,
+        "param": 3
+      },
+      {
+        "action": "TaigaLabor",
+        "command": 32768,
+        "param": 4
+      },
+      {
+        "action": "TaigaPlan",
+        "command": 32768,
+        "param": 5
+      },
+      {
+        "action": "TaigaTown",
+        "command": 32768,
+        "param": 6
+      },
+      {
+        "action": "TaigaJournal",
+        "command": 32768,
+        "param": 7
+      },
+      {
+        "action": "TaigaExpeditions",
+        "command": 32768,
+        "param": 8
+      },
+      {
+        "action": "TaigaTrack",
+        "command": 32768,
+        "param": 9
       }
     ]
   }
