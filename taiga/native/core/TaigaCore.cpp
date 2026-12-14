@@ -7,16 +7,20 @@
 //     a Transform moved by another module since the last tick (a push, a hit) is taken over by the controller.
 //   - Forest: when a patch (16 m) of the seeded world is generated (the bear comes within kSpawnPatches of it, or a
 //     collision query reaches it) each of its trees, rocks and logs becomes an entity (Components.h): a unit of its
-//     forest type, posed with AuthoredPose, drawn and hashed by the engine, with taiga::Obstacle for its shape. A broken
-//     trunk turns its entity into a stump entity, a landed trunk becomes a log entity.
-//   - Saves: entities and taiga::BearMotion are persistent; after a load the obstacle index of the terrain resource is
-//     rebuilt from the entities and the controller continues from its record, bit exact.
+//     forest type with AuthoredPose and the engine's ColliderShape, drawn and hashed by the engine. A broken trunk turns
+//     its entity into a stump entity, a landed trunk becomes a log entity.
+//   - Saves: the entities and taiga::BearMotion are persistent. After a load the bear's obstacle index is rebuilt from
+//     the generator (exact world.js blocks) and the entities: stumps by type and position, felled trunks from the
+//     NativeState array "fallen" (entity, tree x, z, fall direction dx, dz as bit patterns, in landing order: the
+//     engine's fixed-point Transform cannot hold world.js doubles). The controller continues from its record, bit exact.
 #include "TaigaWorld.h"
+#include "engine/game/ColliderShape.h"
 #include "engine/game/Components.h"
 #include "engine/game/DirectControl.h"
 #include "engine/sim/CommonComponents.h"
 #include <cmath>
 #include <algorithm>
+#include <bit>
 #include <memory>
 #include <stdexcept>
 
@@ -70,48 +74,41 @@ public:
         state.values["stickYaw"] = q16(config.getFx("stickYaw", Real{}));   // degrees: game.json topDown.camera.yaw
         state.values[taiga::kStateBear] = int64_t(kNullEntity.packed());
         state.values["tick"] = -1;
-        state.values["fallen"] = 0;   // trunks landed so far (seq of the next one)
         // the bear's AuthoredPose (height, tilt) and the forest's are added at run time: saves must carry them
         // (GameCore registers the component only for maps that author poses)
         PersistentEcsRegistry::ComponentValue probe;
         if (!sim.persistentEcs().componentDefault("game.authored_pose", probe))
             sim.registerPersistentComponent<AuthoredPose>("game.authored_pose", 1);
-        if (!sim.persistentEcs().componentDefault("taiga.obstacle", probe)) {
-            sim.registerPersistentComponent<taiga::Obstacle>("taiga.obstacle", 1);
-            sim.registerPersistentComponent<taiga::BrokenTree>("taiga.broken_tree", 1);
+        registerColliderShape(sim);
+        if (!sim.persistentEcs().componentDefault("taiga.bear_motion", probe))
             sim.registerPersistentComponent<taiga::BearMotion>("taiga.bear_motion", 1);
-        }
     }
 
-    // The terrain resource; after a load (or in a fresh simulation from a save) its obstacle index no longer matches
-    // the entities: rebuild it from them.
-    static taiga::Terrain& terrain(Simulation& sim, const NativeState& state) {
+    static uint64_t bits(double v) { return std::bit_cast<uint64_t>(v); }
+    static double unbits(int64_t v) { return std::bit_cast<double>(uint64_t(v)); }
+    static std::pair<int64_t, int64_t> posKey(double mapX, double mapZ) { return {std::llround(mapX * 64), std::llround(mapZ * 64)}; }
+
+    // The terrain resource. After a load (or in a fresh simulation from a save) its obstacle index no longer matches the
+    // entities: it is rebuilt (Forest::rebuild) in the tick.
+    static taiga::Terrain& terrain(Simulation& sim, const NativeState& state, bool& fresh) {
         auto* h = sim.world().resource<taiga::TerrainHandle>();
         if (!h) h = &sim.world().setResource<taiga::TerrainHandle>(taiga::TerrainHandle{});
         const int64_t tick = state.values.count("tick") ? state.values.at("tick") : -1;
+        fresh = false;
         if (h->t && h->t->stamp == tick) return *h->t;
-        auto t = std::make_shared<taiga::Terrain>();
-        std::vector<std::pair<int32_t, taiga::geo::Block>> fallen;
-        sim.world().each<taiga::Obstacle>([&](Entity e, taiga::Obstacle& o) {
-            taiga::geo::Block b = o.shape;
-            b.id = e.packed();
-            if (o.group == taiga::Obstacle::kFallen) { fallen.push_back({o.seq, b}); return; }
-            t->slots[{o.i, o.j, o.seq}] = e.packed();
-            if (sim.world().has<taiga::BrokenTree>(e)) t->world.adoptStump(b);
-        });
-        std::sort(fallen.begin(), fallen.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (const auto& [seq, b] : fallen) t->world.adoptFallen(b);
-        t->stamp = tick;
         // a controller still pointing into the old index continues from its record
         sim.world().each<taiga::BearMotion>([&](Entity, taiga::BearMotion& m) { if (m.pending.empty() && m.placed) m.pending = m.ctl.save(); });
-        h->t = t;
-        return *t;
+        h->t = std::make_shared<taiga::Terrain>();
+        h->t->stamp = tick;
+        fresh = true;
+        return *h->t;
     }
 
     // Entities of the forest objects (Components.h), posed like world.js: base height of the block, size from the block.
     struct Forest {
         GameCore& game; Simulation& sim; NativeState& state; taiga::Terrain& terrain;
         uint16_t type(int i) const { return uint16_t(state.values.at(std::string("type_") + kTypes[i])); }
+        bool forest(uint16_t t) const { for (int i = 0; i < kBodyTypes; i++) if (type(i) == t) return true; return false; }
         Entity put(int t, double x, double y, double z, double fx, double fz, double sx, double sy, double sz, double rotZ = 0) {
             const double mx = taiga::toMapX(x), mz = taiga::toMapZ(z);
             if (mx < 1 || mz < 1 || mx > taiga::kMapSize - 1 || mz > taiga::kMapSize - 1) return kNullEntity;   // off the map
@@ -128,6 +125,20 @@ public:
             return e;
         }
         Entity spawn(const taiga::geo::Block& ob) {
+            const Entity e = pose(ob);
+            if (e == kNullEntity) return e;
+            ColliderShape c;   // the block's collision shape for other modules (the bear uses the exact block)
+            c.radius = taiga::real(ob.r);
+            c.height = taiga::real(ob.h);
+            if (ob.kind == Kind::Log) {
+                c.kind = ColliderShape::Capsule;
+                c.halfLength = taiga::real(ob.half);
+                c.dir = Vec2{taiga::real(ob.dx), taiga::real(ob.dz)};
+            }
+            sim.world().add<ColliderShape>(e, c);
+            return e;
+        }
+        Entity pose(const taiga::geo::Block& ob) {
             const double a = std::fmod(std::abs(ob.x * 12.9898 + ob.z * 78.233), 6.2831853);   // so identical models don't line up
             switch (ob.kind) {
             case Kind::Tree: {
@@ -149,38 +160,70 @@ public:
             default: return kNullEntity;
             }
         }
-        void spawned(int i, int j, std::vector<taiga::geo::Block*>& blocks) {
-            for (size_t k = 0; k < blocks.size(); k++) {
-                auto& ob = *blocks[k];
-                if (auto it = terrain.slots.find({i, j, int(k)}); it != terrain.slots.end()) {   // already an entity (after a load)
-                    ob.id = it->second;
-                    terrain.slots.erase(it);
+        // a generated patch: each object becomes an entity, or finds its entity after a load
+        void spawned(int, int, std::vector<taiga::geo::Block*>& blocks) {
+            for (auto* ob : blocks) {
+                if (auto it = terrain.byPos.find(posKey(taiga::toMapX(ob->x), taiga::toMapZ(ob->z))); it != terrain.byPos.end()) {
+                    ob->id = it->second;
+                    terrain.byPos.erase(it);
                     continue;
                 }
-                const Entity e = spawn(ob);
-                if (e == kNullEntity) continue;
-                ob.id = e.packed();
-                sim.world().add<taiga::Obstacle>(e, taiga::Obstacle{ob, taiga::Obstacle::kForest, i, j, int32_t(k)});
+                const Entity e = spawn(*ob);
+                if (e != kNullEntity) ob->id = e.packed();
             }
         }
         void broken(const taiga::geo::Block& tree, taiga::geo::Block& stump) {
             auto& w = sim.world();
             const Entity old = Entity::fromPacked(tree.id);
-            if (!tree.id || !w.alive(old) || !w.has<taiga::Obstacle>(old)) return;   // off the map: no entity
-            const taiga::Obstacle slot = w.get<taiga::Obstacle>(old);
+            if (!tree.id || !w.alive(old)) return;   // off the map: no entity
             w.destroy(old);
             const Entity e = spawn(stump);
-            if (e == kNullEntity) return;
-            stump.id = e.packed();
-            w.add<taiga::Obstacle>(e, taiga::Obstacle{stump, taiga::Obstacle::kForest, slot.i, slot.j, slot.seq});
-            w.add<taiga::BrokenTree>(e, taiga::BrokenTree{tree});
+            if (e != kNullEntity) stump.id = e.packed();
         }
         void landed(taiga::geo::Block& log) {
             const Entity e = spawn(log);
             if (e == kNullEntity) return;
             log.id = e.packed();
-            const int32_t seq = int32_t(state.values["fallen"]++);
-            sim.world().add<taiga::Obstacle>(e, taiga::Obstacle{log, taiga::Obstacle::kFallen, 0, 0, seq});
+            auto& rec = state.arrays["fallen"];
+            for (double d : {log.baseX, log.baseZ, log.dx, log.dz}) rec.push_back(int64_t(bits(d)));
+            rec.insert(rec.end() - 4, int64_t(e.packed()));
+        }
+        // After a load: index the stumps and felled trunks of the entities (generated objects link up as their patches
+        // are generated, Forest::spawned).
+        void rebuild() {
+            auto& w = sim.world();
+            auto& world = terrain.world;
+            std::vector<Entity> stumps;
+            w.each<Unit, Transform>([&](Entity e, Unit& u, Transform& t) {
+                if (!forest(u.type)) return;
+                terrain.byPos[posKey(t.pos.x.toDouble(), t.pos.z.toDouble())] = e.packed();
+                if (u.type == type(kStump)) stumps.push_back(e);
+            });
+            const auto& rec = state.arrays["fallen"];
+            for (const Entity e : stumps) {
+                const auto& t = w.get<Transform>(e);
+                const double x = taiga::toWorldX(t.pos.x.toDouble()), z = taiga::toWorldZ(t.pos.z.toDouble());
+                const auto& patch = world.patch(int(std::floor(x / taiga::geo::kSpan)), int(std::floor(z / taiga::geo::kSpan)));
+                for (const auto& ob : patch.blocks)
+                    if (ob->kind == Kind::Tree && std::abs(ob->x - x) < 2e-3 && std::abs(ob->z - z) < 2e-3) {
+                        auto stump = taiga::geo::World::makeStump(*ob);
+                        stump.id = e.packed();
+                        world.adoptStump(stump);
+                        break;
+                    }
+            }
+            for (size_t k = 0; k + 5 <= rec.size(); k += 5) {
+                const Entity e = Entity::fromPacked(uint64_t(rec[k]));
+                if (!w.alive(e)) continue;
+                const double x = unbits(rec[k + 1]), z = unbits(rec[k + 2]);
+                const taiga::geo::Block* tree = world.find(Kind::Tree, x, z);
+                if (!tree) continue;
+                auto log = world.makeFallen(x, z, unbits(rec[k + 3]), unbits(rec[k + 4]), tree->width, tree->h);
+                log.id = e.packed();
+                world.adoptFallen(log);
+                const auto& t = w.get<Transform>(e);
+                terrain.byPos.erase(posKey(t.pos.x.toDouble(), t.pos.z.toDouble()));   // not a generated object
+            }
         }
     };
 
@@ -196,13 +239,15 @@ public:
 
     void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
         auto& v = state.values;
-        taiga::Terrain& tr = terrain(sim, state);
+        bool fresh = false;
+        taiga::Terrain& tr = terrain(sim, state, fresh);
         auto& w = tr.world;
         Forest forest{game, sim, state, tr};
         w.hooks.spawned = [&](int i, int j, std::vector<taiga::geo::Block*>& b) { forest.spawned(i, j, b); };
         w.hooks.broken = [&](const taiga::geo::Block& tree, taiga::geo::Block& stump) { forest.broken(tree, stump); };
         w.hooks.landed = [&](taiga::geo::Block& log) { forest.landed(log); };
         struct Unhook { taiga::geo::World& w; ~Unhook() { w.hooks = {}; } } unhook{w};
+        if (fresh) forest.rebuild();
         // the world state other modules drive
         w.surge = taiga::var(game, sim, taiga::kVarSurge);
         w.setFrost(taiga::var(game, sim, taiga::kVarCold), taiga::var(game, sim, taiga::kVarSnow));
