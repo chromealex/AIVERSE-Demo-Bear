@@ -1,0 +1,4 @@
+node_modules/
+.DS_Store
+Taiga-Game.html
+tests/pair-fixture22.json

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#13170e">
+<title>Тайга · Тропа медведя</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="./forest.webp" as="image">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="viewer">
+ <canvas aria-label="Тайга. Управляйте медведем клавишами WASD или стрелками. Shift для бега с автоматическим прыжком через препятствия. На дерево медведь забирается автоматически только при ходьбе. Тонкие деревья ломаются под его весом. J для журнала рода. E для удара лапой. F для знакомства, меток, зова и защиты семьи. M для обзора лагеря, V для строительства, G для сбора материалов. B для копки, сбора травы и укладки подстилки. Левый стик управляет ходом, правый поворотом. Проведите по экрану для обзора. C для кинорежима, R для возврата камеры." tabindex="0"></canvas>
+ <div class="vignette"></div>
+ <header>
+  <div class="brand"><svg viewBox="0 0 42 38" class="mark" aria-hidden="true"><path d="M1 32 12 13l4 7L25 4l16 28H1Zm9 0 9-16m-3 16 6-10 3 5 4-7 7 12M4 27l4 5" /></svg>Тайга</div>
+  <nav aria-label="Настройки сцены">
+   <button id="audio" aria-label="Включить звуки леса" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg>
+   </button>
+   <button id="expand" aria-label="На весь экран"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+  </nav>
+ </header>
+ <div class="bearing" role="group" aria-label="Компас">
+  <div class="dial" aria-hidden="true"><div id="rose"></div></div><span></span>
+  <div id="denPin" role="img" hidden>
+   <svg viewBox="0 0 28 22" aria-hidden="true"><path d="M1 19h8v-3a5 5 0 0 1 10 0v3h8l-3.5-9-5-5L12 3 6 8Z"/><path d="m6 8 6-1 5 2m4 2 2 4"/></svg>
+   <div><span>Берлога</span><b id="denRange"></b></div>
+  </div>
+ </div>
+ <aside id="survival" aria-label="Сытость и цель">
+  <div id="season">Осень  ·  12:00</div>
+  <div class="vital"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10c-3-4 1-7 3-4m8 0c2-3 6 0 3 4m-14 0C6 3 18 3 19 10c4 11-18 11-14 0ZM10 13l2 2 2-2z"/><path d="M9 10h.2M15 10h.2"/></svg> Сытость <b id="percent">54%</b></div>
+  <div class="track"><div id="energy"></div></div>
+  <div id="goal">Добудьте рыбу и дичь</div>
+  <div class="tally"><svg viewBox="0 0 28 20"><path d="M2 4l6 5q9-9 18 1-9 10-18 1l-6 5ZM19 7q-2 3 0 6M22 10h.2"/></svg><span id="fish" aria-label="Рыба">0</span>
+   <svg viewBox="0 0 24 24"><path d="M7 17q-3-5 2-6C3 0 9-1 11 9c2-12 8-8 3 1 4-1 7 3 6 6-1 5-12 5-13 1ZM16 14h.2"/></svg><span id="game" aria-label="Дичь">0</span></div>
+  <div id="homeStatus"><svg id="homeDir" viewBox="0 0 24 24" hidden><path d="M12 3 5 20l7-4 7 4Z"/></svg><span id="homeText">До зимы нужна берлога</span></div>
+  <button id="dig" aria-label="Строительство · B">Строительство</button>
+  <button id="buildMenu" aria-label="Строительство · V" hidden>Строительство</button>
+  <div id="materialGuide" hidden><svg id="materialDir" viewBox="0 0 24 24"><path d="M12 3 5 20l7-4 7 4Z"/></svg><span id="materialLabel"></span></div>
+  <button id="labor" hidden></button>
+  <div id="incident" hidden>
+   <svg viewBox="0 0 32 32" aria-hidden="true">
+    <path class="flood" d="M4 13q3-4 6 0t6 0 6 0 6 0M4 19q3-4 6 0t6 0 6 0 6 0M4 25q3-4 6 0t6 0 6 0 6 0M16 8V2m-4 4 4-4 4 4"/>
+    <path class="salmon" d="M4 9l8 6q9-10 18 1-9 12-18 2l-8 6 2-8zM23 11q-5 5 0 10m2-6h.4M13 14l-2-5 8 2m-5 9-1 4 6-2"/>
+    <path class="fire" d="M16 29C4 27 3 17 10 10q0 5 2 6c5-6 4-10 3-14 8 4 9 10 8 14l3-4c4 10-1 16-10 17Zm0 0c-6-4-1-8 1-12 0 4 6 8-1 12Z"/>
+    <path class="pack" d="M6 17 4 5l8 5a14 14 0 0 1 8 0l8-5-2 12 2 5-6-1-6 8-6-8-6 1Zm4-2 3 2m9-2-3 2m-5 5h4l-2 2Z"/>
+   </svg>
+   <div><strong id="eventName"></strong> <time id="eventTime"></time>
+    <div id="eventAdvice"><svg id="eventArrow" viewBox="0 0 20 20" hidden><path d="M10 1 17 18 10 14 3 18Z"/></svg><span></span></div>
+   </div>
+  </div>
+ </aside>
+ <section id="construction" aria-label="Строительство" hidden>
+  <div id="workbench">
+   <div class="benchTitle"><h2>Строительство</h2><button id="closePlan" aria-label="Закрыть строительство"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+   <div id="stock" aria-label="Запас материалов"></div>
+   <small>Нажмите на материал, чтобы найти его</small>
+   <div id="plans" aria-label="Постройки"></div>
+   <div id="cost"></div>
+   <p id="planInfo"></p>
+   <div id="reason" role="status"></div>
+   <div id="placeControls">
+    <button id="leftTurn" aria-label="Повернуть влево · Q"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg></button>
+    <button id="rightTurn" aria-label="Повернуть вправо · E"><svg viewBox="0 0 24 24"><path d="M21 5v6h-6m6 0a9 9 0 1 0-2 7"/></svg></button>
+    <button id="place">Строить</button>
+   </div>
+  </div>
+  <div id="buildHint"><span>Укажите место на земле</span><span>Q / E · Поворот</span><span>Enter · Выбрать</span></div>
+ </section>
+ <aside id="lineage" aria-label="Род">
+  <button id="journal" aria-label="Журнал рода · J">
+   <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 5c5 0 8 .5 11 3 3-2.5 6-3 11-3v20c-4-.5-8 0-11 2-3-2-7-2.5-11-2ZM16 8v19M8.5 10l4 1m-4 3 4 1m7-4 4-1m-4 5 4-1"/></svg>
+   <span><strong id="chapter"></strong><small id="age"></small></span>
+  </button>
+  <div id="mission"><svg id="needle" viewBox="0 0 20 20" hidden><path d="M10 1 17 18 10 14 3 18Z"/></svg><span id="objective"></span></div>
+  <div id="condition"></div>
+  <button id="interact" hidden></button>
+  <button id="swat" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19Q7 7 11 4Q6 13 3 19ZM8 21Q12 8 17 3Q13 11 8 21ZM15 20Q18 10 22 6Q18 14 15 20Z"/></svg><span>Удар лапой</span></button>
+  <button id="village" hidden>
+   <svg viewBox="0 0 36 32"><path d="M2 25 14 7l12 18ZM8 25l6-9 6 9m-3-14 5-7 12 18h-7M3 29h29"/></svg>
+   <span><strong id="villageName">Семейный лагерь</strong><small id="villageJob">Обзор лагеря</small></span>
+   <svg id="toTown" viewBox="0 0 24 24" hidden><path d="M12 3 5 20l7-4 7 4Z"/></svg>
+  </button>
+ </aside>
+ <section id="hamlet" aria-label="Обзор лагеря" hidden>
+  <div id="townPanel">
+   <small id="townClock"></small>
+   <h2>Семейный лагерь</h2>
+   <div id="villageStats"></div>
+   <strong id="villageGoal"></strong>
+   <ul id="workers"></ul>
+   <div id="communal"></div>
+   <button id="townPause">Остановить работы</button>
+  </div>
+  <div id="townActions">
+   <button data-code="KeyQ" aria-label="Повернуть влево">↶</button>
+   <button data-code="KeyE" aria-label="Повернуть вправо">↷</button>
+   <button data-code="Minus" aria-label="Отдалить">−</button>
+   <button data-code="Equal" aria-label="Приблизить">+</button>
+   <button id="townExit">К медведю</button>
+  </div>
+ </section>
+ <dialog id="book" aria-labelledby="bookTitle">
+  <div class="page">
+   <div class="folio"><span id="generation"></span><button id="shut" aria-label="Закрыть журнал"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>
+   <h1 id="bookTitle">Медвежий род</h1>
+   <p id="subtitle"></p>
+   <div class="lineageStats" aria-label="За все поколения">
+    <span><strong id="years"></strong>Всего зим</span>
+    <span><strong id="familyKills"></strong>Добыча рода</span>
+    <span><strong id="deeds"></strong>Дел выполнено</span>
+   </div>
+   <section class="quest"><h2 id="questTitle"></h2><p id="story"></p></section>
+   <ul id="tasks"></ul>
+   <div id="inherit"></div>
+   <details open><summary>Летопись</summary><ol id="tales"></ol></details>
+   <details><summary>Как играть</summary>
+    <p>Левый стик — вперёд и назад. Вверх до упора — бег. Правый стик — поворот влево и вправо, в том числе на месте. Проведите по лесу для обзора. На клавиатуре используйте WASD и Shift. Ловите добычу, догнав её. Чтобы залезть на дерево, идите к стволу шагом.</p>
+    <p>На ходу поверните мышью с зажатой левой кнопкой. Для свободного обзора остановитесь или зажмите правую кнопку мыши.</p>
+    <p>Держите «вперёд», чтобы обойти пень или постройку. Поворот вручную прерывает обход. К дереву подходите шагом прямо по центру ствола.</p>
+    <p>F или кнопка справа — действие по ситуации. Метки ставьте у толстых стволов на расстоянии от 4,5 м друг от друга. Рядом с метками добыча сытнее.</p>
+    <p>После уроков матери отправляйтесь в лес. Почувствовав запах другого медведя, идите по стрелке. Подойдите на три метра и нажмите F или «Создать пару». Пара пойдёт с вами.</p>
+    <p>Первая постройка отмечает семейный лагерь. Нажмите M или название лагеря рядом с ним, чтобы посмотреть на стройку сверху. Когда у пары есть берлога, семья сама собирает материалы и обустраивает поляну. Esc — вернуться к медведю.</p>
+    <p>V — строительство. Выберите постройку и укажите место на земле. Q и E поворачивают макет, Enter подтверждает выбор. Нажмите на материал в меню, чтобы найти его в лесу. G — собрать, достроить или поесть из тайника.</p>
+    <p>Следите за событиями под компасом. Стрелка с рыбой укажет на реку во время хода лосося. В неурожайный год выручат рыбалка и тайники. Откройте летопись, чтобы узнать подробности.</p>
+    <p>При нападении волков следите за предупреждением. Нажмите E или «Удар лапой», когда волк готовится к прыжку. Медведь встретит лапой одного волка, когда тот приблизится. Для защиты от нескольких волков нажмите F или «Зарычать». Рёв прогоняет волков в радиусе 6 м. От броска можно уклониться. Укус отнимает сытость у вас или силы у медвежат.</p>
+    <p>Перед зимой выпадает снег. Сначала замерзают берега прудов, затем реки. По сплошному льду можно ходить. Зимой ищите рыбу у водопадов, где остаётся открытая вода.</p>
+    <p>B или кнопка слева — разметить берлогу, выкопать нору, собрать траву, устелить дно и лечь в спячку. До первой зимы нужна готовая берлога. Ориентируйтесь по её значку на компасе.</p>
+    <p>После встречи с парой весной родятся медвежата. Когда они вырастут, каждую весну появится необязательное дело года. Играйте сколько угодно зим или выберите наследника в журнале. Он получит берлогу, постройки, запасы, метки и историю рода.</p>
+   </details>
+   <div class="bottomline"><span id="saved"></span><button id="fresh">Новый род</button></div>
+  </div>
+ </dialog>
+ <div id="night" hidden>Зимняя спячка</div>
+ <div id="notice" role="status" hidden></div>
+ <div id="wolfAlert" role="alert" hidden></div>
+ <section id="over" hidden><h1>Силы закончились</h1><p>Чтобы восстановить сытость, ловите лосося и догоняйте дичь.</p><div id="legacy"></div><button id="restart">Начать заново</button></section>
+ <button id="sprint" aria-label="Бег вперёд" title="Удерживайте для бега"><svg viewBox="0 0 24 24"><path d="m5 17 7-6 7 6M5 10l7-6 7 6"/></svg><span>Бег</span></button>
+ <footer>
+  <div class="keys">
+   <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Движение</div>
+   <div><kbd>Shift</kbd> Бег</div>
+   <div><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg> Поворот и обзор</div>
+  </div>
+  <div id="stick" class="axisPad" aria-label="Левый стик · вперёд и назад"><div id="knob"></div></div>
+  <div class="controls">
+   <button id="reset" aria-label="Камера за спиной · R"><svg viewBox="0 0 24 24"><path d="M3.5 10a8.6 8.6 0 1 1 1.6 7M3.5 4.5v6h6"/></svg></button>
+   <button id="film" aria-label="Кинорежим · C" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M3 9h18M3 15h18"/></svg></button>
+   <button id="toggle" aria-label="Пауза" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path class="off" d="M8.6 5.5v13m6.8-13v13" stroke-width="3.3"/><path class="on" d="M6.5 4.5v15L19 12Z" fill="currentColor"/></svg>
+   </button>
+  </div>
+  <div id="turnStick" class="axisPad" aria-label="Правый стик · поворот"><div id="turnKnob"></div></div>
+ </footer>
+ <section id="winterScene" aria-label="Смена погоды" hidden>
+  <button id="snowReplay" aria-label="Остановить смену погоды">Ⅱ</button>
+  <label><span id="winterLabel">Поздняя осень</span><input id="winterTime" type="range" min="0" max="1000" value="0" aria-label="Переход от осени к зиме"></label>
+  <a href="./">В игру</a>
+ </section>
+ <section class="pause"><h1>Пауза</h1><p>Пробел — продолжить</p></section>
+ <div class="bar top"></div><div class="bar bottom"></div>
+ <div id="status" role="status">Загрузка леса…</div>
+</main>
+<script type="module" src="./main.js"></script>
+</body></html>
