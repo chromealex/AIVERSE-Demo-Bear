@@ -81,6 +81,11 @@ inline constexpr const char* kAreas = "taiga_areas";
 inline std::string area(int i, const char* field) { return "taiga_area" + std::to_string(i) + field; }   // "_x", "_z", "_load", "_fish"
 
 // Stage 2 (river): nearest visible salmon within 31 m, folded into the scent below.
+// salmon catch (stage 2 owns the fish, stage 3 the catch): ids are Entity::packed() + 1 (0 = none)
+inline constexpr const char* kFishFood = "taiga_fish_food";     // stage 2: satiety of a salmon (26, 34 in a run)
+inline constexpr const char* kFishHunt = "taiga_fish_hunt";     // stage 3: the salmon held by the catch; back to 0 at the finish
+inline constexpr const char* kFishCaught = "taiga_fish_caught"; // stage 3 mailbox at eat (.48 s): stage 2 counts it and resets to 0
+inline constexpr const char* kTripFish = "taiga_trip_fish";     // stage 4: state.tripFish (fishing trip: catch even when full)
 inline constexpr const char* kFishNear = "taiga_fish_near";
 inline constexpr const char* kFishNearX = "taiga_fish_near_x";
 inline constexpr const char* kFishNearZ = "taiga_fish_near_z";

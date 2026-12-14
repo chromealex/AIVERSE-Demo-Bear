@@ -46,7 +46,7 @@ local function apply(frame, h, kind, weights, fx)
 end
 
 -- wildlife.js huntPose(h): the bear's curves around the instant the paw reaches the prey (t = 0).
-local function huntPose(t, deer, finish, wind)
+local function huntPose(t, deer, finish, wind, fish, depth)
   local higher = deer and .48 or 0
   local p = function(a, b, c, d) return pulse(t, a, b, c, d) end
   local h = {}
@@ -58,8 +58,13 @@ local function huntPose(t, deer, finish, wind)
   h.tug = p(.27, .53, .58, .82) + (deer and .86 * p(.9, 1.12, 1.18, 1.44) or 0)
   h.shake = sin(21 * (t - .29)) * h.tug
   h.chew = p(.62, .85, finish - .36, finish - .09) * (.5 + .5 * cos((t - .62) * 18))
-  h.jaw = .55 * p(-.28, -.06, -.04, .09) + hold * .21 + .16 * h.chew
-  h.bite = hold * (.92 - higher) - .26 * h.tug + .085 * h.chew
+  h.lift = fish and p(.1, .55, .92, 1.34) or 0
+  h.jaw = .55 * p(-.28, -.06, -.04, .09) + hold * (fish and .45 or .21) + .16 * h.chew
+  if fish then
+    h.bite = hold * depth - (.26 + depth * .76) * h.lift + .065 * h.chew
+  else
+    h.bite = hold * (.92 - higher) - .26 * h.tug + .085 * h.chew
+  end
   return h
 end
 
@@ -80,12 +85,25 @@ local function frameBody(dt)
 
   local prey = hunt and handle(hunt.prey)
   if prey then
-    local wind = .52
+    local wind = hunt.fish and .59 or .52
     local t = running("hunt", hunt.t)
-    local h = huntPose(t, hunt.deer, hunt.finish, wind)
+    local h = huntPose(t, hunt.deer, hunt.finish, wind, hunt.fish, hunt.depth or .5)
     b.bite = max(0, h.bite); b.jaw = h.jaw / .56; b.load = h.load; b.reach = max(h.reach, h.strike); b.brace = h.brace
     b.shakeL = max(0, h.shake) * .7; b.shakeR = max(0, -h.shake) * .7
+    b.roar = .47 * h.lift   -- bear.js: the lift raises the head (+.15 pitch, roar is +.32)
     b.lookPos, b.lookNeg = 0, 0
+  end
+  if prey and hunt.fish then
+    -- the salmon: rolled in the jaws while it thrashes, fading at the end (wildlife.js advanceHunt, fish branch)
+    local t = running("hunt", hunt.t)
+    local grab = smooth(-.59, 0, t)
+    local fade = smooth(hunt.finish - .61, hunt.finish - .21, t)
+    local roll = grab * (.18 + .26 * sin(20 * t)) * (1 - fade)
+    view.entity_fx(prey, {pitch = 0, roll = roll * deg, lift = 0, opacity = 1 - fade})
+    frame[prey] = "fish"
+  elseif prey then
+    local wind = .52
+    local t = running("hunt", hunt.t)
     -- the prey: grabbed, rolled over around the ribcage, legs fold and kick, head drops, fades at the end
     local side = hunt.side or 1
     local fall = smooth(-.09, hunt.deer and .39 or .18, t)

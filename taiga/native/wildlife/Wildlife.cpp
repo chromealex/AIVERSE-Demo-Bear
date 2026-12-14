@@ -37,7 +37,8 @@ constexpr int64_t kHareSpecies = 1, kDeerSpecies = 2, kHerd = 1;
 constexpr int64_t kBearTarget = 1000, kFireTarget = 1001;   // perceived target ids (not animal ids)
 
 std::string key(const char* what, int id) { return std::string(what) + std::to_string(id); }
-bool isDeer(int id) { return id > kHares; }          // animal ids: 1..9 hares, 10..13 deer
+bool isDeer(int id) { return id > kHares && id <= kHares + kDeer; }   // animal ids: 1..9 hares, 10..13 deer
+constexpr int kFish = 99;                             // "hunt" id of a salmon of taiga_survival (entity in "fishE")
 // wildlife.js hides ids 5..8 and 11, 12 (0-based) in a scarce year: hares 6..9 and the last two deer here.
 bool scarceHidden(int id) { return (id >= 6 && id <= 9) || id >= 12; }
 // wildlife.js: an animal avoids (and leaves) land whose hunting pressure exceeds 1.65 + .17 * its 0-based id.
@@ -294,11 +295,13 @@ public:
         out.set("look", real("look"));
         if (const int id = int(num("hunt"))) {
             Json h = Json::object();
-            h.set("prey", Json::string(std::to_string(num(key("e", id).c_str()))));
+            h.set("prey", Json::string(std::to_string(num(id == kFish ? "fishE" : key("e", id).c_str()))));
+            h.set("fish", Json::fromBool(id == kFish));
+            if (id == kFish) h.set("depth", real("huntDepth"));
             h.set("t", real("huntT"));
             h.set("side", Json::number(int64_t(num("huntSide"))));
             h.set("deer", Json::fromBool(isDeer(id)));
-            h.set("finish", Json::number(Real(isDeer(id) ? fx(216, 100) : fx(181, 100))));
+            h.set("finish", Json::number(Real(id == kFish ? fx(182, 100) : isDeer(id) ? fx(216, 100) : fx(181, 100))));
             out.set("hunt", h);
         }
         return out;
@@ -348,24 +351,44 @@ private:
             const int id = int(v["hunt"]);
             const Fixed t = Fixed::fromRaw(v["huntT"]) + dt;
             v["huntT"] = t.raw;
-            const bool deer = isDeer(id);
-            const Fixed finish = deer ? fx(216, 100) : fx(181, 100), wind = fx(52, 100);
-            const Entity e = taiga::entityAt(st, key("e", id));
+            const bool deer = isDeer(id), fish = id == kFish;
+            const Fixed finish = fish ? fx(182, 100) : deer ? fx(216, 100) : fx(181, 100), wind = fish ? fx(59, 100) : fx(52, 100);
+            const Entity e = taiga::entityAt(st, fish ? "fishE" : key("e", id));
             const Fixed yaw = Fixed::fromRaw(v["huntYaw"]);
             if (!v["huntHit"]) {
                 // The contact point follows the paw until the strike lands (t >= 0), then stays.
                 const Fixed reach = (deer ? fx(126, 100) : fx(111, 100)) * size;
                 const V2 point = bear.p + taiga::steer::forward(yaw) * reach + taiga::steer::right(yaw) * Fixed::fromRaw(v["huntOffset"]);
                 v["huntPX"] = point.x.raw; v["huntPZ"] = point.y.raw;
+                if (fish) {
+                    const double wx = taiga::toWorldX(point.x.toDouble()), wz = taiga::toWorldZ(point.y.toDouble());
+                    auto* rt = taiga::runtime(sim);
+                    v["huntPY"] = taiga::real(taiga::geo::waterY(wx, wz, now.toDouble(), rt ? rt->world.surge : 0)).raw;
+                    // h.depth: how far the muzzle reaches down to the water (bear.js bite / lift)
+                    v["huntDepth"] = aiverse::fxClamp(((bear.y - Fixed::fromRaw(v["huntPY"])) / size + fx(68, 100)) * fx(178, 100), fx(9, 100), fx(1)).raw;
+                }
                 if (t >= Fixed{}) v["huntHit"] = 1;
             }
             if (!v["huntFed"] && t >= fx(48, 100)) {
                 v["huntFed"] = 1;
                 const Fixed yield = taiga::bus::get(game, sim, taiga::bus::kYield);
+                if (fish) {   // wildlife.js eat('fish'): 26 (34 in a salmon run, from stage 2) x yield; stage 2 counts it
+                    const Fixed base = taiga::bus::get(game, sim, taiga::bus::kFishFood);
+                    taiga::bus::add(game, sim, taiga::bus::kFoodAdd, (base > Fixed{} ? base : fx(26)) * (yield > Fixed{} ? yield : fx(1)));
+                    game.setVar(sim, taiga::bus::kFishCaught, Fixed::fromInt(v["fishE"] + 1));
+                    sim.emit({kEvNative, 1, bear.e, e, 3, Vec3{bear.p.x, bear.y, bear.p.y}});   // 3 salmon caught
+                } else {
                 const Fixed amount = (deer ? fx(46) : fx(29)) * (yield > Fixed{} ? yield : fx(1)) * (scarce ? fx(72, 100) : fx(1));
                 taiga::bus::add(game, sim, taiga::bus::kFoodAdd, amount);
                 taiga::bus::add(game, sim, taiga::bus::kGame, fx(1));
                 sim.emit({kEvNative, 1, bear.e, e, deer ? 2 : 1, Vec3{bear.p.x, bear.y, bear.p.y}});   // value: 1 hare, 2 deer caught
+                }
+            }
+            if (t >= finish && fish) {   // stage 2 hides the salmon and starts its 17 s cooldown
+                v["hunt"] = 0; v["fishE"] = int64_t(kNullEntity.packed());
+                game.setVar(sim, taiga::bus::kFishHunt, Fixed{});
+                game.setVar(sim, taiga::bus::kHunting, Fixed{});
+                return;
             }
             if (t >= finish) {
                 taiga::removeUnit(sim, e);
@@ -381,12 +404,22 @@ private:
                 const Fixed grab = taiga::steer::smooth(-wind, Fixed{}, t);
                 const V2 from{Fixed::fromRaw(v["huntSX"]), Fixed::fromRaw(v["huntSZ"])}, to{Fixed::fromRaw(v["huntPX"]), Fixed::fromRaw(v["huntPZ"])};
                 const Fixed rot = Fixed::fromRaw(v["huntRot"]), side = v["huntSide"] < 0 ? fx(-1) : fx(1);
-                const Fixed goal = yaw - side * taiga::steer::rad(deer ? 1120 : 1360);
+                const Fixed goal = yaw - side * taiga::steer::rad(fish ? 910 : deer ? 1120 : 1360);
+                if (fish) {
+                    // the salmon slides from its water line to the contact point (waterY) and sinks .088 m with the grab
+                    auto& tr = sim.world().get<Transform>(e);
+                    const V2 q = from + (to - from) * grab;
+                    const Fixed y0 = Fixed::fromRaw(v["huntSY"]), y1 = Fixed::fromRaw(v["huntPY"]);
+                    tr.prevPos = tr.pos;
+                    tr.pos = Vec3{q.x, y0 + (y1 - y0) * grab - fx(88, 1000) * grab, q.y};
+                    tr.yaw = taiga::steer::wrap(rot + taiga::steer::turn(rot, goal) * grab);
+                } else {
                 Mover b = body(sim, e, st, id);
                 b.p = from + (to - from) * grab;
                 b.y = ground.height(b.p);
                 b.yaw = taiga::steer::wrap(rot + taiga::steer::turn(rot, goal) * grab);
                 store(sim, e, st, id, b);
+                }
             }
             return;
         }
@@ -419,14 +452,44 @@ private:
             if (!taiga::steer::lineClear(ground, bear.p, bear.p + d * fx(7, 10), fx(3, 100), 3)) continue;
             if (front < bestFront) { bestFront = front; best = id; bestSide = side; }
         }
+        // Salmon of taiga_survival (alive units of type "salmon" are the visible fish): wildlife.js catchAt(p, a, 'fish').
+        Entity bestFish = kNullEntity;
+        if (const int type = game.rules().findType("salmon"); type >= 0 && !blocked) {
+            const Fixed fishCount = taiga::bus::get(game, sim, taiga::bus::kFish);
+            const bool fullFish = !taiga::bus::flag(game, sim, taiga::bus::kSharing) && !taiga::bus::flag(game, sim, taiga::bus::kTripFish) &&
+                                  food > fx(85) && fishCount > Fixed{};
+            auto* rt = taiga::runtime(sim);
+            const double bx = taiga::toWorldX(bear.p.x.toDouble()), bz = taiga::toWorldZ(bear.p.y.toDouble());
+            const bool shore = !rt || taiga::geo::bankDistance(bx, bz) <= .94 || rt->world.flooded(bx, bz);
+            for (const Entity e : game.unitsOf(sim, 0, type)) {
+                if (fullFish || !taiga::unitAlive(sim, e)) continue;
+                const auto& t = sim.world().get<Transform>(e);
+                const V2 d = V2{t.pos.x, t.pos.z} - bear.p;
+                const Fixed front = d.dot(f), side = d.dot(r);
+                if (front > fx(35, 100) && front < fx(5) && aiverse::fxAbs(side) < fx(77, 100) * front + fx(23, 100) && front < nearest) {
+                    nearest = front;
+                    focus = fx(1) - taiga::steer::smooth(fx(16, 10), fx(5), front);
+                    look = aiverse::fxClamp(aiverse::fxAtan2Turns(side, front), -taiga::steer::rad(570), taiga::steer::rad(570)) * focus;
+                }
+                if (front < fx(19, 100) || front > fx(183, 100) || aiverse::fxAbs(side) > fx(76, 100) * skill) continue;
+                if (aiverse::fxAbs(t.pos.y - bear.y) > fx(101, 100) || !shore) continue;
+                if (rt && rt->world.ice(bx + d.x.toDouble() * .7, bz + d.y.toDouble() * .7) > .24) continue;
+                if (!taiga::steer::lineClear(ground, bear.p, bear.p + d * fx(7, 10), fx(3, 100), 3)) continue;
+                if (front < bestFront) { bestFront = front; best = kFish; bestSide = side; bestFish = e; }
+            }
+        }
         const Fixed k = taiga::steer::blend(fx(8), dt);
         v["focus"] = taiga::steer::damp(Fixed::fromRaw(v["focus"]), focus, fx(8), dt).raw;
         v["look"] = (Fixed::fromRaw(v["look"]) + (look - Fixed::fromRaw(v["look"])) * k).raw;
         if (!best) return;
-        const Entity e = taiga::entityAt(st, key("e", best));
+        const Entity e = best == kFish ? bestFish : taiga::entityAt(st, key("e", best));
         const auto& t = sim.world().get<Transform>(e);
         v["hunt"] = best;
-        v["huntT"] = (-fx(52, 100)).raw;   // wind-up before contact
+        v["huntT"] = (best == kFish ? -fx(59, 100) : -fx(52, 100)).raw;   // wind-up before contact
+        if (best == kFish) {
+            v["fishE"] = int64_t(e.packed()); v["huntSY"] = t.pos.y.raw; v["huntPY"] = t.pos.y.raw;
+            game.setVar(sim, taiga::bus::kFishHunt, Fixed::fromInt(int64_t(e.packed()) + 1));
+        }
         v["huntFed"] = 0; v["huntHit"] = 0;
         v["huntSide"] = bestSide < Fixed{} ? -1 : 1;
         v["huntOffset"] = aiverse::fxClamp(bestSide, fx(-31, 100), fx(31, 100)).raw;
