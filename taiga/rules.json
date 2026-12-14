@@ -2,8 +2,9 @@
 // docs/world.js), the bear as the player's directly controlled hero and the native module taiga_core.
 // Later stages add their own native modules (taiga/native/<area>/) and their entries in "nativeModules".
 {
-  "victory": {"mode": "survive", "seconds": 8640000},
+  "victory": "keyUnits",
   "fogOfWar": {"mode": "none"},
+  "ai": {"controller": "scripted"},
   "supplyCap": 20,
   "terrain": {"model": "heightfield", "maxSlope": {"ground": 1.6}, "uphillSpeed": 0.35, "downhillSpeed": 0.1, "eyeHeight": 1.4},
   "resources": {},
@@ -23,6 +24,7 @@
     "bear": {
       "name": "Медведь",
       "unique": true,
+      "key": true,
       "health": {"max": 400, "regen": 0.5},
       "move": {"speed": 2.6, "radius": 0.55},
       "sight": 30,
@@ -38,6 +40,9 @@
         ]
       }
     },
+
+    "taiga_spirit": {"name": "Дух тайги", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false,
+                     "key": true, "countsForVictory": true, "health": {"max": 1}, "view": {"shape": "rock", "scale": 0.01, "minimap": false, "procedural": []}},
 
     "pine_young": {"name": "Молодая ель", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false, "health": {"max": 1},
                    "view": {"model": "models/pine_young.glb", "height": 7, "fit": false, "procedural": []}},

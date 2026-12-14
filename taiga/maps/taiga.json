@@ -8,6 +8,10 @@
   {
    "name": "Медведь",
    "team": 1
+  },
+  {
+   "name": "Тайга",
+   "team": 2
   }
  ],
  "terrain": {
@@ -216,6 +220,14 @@
     96
    ],
    "facing": 90
+  },
+  {
+   "type": "taiga_spirit",
+   "owner": 2,
+   "pos": [
+    1.5,
+    1.5
+   ]
   },
   {
    "type": "pine",

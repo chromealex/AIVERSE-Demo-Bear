@@ -169,7 +169,7 @@ NEEDLES = mat((0.12, 0.25, 0.14), 0.9)
 def pine(name, height, radius, tiers):
     trunk = frustum((0, 0, 0), radius, radius * 0.35, height, 8)
     parts = [(trunk, "Bark")]
-    bottom = height * 0.28
+    bottom = height * 0.4
     for t in range(tiers):
         f = t / tiers
         y = bottom + (height - bottom) * f * 0.92

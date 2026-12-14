@@ -34,7 +34,7 @@ for (let cz = 0; cz < size; cz++) {
 
 // Trees, rocks and logs from the seeded patches of the original world (the far layout, no roots).
 const world = buildWorld()
-const entities = [{type: 'bear', owner: 1, pos: [-x0, -z0], facing: 90}]
+const entities = [{type: 'bear', owner: 1, pos: [-x0, -z0], facing: 90}, {type: 'taiga_spirit', owner: 2, pos: [1.5, 1.5]}]
 const inside = (x, z) => x > x0 + 1 && x < x0 + size - 1 && z > z0 + 1 && z < z0 + size - 1
 const r2 = v => Math.round(v * 100) / 100
 const counts = {}
@@ -58,7 +58,9 @@ for (let i = Math.floor(x0 / span); i <= Math.floor((x0 + size) / span); i++)
 const map = {
   name: 'Тайга',
   size: [size, size],
-  players: [{name: 'Медведь', team: 1}],
+  // Player 2 is the wild taiga. Its invulnerable key object (in the corner) keeps the keyUnits match from
+  // ending: the game is lost only when the bear dies. Stage 3 gives this player the wildlife.
+  players: [{name: 'Медведь', team: 1}, {name: 'Тайга', team: 2}],
   terrain: {rows, cornersFile: 'maps/taiga.r16'},
   entities
 }

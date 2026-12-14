@@ -19,5 +19,6 @@ cmake -S "$engine" --preset web -B "$build" \
   -DAIVERSE_CONTENT_DIR="$here/taiga" -DAIVERSE_FETCH_TEMPLATES=OFF \
   -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF
 cmake --build "$build" --target aiverse_client
+cp "$here/tools/aiverse/favicon.ico" "$build/favicon.ico"   # browsers request it; a 404 fails the smoke test
 python3 "$engine/tools/web/stage_static.py" "$build" "$site"
 echo "staged: $site  (test: python3 $engine/tools/web/serve.py $site --no-isolation)"
