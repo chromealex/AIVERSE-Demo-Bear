@@ -44,6 +44,8 @@ struct Ctx {
     Hero& p; Fixed dt, now;
     bool started, sleeping, lost;
     int rate;
+    taiga::family::LineageResource* r = nullptr;   // per-match counters and the tree scan (World resource)
+    int workers[3] = {0, 0, 0};                     // village helper slots claimed this tick
 };
 
 Fixed var(Ctx& c, const char* name) { return taiga::bus::get(c.game, c.sim, name); }
@@ -399,7 +401,7 @@ void prepare(Ctx& c) {
 bool work(Ctx& c, Actor& a, int slot, int role) {
     namespace bus = taiga::bus;
     auto& l = c.l;
-    c.state.values["worker" + std::to_string(slot)] = role;
+    c.workers[slot] = role;
     const bool duty = a.active && !c.sleeping && !c.lost && !l.alert && !l.following && a.treeT < Fixed{} &&
                       !(role == 4 && l.age >= 2) && !(role == 3) && !(role == 1 && !l.paired);
     c.game.setVar(c.sim, bus::worker(slot, "_px"), a.b.p.x);
@@ -424,7 +426,7 @@ bool work(Ctx& c, Actor& a, int slot, int role) {
 
 void companions(Ctx& c) {
     auto& l = c.l; auto& p = c.p.b;
-    for (int slot = 0; slot < 3; ++slot) c.state.values["worker" + std::to_string(slot)] = 0;
+    for (int slot = 0; slot < 3; ++slot) c.workers[slot] = 0;
     auto follow = [&](Actor& a, Fixed forward, Fixed offset, Fixed pace) {
         const V2 goal = p.p + st::forward(p.yaw) * forward - st::right(p.yaw) * offset;   // world.js side axis (sin yaw, cos yaw) = -right
         st::move(c.ground, a.b, c.started ? goal : a.b.p, pace, c.dt);
@@ -476,7 +478,7 @@ void companions(Ctx& c) {
     }
     // Helpers that are not around this tick (no partner yet, cub grown or gone): stage 4 skips the slot.
     for (int slot = 0; slot < 3; ++slot) {
-        if (c.state.values["worker" + std::to_string(slot)]) continue;
+        if (c.workers[slot]) continue;
         c.game.setVar(c.sim, taiga::bus::worker(slot, "_at"), fx(-1));
     }
     c.game.setVar(c.sim, "taiga_paired", l.paired ? fx(1) : Fixed{});
@@ -556,8 +558,8 @@ void progress(Ctx& c) {
 // dynasty.js scanTrees(): the nearest trunk of width >= .28 in the 3 x 3 patches (16 m) around the bear that is
 // 4.5 m or more from every mark; kept in the state for act(), guide() and the view snapshot.
 void scanTrees(Ctx& c) {
-    auto& v = c.state.values;
-    v["treeHas"] = 0;
+    auto& v = *c.r;
+    v.treeHas = false;
     auto* rt = taiga::runtime(c.sim);
     if (!rt) return;
     const double px = taiga::toWorldX(c.p.b.p.x.toDouble()), pz = taiga::toWorldZ(c.p.b.p.y.toDouble());
@@ -576,20 +578,17 @@ void scanTrees(Ctx& c) {
                 best = d; tree = a;
             }
     if (!tree) return;
-    v["treeHas"] = 1;
-    v["treeX"] = taiga::real(taiga::toMapX(tree->x)).raw;
-    v["treeZ"] = taiga::real(taiga::toMapZ(tree->z)).raw;
-    v["treeR"] = taiga::real(tree->r).raw;
+    v.treeHas = true;
+    v.tree = {taiga::real(taiga::toMapX(tree->x)), taiga::real(taiga::toMapZ(tree->z))};
+    v.treeR = taiga::real(tree->r);
 }
 // The scanned tree; true when it is within reach for a mark (dynasty.js guide: dist < tree.r + 2.08).
-bool scanned(const NativeState& st, V2& tree, Fixed& r) {
-    const auto has = st.values.find("treeHas");
-    if (has == st.values.end() || !has->second) return false;
-    tree = {Fixed::fromRaw(st.values.at("treeX")), Fixed::fromRaw(st.values.at("treeZ"))};
-    r = Fixed::fromRaw(st.values.at("treeR"));
+bool scanned(const taiga::family::LineageResource* res, V2& tree, Fixed& r) {
+    if (!res || !res->treeHas) return false;
+    tree = res->tree; r = res->treeR;
     return true;
 }
-bool markable(Ctx& c, V2& tree, Fixed& r) { return scanned(c.state, tree, r) && st::dist(tree, c.p.b.p) < r + fx(208, 100); }
+bool markable(Ctx& c, V2& tree, Fixed& r) { return scanned(c.r, tree, r) && st::dist(tree, c.p.b.p) < r + fx(208, 100); }
 Actor* threat(Ctx& c) {
     auto& l = c.l;
     if (l.alert == 3) {
@@ -803,7 +802,7 @@ Guide guide(Ctx& c) {
     const Actor* who = l.alert ? threat(c) : (!l.paired && l.partner.active ? &l.partner : nullptr);
     const bool reachable = who && dist(*who, p) <= (l.alert ? fx(6) : fx(335, 100));
     V2 tree{}; Fixed r{};
-    const bool hasTree = scanned(c.state, tree, r);
+    const bool hasTree = scanned(c.r, tree, r);
     const bool mark = adult(l) && hasTree && st::dist(tree, p) < r + fx(208, 100) && l.marks.size() < 12;
     g.action = reachable ? (l.alert ? "Зарычать" : "Создать пару") : l.alert ? "" : mark ? "Пометить дерево" : "";
     if (l.gesture) g.action.clear();
@@ -886,31 +885,30 @@ public:
             state.values[std::string("ability_") + kAbilityIds[a]] = index;
         }
         taiga::buildGround(game.mapData(), state);
-        Life l;
-        l.nature.seed = uint64_t(config.getInt("seed", 4242));
-        l.base = {Fixed::fromInt(config.getInt("baseX", 400)), Fixed::fromInt(config.getInt("baseZ", 400))};
-        l.care = Fixed{};
-        lib::runtime::storeBytes(state, "life", taiga::family::saveLife(l));
-        (void)sim;
+        taiga::family::registerTypes(sim);
+        auto& res = sim.world().setResource<taiga::family::LineageResource>();
+        res.l.nature.seed = uint64_t(config.getInt("seed", 4242));
+        res.l.base = {Fixed::fromInt(config.getInt("baseX", 400)), Fixed::fromInt(config.getInt("baseZ", 400))};
+        res.l.care = Fixed{};
     }
 
     void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
-        Life l;
-        if (auto bytes = lib::runtime::loadBytes(state, "life")) taiga::family::loadLife(*bytes, l);
         Hero p;
         p.e = taiga::findBear(game, sim);
         auto* t = p.e == kNullEntity ? nullptr : sim.world().tryGet<Transform>(p.e);
-        if (!t) return;
+        auto* res = sim.world().resource<taiga::family::LineageResource>();
+        if (!t || !res) return;
+        Life l = taiga::family::gatherLife(sim, p.e);
         p.b.p = {t->pos.x, t->pos.z}; p.b.y = t->pos.y; p.b.yaw = t->yaw;
         taiga::MapGround ground(game, sim, state);
         p.swim = ground.wet(p.b.p);
         const int rate = int(sim.tickRate());
         auto& v = state.values;
-        if (!v["moved"] && v.contains("lastX") && (v["lastX"] != p.b.p.x.raw || v["lastZ"] != p.b.p.y.raw)) v["moved"] = 1;
-        v["lastX"] = p.b.p.x.raw; v["lastZ"] = p.b.p.y.raw;
+        if (!res->moved && res->last != V2{} && res->last != p.b.p) res->moved = true;
+        res->last = p.b.p;
         Ctx c{game, sim, state, l, ground, p, Fixed::fromRatio(1, rate), Fixed::fromRatio(int64_t(sim.tick()), rate),
-              taiga::bus::flag(game, sim, taiga::bus::kStarted) || v["moved"] != 0,
-              taiga::bus::flag(game, sim, taiga::bus::kSleeping), taiga::bus::flag(game, sim, taiga::bus::kLost), rate};
+              taiga::bus::flag(game, sim, taiga::bus::kStarted) || res->moved,
+              taiga::bus::flag(game, sim, taiga::bus::kSleeping), taiga::bus::flag(game, sim, taiga::bus::kLost), rate, res};
         if (l.base == V2{}) l.base = p.b.p;
 
         bool pressAct = false, pressSwat = false, pressCall = false;
@@ -965,12 +963,6 @@ public:
             }
         }
         game.setVar(sim, taiga::bus::kGesture, l.gesture ? fx(1) : Fixed{});
-        v["gesture"] = l.gesture;
-        v["gestureT"] = l.gestureT.raw; v["gestureLen"] = l.gestureLen.raw;
-        v["approaching"] = l.approaching ? 1 : 0;
-        v["swatSide"] = l.swatSide;
-        v["swatStart"] = int64_t(l.swat.started);
-        v["bear"] = int64_t(p.e.packed());
 
         for (Actor* a : {&l.mother, &l.cub[0], &l.cub[1], &l.partner, &l.visitor, &l.pack[0], &l.pack[1], &l.pack[2]}) sync(c, *a);
         const Fixed mass = adult(l) ? fx(1) + aiverse::fxMin(fx(1, 10), fx(16, 1000) * l.winters)
@@ -981,14 +973,14 @@ public:
         game.setVar(sim, taiga::bus::kWinters, Fixed::fromInt(l.winters));
         game.setVar(sim, taiga::bus::kAlert, Fixed::fromInt(l.alert));
         game.setVar(sim, taiga::bus::kGrown, l.grown ? fx(1) : Fixed{});
-        lib::runtime::storeBytes(state, "life", taiga::family::saveLife(l));
+        taiga::family::storeLife(sim, p.e, l);
     }
 
     // kHookSpeed: the bear stands still through a gesture (main.js: no stick input while p.signal).
     uint32_t hooks() const override { return kHookSpeed; }
-    void unitSpeed(GameCore&, Simulation&, const NativeState& st, Entity e, Real&, Real& mul) const override {
-        const auto bear = st.values.find("bear"), g = st.values.find("gesture");
-        if (bear != st.values.end() && g != st.values.end() && g->second && Entity::fromPacked(uint64_t(bear->second)) == e) mul = Real{};
+    void unitSpeed(GameCore&, Simulation& sim, const NativeState&, Entity e, Real&, Real& mul) const override {
+        const auto* g = sim.world().tryGetConst<taiga::family::GestureComponent>(e);
+        if (g && g->gesture) mul = Real{};
     }
 
     // Presentation for scripts/view/taiga.lua: the bear's gesture, the wolves' wind-up / leap / stagger, the cubs' climb.
@@ -999,13 +991,12 @@ public:
         while (index < ids.size() && ids[index] != "taiga_family") ++index;
         if (!store || index >= store->modules.size()) return Json();
         const NativeState& state = store->modules[index];
-        Life l;
-        if (auto bytes = lib::runtime::loadBytes(state, "life")) taiga::family::loadLife(*bytes, l);
+        const Entity bearE = taiga::findBear(game, sim);
+        Life l = taiga::family::gatherLife(sim, bearE);
         const int rate = int(sim.tickRate());
         auto seconds = [&](Fixed f) { return Json::number(Real(f)); };
         Json out = Json::object();
-        const auto bear = state.values.find("bear");
-        if (bear != state.values.end()) out.set("bear", Json::string(std::to_string(bear->second)));   // handle 0 is a valid entity
+        if (bearE != kNullEntity) out.set("bear", Json::string(std::to_string(bearE.packed())));   // handle 0 is a valid entity
         Json g = Json::object();
         static const char* const kNames[] = {"", "mark", "roar", "pair", "swat"};
         g.set("type", Json::string(kNames[std::clamp<int64_t>(l.gesture, 0, 5)]));
@@ -1041,7 +1032,8 @@ public:
             NativeState copy = state;
             taiga::MapGround ground(game, sim, copy);
             Ctx c{game, sim, copy, l, ground, p, Fixed::fromRatio(1, rate), Fixed::fromRatio(int64_t(sim.tick()), rate), true,
-                  taiga::bus::flag(game, sim, taiga::bus::kSleeping), taiga::bus::flag(game, sim, taiga::bus::kLost), rate};
+                  taiga::bus::flag(game, sim, taiga::bus::kSleeping), taiga::bus::flag(game, sim, taiga::bus::kLost), rate,
+                  sim.world().resource<taiga::family::LineageResource>()};
             const Guide g = guide(c);
             const char* stage = adult(l) ? (l.winters >= 7 ? "Старейшина" : "Взрослый") : "Медвежонок";
             Json gj = Json::object();
@@ -1116,8 +1108,8 @@ public:
     // Rules command "heir" (index 0 / 1): the grown cub becomes the hero (dynasty.js succeed).
     bool scriptCommand(GameCore& game, Simulation& sim, NativeState& state, const ScriptCommandDef& def, const Command& cmd) const override {
         if (def.id != "heir") return false;
-        Life l;
-        if (auto bytes = lib::runtime::loadBytes(state, "life")) taiga::family::loadLife(*bytes, l);
+        const Entity bearE = taiga::findBear(game, sim);
+        Life l = taiga::family::gatherLife(sim, bearE);
         if (!l.grown) return false;
         const int k = scriptArgIndex(def, "cub");
         const int index = k >= 0 && size_t(k) < cmd.args.size() ? int(cmd.args[size_t(k)]) : 0;
@@ -1126,7 +1118,9 @@ public:
             if (a->entity) taiga::removeUnit(sim, Entity::fromPacked(a->entity));
         Life child = taiga::family::succeed(l, index);
         game.postMessage(sim, 1, std::string("Наследство рода — лагерь и метки. Предок — ") + taiga::family::kNames[l.name], {}, 4.4f);
-        lib::runtime::storeBytes(state, "life", taiga::family::saveLife(child));
+        for (Actor* a : {&child.mother, &child.cub[0], &child.cub[1], &child.partner, &child.visitor, &child.pack[0], &child.pack[1], &child.pack[2]}) *a = Actor{};
+        taiga::family::storeLife(sim, bearE, child);
+        (void)state;
         return true;
     }
 };

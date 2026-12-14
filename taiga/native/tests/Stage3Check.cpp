@@ -71,12 +71,9 @@ struct Match {
             sim->submit(c);
         }
     }
-    taiga::family::Life life() {
-        taiga::family::Life l;
-        if (auto b = lib::runtime::loadBytes(state("taiga_family"), "life")) taiga::family::loadLife(*b, l);
-        return l;
-    }
-    void life(const taiga::family::Life& l) { lib::runtime::storeBytes(state("taiga_family"), "life", taiga::family::saveLife(l)); }
+    // the family as the module sees it: lineage resource, actor components, the bear's gesture (ECS)
+    taiga::family::Life life() { return taiga::family::gatherLife(*sim, bear()); }
+    void life(const taiga::family::Life& l) { taiga::family::storeLife(*sim, bear(), l); }
     // Stage 2 is not in this branch: keep its bus inputs as a fixed summer day, the mailboxes drained.
     void survivalStub() {
         set(taiga::bus::kStarted, fx(1));
