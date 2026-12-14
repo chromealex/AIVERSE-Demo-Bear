@@ -2,6 +2,7 @@
 // Parity values come from the original docs/world.js and docs/journeys.js (node, see tools/aiverse/test-native.sh).
 // No GameCore: the world is a flat meadow with optional water and obstacles given by lambdas.
 #include "../construction/Planning.h"
+#include "../construction/Village.h"
 #include "../journeys/Persist.h"
 #include "../save/Migrations.h"
 #include <cmath>
@@ -138,6 +139,47 @@ static void planning() {
     CHECK(near(s.aimX, 6.7));
     build::finish(s, 0, out);
     CHECK(!s.plan && s.focus == 0 && !out.story.empty());
+}
+
+// village.js: the family plans a bed near the camp, gathers into the shared stock, pays it and builds it.
+static void village() {
+    const auto q = meadow();
+    build::Settlement s;
+    build::Outcome out;
+    build::VillageOut vo;
+    build::Bear bear{0_fx, 0_fx, 0_fx};
+    build::Den den{true, -12_fx, -12_fx, Real{}};
+    build::VillageFacts f;
+    f.started = true; f.paired = true;
+    f.helpers[0] = {true, false, 1_fx, 1_fx, build::kRolePartner};
+    const Real dt = Real::fromRatio(1, 20);
+    build::villageStep(s, s.camp, q, bear, den, f, dt, out, vo);
+    CHECK(s.village && near(s.villageX, -12) && !vo.reports.empty());   // founded at the den
+    int built = 0;
+    for (int t = 0; t < 20 * 400 && !built; ++t) {
+        f.clock = Real::fromRatio(t, 20);
+        // the partner walks instantly: it reports arrival at whatever it was sent to last tick
+        f.helpers[0].arrived = true;
+        f.helpers[0].x = s.camp.crew[0].tx; f.helpers[0].z = s.camp.crew[0].tz;
+        build::Outcome o;
+        build::VillageOut v2;
+        build::villageStep(s, s.camp, q, bear, den, f, dt, o, v2);
+        for (const auto& a : s.lots) if (a.shared && a.progress >= 1_fx) built = a.kind == build::kBed ? 1 : 2;
+    }
+    CHECK(built == 1);
+    CHECK(s.camp.next >= 1 && !s.used.empty());
+    // A family site is not a player order, and removing it returns its cost to the camp.
+    CHECK(build::orders(s).empty());
+    const auto stockBefore = s.camp.stock;
+    build::Outcome rm;
+    CHECK(build::remove(s, 0, rm) && rm.messages[0] == "Площадка освобождена");
+    CHECK(s.camp.stock[1] == stockBefore[1] + 2 && s.camp.stock[2] == stockBefore[2] + 3);
+    // Persistence of the camp.
+    s.camp.crew[0].haul = 2;
+    aiverse::game::NativeState st;
+    build::write(s, st);
+    const auto back = build::read(st);
+    CHECK(back.camp.crew[0].haul == 2 && back.camp.stock == s.camp.stock && back.camp.next == s.camp.next && back.camp.forest.size() == s.camp.forest.size());
 }
 
 static void caches() {
@@ -291,6 +333,7 @@ int main() {
     queue();
     caches();
     planning();
+    village();
     skillsTest();
     expeditions();
     persistence();

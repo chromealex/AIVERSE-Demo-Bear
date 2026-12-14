@@ -8,6 +8,7 @@ local planOpen, bookOpen, bookPage = false, false, "trips"
 local lastBook = nil
 local drag, lastAimSend, pendingAim = false, -1, nil
 local clock = 0
+local townOpen, townAngle, townZoom = false, 0, 1
 
 -- ---------------------------------------------------------------- screen helpers
 local function project(x, z, y) local sx, sy, on = view.to_screen(x, z, y or 0) return sx, sy, on end
@@ -74,6 +75,7 @@ local function campHud(c, j)
         ui.set("village_arrow", d > 12)
         ui.set("village_arrow_style", d > 12 and arrowStyle(c.bear, c.villageAt) or "")
         ui.set("village_job", d > 12 and (math.ceil(d) .. " м") or (c.villageTask or "Обзор лагеря"))
+        ui.set("village_shown", c.village and not planning and not townOpen)
     end
 end
 
@@ -245,8 +247,58 @@ ui.on("track", function() view.send("trip_track", {}); openBook(false) end)
 ui.on("back", function()
     if bookOpen then openBook(false) return true end
     if planOpen then view.send("plan_close", {}) return true end
+    if townOpen then exitTown() return true end
     return false
 end)
+
+-- ---------------------------------------------------------------- camp overview (construction.js enterTown / townView)
+
+local function exitTown()
+    if not townOpen then return end
+    townOpen = false
+    ui.close("town")
+end
+local function enterTown()
+    if townOpen then exitTown() return end
+    local c = view.native_snapshot("taiga_construction")
+    if not c or planOpen or bookOpen then return end
+    local t = c.town
+    if t and t.alert then view.notice("Сначала защитите семью", {duration = 3}) return end
+    if t and t.food < 12 then view.notice("Сначала найдите еду", {duration = 3}) return end
+    if c.working then view.notice("Остановитесь на суше", {duration = 3}) return end
+    if not c.village then view.notice("Сначала разметьте берлогу или поставьте постройку", {duration = 3}) return end
+    local dx, dz = c.villageAt.x - c.bear.x, c.villageAt.z - c.bear.z
+    if dx * dx + dz * dz > 144 then view.notice("Вернитесь в лагерь по стрелке", {duration = 3}) return end
+    townAngle = t.yaw * 2 * math.pi - math.pi / 2 + 0.88   -- the original's v.yaw + .88 (radians)
+    townZoom = 1
+    townOpen = true
+    ui.set("town", t)
+    ui.open("town")
+end
+ui.on("town", enterTown)
+ui.on("town_exit", exitTown)
+ui.on("town_key", function(a)
+    local k = a[1]
+    if k == "left" then townAngle = townAngle + math.pi / 6
+    elseif k == "right" then townAngle = townAngle - math.pi / 6
+    elseif k == "in" then townZoom = math.max(0.58, townZoom - 0.14)
+    elseif k == "out" then townZoom = math.min(1.6, townZoom + 0.14) end
+end)
+
+local function townView(c)
+    if not townOpen then return end
+    local t = c and c.town
+    if not t or t.alert or t.food < 12 or bookOpen or planOpen then exitTown() return end
+    ui.set("town", t)
+    ui.set("town_goal", c.villageTask or "")
+    ui.set("town_clock", "Сытость " .. math.ceil(t.food) .. "%")
+    -- camera on the camp: the original stands at (-cos a, sin a) * .64 out and .77 up, 14.5 m and more away
+    local cam = view.camera()
+    local aspect = (cam and cam.width and cam.height and cam.width > 0) and cam.height / cam.width or 0.56
+    local dx, dz = -math.cos(townAngle), math.sin(townAngle)
+    view.set_camera({x = c.villageAt.x, z = c.villageAt.z, pitch = math.deg(math.atan(0.77, 0.64)),
+                     yaw = math.deg(math.atan(-dx, -dz)), zoom = math.max(14.5, 15 * aspect) * townZoom})
+end
 
 -- ---------------------------------------------------------------- frame
 for k, v in pairs({camp_hidden = true, camp_menu = false, camp_message = "", camp_arrow = false, camp_arrow_style = "",
@@ -256,7 +308,7 @@ for k, v in pairs({camp_hidden = true, camp_menu = false, camp_message = "", cam
                    plan_bad = false, plan_ok = "", plan_enabled = false, plan_turns = false, plan_orders_shown = false,
                    plan_orders = {}, plan_finish = "", book_page = bookPage, book_title = "", book_generation = "",
                    family = {tasks = {}, inherit = {}, tales = {}}, trips = {goals = {}, huts = {}, areas = {}},
-                   skills = {list = {}}}) do ui.set(k, v) end
+                   skills = {list = {}}, town = {team = {}}, town_goal = "", town_clock = ""}) do ui.set(k, v) end
 ui.open("camp")
 view.on_frame(function(dt)
     clock = clock + (dt or 0)
@@ -268,5 +320,6 @@ view.on_frame(function(dt)
     end
     campHud(c, j)
     planPanel(c)
+    townView(c)
     if bookOpen then bookData(j) end
 end)

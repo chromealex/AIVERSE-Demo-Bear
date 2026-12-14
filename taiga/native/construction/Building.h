@@ -62,6 +62,8 @@ struct Lot {
     Stock delivered{0, 0, 0};         // partial deliveries of an unpaid order
     Real workX{}, workZ{}, workYaw{}; // where the bear stands to build (entrance)
     Real food{};                      // cache content, satiety % (store and hut, max 40)
+    bool shared = false;              // planned and built by the family camp (village.js), paid from its stock
+    bool blocked = false;             // the family can't build it: the bear stands on it (building.js help)
     bool operator==(const Lot&) const = default;
 };
 

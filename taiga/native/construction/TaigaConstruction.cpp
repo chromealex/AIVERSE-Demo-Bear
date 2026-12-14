@@ -7,6 +7,7 @@
 // taiga_den*, taiga_skill_strength; writes taiga_insulation, taiga_resting, taiga_sheltered, taiga_village* (map metres),
 // taiga_stock_*, taiga_build_*; sends cache meals to the mailbox taiga_food_add and strokes to taiga_scoops.
 #include "Planning.h"
+#include "Village.h"
 #include "../shared/TaigaHero.h"
 #include "../save/Migrations.h"
 #include "../shared/TaigaSite.h"
@@ -65,6 +66,12 @@ public:
             const int i = scriptArgIndex(def, name);
             return i < 0 || size_t(i) >= cmd.args.size() ? d : cmd.args[size_t(i)];
         };
+        if (def.id == "village_toggle") {   // village.js toggle(): pause / resume the camp's work
+            if (!s.village) return false;
+            s.camp.enabled = !s.camp.enabled;
+            apply(game, sim, state, frame, s, out);
+            return true;
+        }
         if (def.id.rfind("plan_", 0) == 0) {
             const b::Den d = den(game, sim);
             const auto q = query(game, sim, frame);
@@ -103,7 +110,7 @@ public:
             const Real yaw = m::atan2r(-(bear->z - aim.z), bear->x - aim.x);
             const auto check = b::blueprint(query(game, sim, frame), *bear, s.lots, den(game, sim), *kind, aim.x, aim.z, yaw);
             if (!check.ok()) out.messages.push_back(check.error);
-            else accepted = b::place(s, check, out);
+            else accepted = b::place(s, check, out, bear->yaw);
         }
         apply(game, sim, state, frame, s, out);
         return accepted;
@@ -127,6 +134,29 @@ public:
         const bool moving = in.moveMag > 0;
         const bool labor = taiga::hero::pressed(sim, hero, taiga::hero::ability(game, "labor"));
         const bool planKey = taiga::hero::pressed(sim, hero, taiga::hero::ability(game, "plan"));
+
+        // The family camp (village.js step) runs every tick, the planning panel included.
+        {
+            b::VillageOut vo;
+            const b::VillageFacts vf = villageFacts(game, sim, s);
+            b::villageStep(s, s.camp, query(game, sim, frame), s.plan || s.job != b::Job::None ? pinned(state, *bear) : *bear,
+                           den(game, sim), vf, sim.dt(), out, vo);
+            namespace bus = taiga::bus;
+            bus::set(game, sim, "taiga_den_help", vo.denHelp);
+            for (int i = 0; i < b::kWorkers; ++i) {
+                const auto& w = s.camp.crew[size_t(i)];
+                const std::string p = "taiga_worker" + std::to_string(i) + "_";
+                const Vec3 to = frame.toMap(w.tx, w.tz), face = frame.toMap(w.fx, w.fz);
+                bus::set(game, sim, (p + "task").c_str(), m::num(w.task));
+                bus::set(game, sim, (p + "x").c_str(), to.x);
+                bus::set(game, sim, (p + "z").c_str(), to.z);
+                bus::set(game, sim, (p + "face").c_str(), w.face ? 1_fx : Real{});
+                bus::set(game, sim, (p + "face_x").c_str(), face.x);
+                bus::set(game, sim, (p + "face_z").c_str(), face.z);
+            }
+            for (const auto& r : vo.reports) { out.story = r; out.storySeconds = 4; }
+            if (vo.lotsChanged) out.sitesChanged = true;
+        }
 
         // Planning (construction.js): the bear stands still, the stick moves the aim, fire (Space) confirms.
         if (planKey) {
@@ -258,7 +288,36 @@ public:
         }
         j.set("bear", mapPoint(me.x, me.z));
         j.set("village", Json::fromBool(s.village));
-        if (s.village) j.set("villageAt", mapPoint(s.villageX, s.villageZ));
+        if (s.village) {
+            j.set("villageAt", mapPoint(s.villageX, s.villageZ));
+            const b::VillageFacts vf = villageFacts(game, sim, s);
+            j.set("villageTask", Json::string(b::describe(s, s.camp, vf)));
+            // The camp overview (construction.js townView).
+            Json town = Json::object();
+            town.set("enabled", Json::fromBool(s.camp.enabled));
+            town.set("pause", Json::string(s.camp.enabled ? "Остановить работы" : "Возобновить работы"));
+            town.set("stats", Json::string(vf.following ? "Отпустите семью для работы в лагере"
+                                          : vf.paired ? "Семья помогает со строительством" : "Здесь может помогать ваша семья"));
+            std::string communal;
+            for (int k = 0; k < b::kResources; ++k)
+                communal += std::string(k ? "  ·  " : "") + b::resourceNames()[size_t(k)] + " " + std::to_string(s.camp.stock[size_t(k)]);
+            town.set("communal", Json::string(communal));
+            Json team = Json::array();
+            static const char* names[b::kWorkers] = {"Пара", "Медвежонок", "Медвежонок"};
+            for (int i = 0; i < b::kWorkers; ++i) {
+                if (!vf.helpers[size_t(i)].duty) continue;
+                Json row = Json::object();
+                row.set("slot", Json::number(int64_t(i)));
+                row.set("name", Json::string(vf.helpers[size_t(i)].role == b::kRoleMother ? "Мама" : names[i]));
+                row.set("task", Json::string(b::taskText(s, s.camp.crew[size_t(i)])));
+                team.push(row);
+            }
+            town.set("team", team);
+            town.set("yaw", num(m::engineYawFromRadians(s.camp.yaw)));
+            town.set("food", Json::number(taiga::bus::get(game, sim, taiga::bus::kFood)));
+            town.set("alert", Json::fromBool(taiga::bus::flag(game, sim, taiga::bus::kAlert)));
+            j.set("town", town);
+        }
         // The planning panel (preview()).
         Json plan = Json::object();
         plan.set("open", Json::fromBool(s.plan));
@@ -310,6 +369,32 @@ private:
         f.busy = busy(game, sim);
         f.strength = int(bus::get(game, sim, bus::kSkillStrength).floorInt());
         f.den = den(game, sim);
+        return f;
+    }
+    static b::VillageFacts villageFacts(GameCore& game, Simulation& sim, const b::Settlement& s) {
+        namespace bus = taiga::bus;
+        const auto frame = taiga::site::Frame::of(game);
+        b::VillageFacts f;
+        f.clock = Real::fromRatio(int64_t(sim.tick()), int64_t(sim.tickRate()));
+        f.started = bus::flag(game, sim, bus::kStarted);
+        f.sleeping = bus::flag(game, sim, bus::kSleeping);
+        f.lost = bus::flag(game, sim, bus::kLost);
+        f.paired = bus::flag(game, sim, "taiga_paired");
+        f.following = bus::flag(game, sim, "taiga_following");
+        f.winters = bus::get(game, sim, bus::kWinters).floorInt();
+        f.denActivity = int(bus::get(game, sim, "taiga_den_activity").floorInt());
+        f.denProgress = bus::get(game, sim, "taiga_den_progress");
+        for (int i = 0; i < b::kWorkers; ++i) {
+            const std::string p = "taiga_worker" + std::to_string(i) + "_";
+            auto& h = f.helpers[size_t(i)];
+            const Real at = bus::get(game, sim, (p + "at").c_str());
+            h.duty = at >= Real{} && bus::get(game, sim, (p + "role").c_str()) > Real{};
+            h.arrived = at == 1_fx;
+            const m::P pos = frame.toWorld({bus::get(game, sim, (p + "px").c_str()), Real{}, bus::get(game, sim, (p + "pz").c_str())});
+            h.x = pos.x; h.z = pos.z;
+            h.role = int(bus::get(game, sim, (p + "role").c_str()).floorInt());
+        }
+        (void)s;
         return f;
     }
     static const NativeState* own(GameCore& game, Simulation& sim) {

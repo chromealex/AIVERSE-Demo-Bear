@@ -91,7 +91,7 @@ inline Preview preview(const SiteQuery& q, Bear bear, const Settlement& s, const
         const Lot& a = s.lots[size_t(i)];
         p.reason = !error.empty() ? error : std::string("Разобрать · ") + types()[size_t(a.kind)].name;
         const std::string cost = costText(a.paid ? types()[size_t(a.kind)].cost : a.delivered);
-        p.cost = !a.paid && cost.empty() ? std::string("Материалы ещё не потрачены") : "Вернётся · " + cost;
+        p.cost = !a.paid && cost.empty() ? std::string("Материалы ещё не потрачены") : a.shared ? std::string("Вернётся в общий запас") : "Вернётся · " + cost;
         p.ok = a.progress < 1_fx ? "Отменить заказ" : "Разобрать";
         p.ghost = a; p.ghostShown = true; p.ghostRemove = true;
         return p;
@@ -161,7 +161,7 @@ inline bool confirm(const SiteQuery& q, Bear bear, Settlement& s, const Den& den
     if (!s.plan || s.planKind == kPlanDen) return false;
     const Considered c = consider(q, bear, s, den, s.planKind, s.aimX, s.aimZ, s.aimYaw);
     if (!c.error().empty() || s.job != Job::None) return false;
-    const bool ok = c.remove ? remove(s, c.removal.index, out) : place(s, c.check, out);
+    const bool ok = c.remove ? remove(s, c.removal.index, out) : place(s, c.check, out, bear.yaw);
     if (ok) choose(q, bear, s, den, s.planKind);
     return ok;
 }

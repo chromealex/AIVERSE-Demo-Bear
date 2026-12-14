@@ -1,0 +1,45 @@
+<rml>
+<head>
+  <title>Обзор лагеря</title>
+  <!-- The camp overview of docs/index.html (#hamlet: #townPanel, #townActions), opened from the camp badge (M). -->
+  <style>
+    body { width:100%; height:100%; font-family:ui; font-size:13dp; color:#fff4db; }
+    #townPanel { position:absolute; left:16dp; top:80dp; width:280dp; padding:18dp 19dp; pointer-events:auto; border-radius:20dp;
+                 decorator:vertical-gradient(#1d2b22ef #101811ee); border:1dp #ffedc242; }
+    small { display:block; color:#d4d7c7; font-size:12dp; }
+    h2 { font-size:25dp; font-weight:normal; margin:8dp 0 5dp 0; }
+    strong { display:block; font-weight:bold; margin:6dp 0; }
+    #workers { padding:6dp 0; margin:6dp 0 12dp 0; border-top:1dp #fff4d329; border-bottom:1dp #fff4d329; }
+    .row { display:flex; flex-direction:row; justify-content:space-between; line-height:26dp; }
+    .row span { color:#d4dfca; }
+    button { display:block; font-family:ui; text-align:center; color:#fff4db; background-color:#fff1cf08; border:1dp #fff4d82e; }
+    button:hover { background-color:#fff1cf20; }
+    #townPause { margin-top:12dp; height:38dp; line-height:38dp; border-radius:12dp; }
+    #townActions { position:absolute; right:20dp; bottom:20dp; display:flex; flex-direction:row; padding:5dp; border-radius:28dp; pointer-events:auto;
+                   decorator:vertical-gradient(#1d2b22ef #101811ee); border:1dp #ffedc242; }
+    #townActions button { width:41dp; height:41dp; line-height:41dp; font-size:21dp; border-radius:21dp; margin-right:4dp; }
+    #townActions img { width:22dp; height:22dp; margin-top:10dp; }
+    #townExit { width:auto; padding:0 16dp; font-size:14dp; background-color:#ffe1a9; color:#241e12; font-weight:bold; }
+  </style>
+</head>
+<body screens="playing">
+<div data-model="script" class="root">
+  <div id="townPanel">
+    <small>{{town_clock}}</small>
+    <h2>Семейный лагерь</h2>
+    <div>{{town.stats}}</div>
+    <strong>{{town_goal}}</strong>
+    <div id="workers"><div class="row" data-for="w : town.team"><b>{{w.name}}</b><span>{{w.task}}</span></div></div>
+    <div>{{town.communal}}</div>
+    <button id="townPause" data-event-click="send('village_toggle')">{{town.pause}}</button>
+  </div>
+  <div id="townActions">
+    <button data-event-click="event('town_key', 'left')"><img src="../turn_left.png"/></button>
+    <button data-event-click="event('town_key', 'right')"><img src="../turn_right.png"/></button>
+    <button data-event-click="event('town_key', 'out')">-</button>
+    <button data-event-click="event('town_key', 'in')">+</button>
+    <button id="townExit" data-event-click="event('town_exit')">К медведю</button>
+  </div>
+</div>
+</body>
+</rml>

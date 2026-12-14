@@ -16,6 +16,40 @@ namespace taiga::build {
 
 enum class Job : int { None = 0, Build = 1, Gather = 2 };
 
+// Worker tasks on the bus (agreed with taiga_family).
+enum Task : int { kTaskNone = 0, kTaskPatrol = 1, kTaskBerries = 2, kTaskRest = 3, kTaskCarry = 4, kTaskDen = 5,
+                  kTaskHelp = 6, kTaskBuild = 7, kTaskSeek = 8, kTaskGather = 9 };
+enum Role : int { kRoleNone = 0, kRolePartner = 1, kRoleCub = 2, kRoleGrownCub = 3, kRoleMother = 4 };
+inline constexpr int kWorkers = 3;
+inline constexpr std::array<int, 4> kVillagePlan{kBed, kStore, kWall, kRoof};
+inline constexpr std::array<int64_t, kResources> kLoad{2, 4, 4};
+inline constexpr std::array<const char*, kResources> kCargo{"брёвна", "ветки", "траву"};
+inline double villageDuration(int kind) {
+    switch (kind) { case kHut: return 14; case kWall: return 6; case kRoof: return 9; case kBed: return 5; default: return 6; }
+}
+
+struct Worker {
+    bool hasNode = false;
+    Node node;
+    int64_t nodeYear = 0;
+    int haul = -1;                 // resource carried home, -1 none
+    Real harvest{}, deadline{};
+    int task = kTaskNone;
+    Real tx{}, tz{}, fx{}, fz{};   // walk target, face target (world metres)
+    bool face = false;
+};
+struct Camp {                      // village.js `v` (the settlement's village object)
+    Real yaw{};
+    Stock stock{0, 0, 0};
+    int next = 0;                  // index in kVillagePlan of the next building to plan
+    bool enabled = true;
+    Real nextScan{}, nextPlot{};
+    int64_t lastYear = -1;
+    std::vector<Node> forest;
+    std::array<Worker, kWorkers> crew;
+};
+
+
 struct Settlement {
     Stock stock{3, 5, 4};          // the original's starting stock
     std::vector<Lot> lots;
@@ -38,6 +72,7 @@ struct Settlement {
     bool plan = false;
     int planKind = 1;              // PlanId (Planning.h)
     Real aimX{}, aimZ{}, aimYaw{};
+    Camp camp;                     // the family camp (village.js), when `village`
 };
 
 // ---- persistence (NativeState). Schema version of these keys: kSchema (save/Migrations.h upgrades older ones).
@@ -66,6 +101,22 @@ inline void write(const Settlement& s, aiverse::game::NativeState& st) {
         lots.insert(lots.end(), row, row + kLotStride);
     }
     st.arrays["used"] = s.used;
+    auto& flags = st.arrays["lotFlags"];   // shared | blocked << 1 per lot (village.js)
+    flags.clear();
+    for (const auto& a : s.lots) flags.push_back(int64_t(a.shared) | int64_t(a.blocked) << 1);
+    const Camp& c = s.camp;
+    v["campYaw"] = aiverse::q16(c.yaw); v["campNext"] = c.next; v["campEnabled"] = c.enabled;
+    v["campNextScan"] = aiverse::q16(c.nextScan); v["campNextPlot"] = aiverse::q16(c.nextPlot); v["campLastYear"] = c.lastYear;
+    for (int i = 0; i < kResources; ++i) v["campStock" + std::to_string(i)] = c.stock[size_t(i)];
+    auto& forest = st.arrays["campForest"];
+    forest.clear();
+    for (const auto& n : c.forest) forest.insert(forest.end(), {n.cx, n.cz, n.kind, aiverse::q16(n.x), aiverse::q16(n.z), aiverse::q16(n.yaw)});
+    auto& crew = st.arrays["campCrew"];
+    crew.clear();
+    for (const auto& w : c.crew)
+        crew.insert(crew.end(), {w.hasNode, w.node.cx, w.node.cz, w.node.kind, aiverse::q16(w.node.x), aiverse::q16(w.node.z), w.nodeYear,
+                                 w.haul, aiverse::q16(w.harvest), aiverse::q16(w.deadline), w.task, aiverse::q16(w.tx), aiverse::q16(w.tz),
+                                 aiverse::q16(w.fx), aiverse::q16(w.fz), w.face});
 }
 inline Settlement read(const aiverse::game::NativeState& st) {
     Settlement s;
@@ -93,6 +144,27 @@ inline Settlement read(const aiverse::game::NativeState& st) {
             s.lots.push_back(a);
         }
     if (const auto it = st.arrays.find("used"); it != st.arrays.end()) s.used = it->second;
+    if (const auto it = st.arrays.find("lotFlags"); it != st.arrays.end())
+        for (size_t i = 0; i < it->second.size() && i < s.lots.size(); ++i) {
+            s.lots[i].shared = (it->second[i] & 1) != 0; s.lots[i].blocked = (it->second[i] & 2) != 0;
+        }
+    Camp& c = s.camp;
+    c.yaw = aiverse::fromQ16(val("campYaw", 0)); c.next = int(val("campNext", 0)); c.enabled = val("campEnabled", 1) != 0;
+    c.nextScan = aiverse::fromQ16(val("campNextScan", 0)); c.nextPlot = aiverse::fromQ16(val("campNextPlot", 0)); c.lastYear = val("campLastYear", -1);
+    for (int i = 0; i < kResources; ++i) c.stock[size_t(i)] = val("campStock" + std::to_string(i), 0);
+    if (const auto it = st.arrays.find("campForest"); it != st.arrays.end())
+        for (size_t i = 0; i + 6 <= it->second.size(); i += 6) {
+            const int64_t* r = it->second.data() + i;
+            c.forest.push_back({r[0], r[1], int(r[2]), aiverse::fromQ16(r[3]), aiverse::fromQ16(r[4]), aiverse::fromQ16(r[5])});
+        }
+    if (const auto it = st.arrays.find("campCrew"); it != st.arrays.end())
+        for (size_t k = 0; k < c.crew.size() && (k + 1) * 16 <= it->second.size(); ++k) {
+            const int64_t* r = it->second.data() + k * 16;
+            Worker& w = c.crew[k];
+            w.hasNode = r[0] != 0; w.node = {r[1], r[2], int(r[3]), aiverse::fromQ16(r[4]), aiverse::fromQ16(r[5]), {}}; w.nodeYear = r[6];
+            w.haul = int(r[7]); w.harvest = aiverse::fromQ16(r[8]); w.deadline = aiverse::fromQ16(r[9]); w.task = int(r[10]);
+            w.tx = aiverse::fromQ16(r[11]); w.tz = aiverse::fromQ16(r[12]); w.fx = aiverse::fromQ16(r[13]); w.fz = aiverse::fromQ16(r[14]); w.face = r[15] != 0;
+        }
     return s;
 }
 
@@ -128,7 +200,7 @@ struct Hud {                            // building.js out.message / out.action 
 
 inline std::vector<int> orders(const Settlement& s) {
     std::vector<int> out;
-    for (size_t i = 0; i < s.lots.size(); ++i) if (s.lots[i].progress < 1_fx) out.push_back(int(i));
+    for (size_t i = 0; i < s.lots.size(); ++i) if (!s.lots[i].shared && s.lots[i].progress < 1_fx) out.push_back(int(i));
     return out;
 }
 // The order the bear works on next (building.js pending).
@@ -142,7 +214,7 @@ inline int pending(const Settlement& s, P bear) {
 }
 
 // Place an order or take a building down (building.js commit). Returns the message or the refusal.
-inline bool place(Settlement& s, const Check& c, Outcome& out) {
+inline bool place(Settlement& s, const Check& c, Outcome& out, Real bearYaw = Real{}) {
     if (s.job != Job::None || !c.ok()) return false;
     s.lots.push_back(c.lot);
     s.seek = -1;
@@ -150,12 +222,24 @@ inline bool place(Settlement& s, const Check& c, Outcome& out) {
     out.sitesChanged = true;
     if (!s.village && c.lot.kind != kHut) {  // village.js found(): the first site founds the camp
         s.village = true; s.villageX = c.lot.workX; s.villageZ = c.lot.workZ; out.villageFounded = true;
+        s.camp = Camp{};
+        s.camp.yaw = bearYaw;
+        out.story = "Здесь будет семейный лагерь"; out.storySeconds = 4;
     }
     return true;
 }
 inline bool remove(Settlement& s, int index, Outcome& out) {
     if (s.job != Job::None || index < 0 || size_t(index) >= s.lots.size()) return false;
     const Lot a = s.lots[size_t(index)];
+    if (a.shared) {  // building.js commit: a family site returns its materials to the camp's stock
+        if (a.paid) for (int i = 0; i < kResources; ++i) s.camp.stock[size_t(i)] += types()[size_t(a.kind)].cost[size_t(i)];
+        s.lots.erase(s.lots.begin() + index);
+        if (s.focus == index) s.focus = -1; else if (s.focus > index) --s.focus;
+        out.messages.push_back("Площадка освобождена");
+        out.structuresChanged = a.progress >= 1_fx;
+        out.sitesChanged = true;
+        return true;
+    }
     const Stock back = refundOf(a);
     for (int i = 0; i < kResources; ++i) s.stock[size_t(i)] += back[size_t(i)];
     s.lots.erase(s.lots.begin() + index);

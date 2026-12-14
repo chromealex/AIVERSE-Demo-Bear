@@ -26,6 +26,7 @@
   "commands": {
     "taiga_labor":  {"label": "Действие", "tip": "Построить, доставить, собрать или поесть из тайника (G)", "native": "taiga_construction"},
     "plan_open":    {"label": "Стройка", "tip": "Открыть или закрыть план лагеря (V)", "native": "taiga_construction"},
+    "village_toggle": {"label": "Работы в лагере", "tip": "Остановить или возобновить работы семьи", "native": "taiga_construction"},
     "plan_close":   {"label": "Закрыть", "native": "taiga_construction"},
     "plan_kind":    {"label": "Постройка", "args": [{"name": "kind", "type": "int", "min": 0, "max": 6}], "native": "taiga_construction"},
     "plan_turn":    {"label": "Повернуть", "args": [{"name": "dir", "type": "int", "min": -1, "max": 1}], "native": "taiga_construction"},
