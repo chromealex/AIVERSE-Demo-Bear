@@ -1,7 +1,7 @@
 // Unit tests of the stage 4 policies (construction queue, skills, expeditions, persistence, legacy import).
 // Parity values come from the original docs/world.js and docs/journeys.js (node, see tools/aiverse/test-native.sh).
 // No GameCore: the world is a flat meadow with optional water and obstacles given by lambdas.
-#include "../construction/Settlement.h"
+#include "../construction/Planning.h"
 #include "../journeys/Persist.h"
 #include "../save/Migrations.h"
 #include <cmath>
@@ -84,13 +84,13 @@ static void queue() {
     f.food = 50_fx;
     const Real dt = Real::fromRatio(1, 20);
     build::Input press{true}, idle{};
-    auto hud = build::step(s, f, idle, dt, {}, out);
+    auto hud = build::step(s, q, f, idle, dt, {}, out);
     CHECK(hud.action == "Построить");
-    build::step(s, f, press, dt, {}, out);
-    CHECK(s.lots[0].paid && s.job == build::Job::Build);
+    build::step(s, q, f, press, dt, {}, out);
+    CHECK(s.lots[0].paid && s.job == build::Job::Build && s.walking);
     CHECK(s.stock[0] == 1 && s.stock[1] == 4 && s.stock[2] == 4);
     int scoops = 0;
-    for (int i = 0; i < 20 * 4 && s.job == build::Job::Build; ++i) { build::Outcome o; build::step(s, f, idle, dt, {}, o); scoops += o.scoops; }
+    for (int i = 0; i < 20 * 4 && s.job == build::Job::Build; ++i) { build::Outcome o; build::step(s, q, f, idle, dt, {}, o); scoops += o.scoops; }
     CHECK(s.lots[0].progress >= 1_fx && s.job == build::Job::None);
     CHECK(scoops == 8);
     // A roof needs more logs than the stock has: a partial delivery, then the arrow asks for logs.
@@ -99,7 +99,7 @@ static void queue() {
     build::place(s, r, out);
     f.bear = {s.lots[1].workX, s.lots[1].workZ, Real{}};
     build::Outcome o;
-    build::step(s, f, press, dt, {}, o);
+    build::step(s, q, f, press, dt, {}, o);
     CHECK(!s.lots[1].paid && s.lots[1].delivered[0] == 1 && s.lots[1].delivered[1] == 4 && s.lots[1].delivered[2] == 1);
     CHECK(s.seek == 0 && s.stock[0] == 0);
     // Cancelling the order returns what was delivered.
@@ -110,13 +110,38 @@ static void queue() {
     s.seek = -1;
     std::vector<build::Node> nodes{{2, 3, 1, f.bear.x + 1_fx, f.bear.z, Real{}}};
     build::Outcome g;
-    build::step(s, f, press, dt, nodes, g);
+    build::step(s, q, f, press, dt, nodes, g);
     CHECK(s.job == build::Job::Gather);
-    for (int i = 0; i < 30; ++i) { build::Outcome o2; build::step(s, f, idle, dt, nodes, o2); }
+    for (int i = 0; i < 30; ++i) { build::Outcome o2; build::step(s, q, f, idle, dt, nodes, o2); }
     CHECK(s.stock[1] == 8 && s.used.size() == 1);
 }
 
+static void planning() {
+    const auto q = meadow();
+    build::Settlement s;
+    build::Bear bear{0_fx, 0_fx, 0_fx};
+    CHECK(build::open(q, bear, s, {}, false).empty());
+    CHECK(s.plan && s.planKind == build::kPlanDen);   // no den yet: the panel starts on the den
+    build::Den den{true, -20_fx, -20_fx, Real{}};
+    build::choose(q, bear, s, den, build::kPlanWall);
+    auto p = build::preview(q, bear, s, den);
+    CHECK(p.enabled && p.reason == "Место свободно" && p.cost == "Брёвна 2   ·   Ветки 1" && p.ok == "В очередь");
+    build::rotate(s, 1);
+    CHECK(near(s.aimYaw, 0.3927));
+    build::Outcome out;
+    CHECK(build::confirm(q, bear, s, den, out));
+    CHECK(s.lots.size() == 1 && s.plan);
+    build::choose(q, bear, s, den, build::kPlanRemove);
+    p = build::preview(q, bear, s, den);
+    CHECK(p.enabled && p.reason == "Разобрать · Заслон" && p.ok == "Отменить заказ" && p.cost == "Материалы ещё не потрачены");
+    build::aimAt(bear, s, 20_fx, 0_fx);
+    CHECK(near(s.aimX, 6.7));
+    build::finish(s, 0, out);
+    CHECK(!s.plan && s.focus == 0 && !out.story.empty());
+}
+
 static void caches() {
+    const auto q = meadow();
     build::Settlement s;
     build::Lot store;
     store.kind = build::kStore; store.x = 0_fx; store.z = 0_fx; store.progress = 1_fx; store.workX = 2_fx;
@@ -125,11 +150,11 @@ static void caches() {
     f.bear = {1_fx, 0_fx, Real{}};
     f.overflow = 12_fx;
     build::Outcome out;
-    build::step(s, f, {}, Real::fromRatio(1, 20), {}, out);
+    build::step(s, q, f, {}, Real::fromRatio(1, 20), {}, out);
     CHECK(near(s.lots[0].food, 12));
     f.food = 95_fx;
     build::Outcome eat;
-    build::step(s, f, {true}, Real::fromRatio(1, 20), {}, eat);
+    build::step(s, q, f, {true}, Real::fromRatio(1, 20), {}, eat);
     CHECK(near(eat.foodAdd, 5) && near(s.lots[0].food, 7));
     // Comfort: a bed near the den insulates, standing on it rests.
     build::Lot bed;
@@ -137,7 +162,7 @@ static void caches() {
     s.lots.push_back(bed);
     f.den = {true, 3_fx, 3_fx, Real{}};
     build::Outcome comfy;
-    build::step(s, f, {}, Real::fromRatio(1, 20), {}, comfy);
+    build::step(s, q, f, {}, Real::fromRatio(1, 20), {}, comfy);
     CHECK(comfy.insulation == 3 && comfy.resting);
 }
 
@@ -265,6 +290,7 @@ int main() {
     placement();
     queue();
     caches();
+    planning();
     skillsTest();
     expeditions();
     persistence();
