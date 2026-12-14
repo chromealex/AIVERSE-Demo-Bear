@@ -3,6 +3,7 @@
 // serialized save restores the modules' state bit for bit. Build target taiga_stage4_match (native/CMakeLists.txt);
 // run: taiga_stage4_match <project dir>.
 #include <cmath>
+#include "../construction/Ecs.h"
 #include "../construction/Planning.h"
 #include "../journeys/Persist.h"
 #include "../core/TaigaWorld.h"
@@ -53,6 +54,9 @@ static void steer(Simulation& sim, int angle, int mag) {
     c.param = direct_control::pack(in);
     sim.submit(c);
 }
+static taiga::build::Settlement camp2(game::GameCore& game, Simulation& sim) {   // the camp as the World holds it
+    return taiga::build::load(game, sim, taiga::findBear(game, sim));
+}
 static Real var(game::GameCore& game, Simulation& sim, const char* name) {
     const auto& v = game.state(sim).trig.vars;
     const auto it = v.find(name);
@@ -99,13 +103,22 @@ int main(int argc, char** argv) {
         const Vec3 at{start.x + fxCosTurns(a) * 4_fx, Real{}, start.z + fxSinTurns(a) * 4_fx};
         send(game, sim, "build_wall", {q16(at.x), q16(at.z)});
         sim.step(); sim.step();
-        lots = b::read(*moduleState(game, sim, "taiga_construction")).lots.size();
+        lots = camp2(game, sim).lots.size();
     }
     CHECK(lots == 1);
     if (lots != 1) { std::printf("%d failure(s)\n", failures); return 1; }
-    auto camp = b::read(*moduleState(game, sim, "taiga_construction"));
+    auto camp = camp2(game, sim);
     CHECK(camp.village && var(game, sim, "taiga_village") == 1_fx);
     CHECK(var(game, sim, "taiga_build_orders") == 1_fx);
+    {   // ECS: the site is a wall entity under construction carrying LotData; the camp is an entity; no module state
+        const Entity site = Entity::fromPacked(camp.lots[0].entity);
+        auto& w = sim.world();
+        CHECK(w.alive(site) && w.has<b::LotData>(site) && w.has<game::Construction>(site) && w.has<game::Footprint>(site));
+        CHECK(w.get<game::Unit>(site).type == game.rules().findType("wall") && (w.get<game::Unit>(site).flags & game::kUnitUnderConstruction));
+        CHECK(game.unitsOf(sim, -1, game.rules().findType("camp")).size() == 1);
+        CHECK(moduleState(game, sim, "taiga_construction")->values.empty() && moduleState(game, sim, "taiga_construction")->arrays.empty());
+        CHECK(game.state(sim).players[1].stock[size_t(b::resourceIndex(game)[0])] == Real::fromInt(3));
+    }
 
     // 2. Walk to the entrance (teleport), deliver and build: 3.3 s at strength 0.
     const auto lot = camp.lots[0];
@@ -113,12 +126,12 @@ int main(int argc, char** argv) {
     sim.step();
     send(game, sim, "taiga_labor");
     for (int i = 0; i < 3; ++i) sim.step();
-    camp = b::read(*moduleState(game, sim, "taiga_construction"));
+    camp = camp2(game, sim);
     CHECK(camp.lots[0].paid && camp.job == b::Job::Build && camp.walking);
     for (int i = 0; i < int(sim.tickRate()); ++i) sim.step();   // the approach path ends on the work spot
     {
         const Vec3 p = bearPos();
-        const auto now = b::read(*moduleState(game, sim, "taiga_construction"));
+        const auto now = camp2(game, sim);
         std::printf("bear (%.3f, %.3f) work (%.3f, %.3f) path end (%.3f, %.3f) walking %d\n", p.x.toDouble(), p.z.toDouble(),
                     (lot.workX + Real::fromInt(400)).toDouble(), (lot.workZ + Real::fromInt(400)).toDouble(),
                     (now.path.endX + Real::fromInt(400)).toDouble(), (now.path.endZ + Real::fromInt(400)).toDouble(), int(now.walking));
@@ -126,10 +139,10 @@ int main(int argc, char** argv) {
     }
     CHECK(camp.stock[0] == 1 && camp.stock[1] == 4);
     for (int i = 0; i < int(sim.tickRate()) * 4; ++i) sim.step();
-    camp = b::read(*moduleState(game, sim, "taiga_construction"));
+    camp = camp2(game, sim);
     CHECK(camp.lots[0].progress >= 1_fx && camp.job == b::Job::None);
     CHECK(game.unitsOf(sim, -1, game.rules().findType("wall")).size() == 1);
-    CHECK(game.unitsOf(sim, -1, game.rules().findType("build_site")).empty());
+    CHECK(Entity::fromPacked(camp.lots[0].entity) == Entity::fromPacked(lot.entity) && !sim.world().has<game::Construction>(Entity::fromPacked(lot.entity)));
     CHECK(!game.unitsOf(sim, -1, game.rules().findType("supply_logs")).empty() ||
           !game.unitsOf(sim, -1, game.rules().findType("supply_branches")).empty() ||
           !game.unitsOf(sim, -1, game.rules().findType("supply_grass")).empty());
@@ -153,7 +166,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 100; ++i) { sim.step(); copy->step(); }
     CHECK(sim.checksum() == copy->checksum());
     auto& game2 = static_cast<game::GameCore&>(copy->module());
-    CHECK(b::read(*moduleState(game2, *copy, "taiga_construction")).lots == b::read(*moduleState(game, sim, "taiga_construction")).lots);
+    CHECK(camp2(game2, *copy).lots == camp2(game, sim).lots && camp2(game2, *copy).stock == camp2(game, sim).stock);
     CHECK(moduleState(game2, *copy, "taiga_journeys")->values == moduleState(game, sim, "taiga_journeys")->values);
     send(game, sim, "trip_cancel");
     sim.step(); sim.step();
@@ -163,7 +176,7 @@ int main(int argc, char** argv) {
     //    queued with the confirm command, V again closes the panel; G (labor) is a game key too.
     gameKey(sim, "plan");
     sim.step(); sim.step();
-    auto plan = b::read(*moduleState(game, sim, "taiga_construction"));
+    auto plan = camp2(game, sim);
     CHECK(plan.plan);
     const Vec3 still = bearPos();
     const double yaw = taiga::runtime(sim)->bear.p.yaw, fx = std::cos(yaw), fz = -std::sin(yaw);
@@ -173,15 +186,15 @@ int main(int argc, char** argv) {
     steer(sim, 32768, 1000);   // screen stick up = forward
     for (int i = 0; i < 6; ++i) sim.step();
     CHECK(fxAbs(bearPos().x - still.x) < Real::fromRatio(1, 100) && fxAbs(bearPos().z - still.z) < Real::fromRatio(1, 100));
-    auto moved = b::read(*moduleState(game, sim, "taiga_construction"));
+    auto moved = camp2(game, sim);
     std::printf("stick moved the aim %.2f m ahead\n", along(plan, moved));
     CHECK(along(plan, moved) > 0.3 || !moved.plan);
     steer(sim, 0, 0);
     sim.step(); sim.step();
-    plan = b::read(*moduleState(game, sim, "taiga_construction"));
+    plan = camp2(game, sim);
     send(game, sim, "plan_nudge", {1});   // S: 0.32 m back
     sim.step(); sim.step();
-    moved = b::read(*moduleState(game, sim, "taiga_construction"));
+    moved = camp2(game, sim);
     CHECK(std::abs(along(plan, moved) + 0.32) < 0.01);
     send(game, sim, "plan_kind", {int64_t(b::kPlanBed)});
     sim.step(); sim.step();
@@ -189,23 +202,23 @@ int main(int argc, char** argv) {
     std::printf("plan panel: %s | %s | %s\n", view["plan"]["reason"].str().c_str(), view["plan"]["cost"].str().c_str(), view["plan"]["ok"].str().c_str());
     CHECK(view["plan"]["open"].boolean() && view["plan"]["kind"].integer() == b::kPlanBed);
     CHECK(view["plan"]["cost"].str() == "Ветки 2   ·   Трава 3");
-    const size_t lotsBefore = b::read(*moduleState(game, sim, "taiga_construction")).lots.size();
+    const size_t lotsBefore = camp2(game, sim).lots.size();
     if (view["plan"]["enabled"].boolean()) {
         send(game, sim, "plan_confirm");
         sim.step(); sim.step();
-        CHECK(b::read(*moduleState(game, sim, "taiga_construction")).lots.size() == lotsBefore + 1);
+        CHECK(camp2(game, sim).lots.size() == lotsBefore + 1);
     }
     gameKey(sim, "plan");
     sim.step(); sim.step();
-    CHECK(!b::read(*moduleState(game, sim, "taiga_construction")).plan);
+    CHECK(!camp2(game, sim).plan);
     std::printf("den placed: %d\n", int(var(game, sim, "taiga_den").floorInt()));
     if (var(game, sim, "taiga_den") == Real{}) {   // B before the den has a site: the plan (main.js openPlan), B closes it
         gameKey(sim, "build");
         sim.step(); sim.step();
-        CHECK(b::read(*moduleState(game, sim, "taiga_construction")).plan);
+        CHECK(camp2(game, sim).plan);
         gameKey(sim, "build");
         sim.step(); sim.step();
-        CHECK(!b::read(*moduleState(game, sim, "taiga_construction")).plan);
+        CHECK(!camp2(game, sim).plan);
         CHECK(var(game, sim, "taiga_key_build") == Real{});
     }
     view = game.native().viewSnapshot(game, sim, 1, "taiga_construction");

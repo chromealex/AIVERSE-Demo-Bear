@@ -64,6 +64,7 @@ struct Lot {
     Real food{};                      // cache content, satiety % (store and hut, max 40)
     bool shared = false;              // planned and built by the family camp (village.js), paid from its stock
     bool blocked = false;             // the family can't build it: the bear stands on it (building.js help)
+    uint64_t entity = 0;              // the lot's ECS entity (Entity::packed), 0 until it is stored (Ecs.h)
     bool operator==(const Lot&) const = default;
 };
 

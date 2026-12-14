@@ -8,7 +8,11 @@
   "ai": {"controller": "scripted"},
   "supplyCap": 20,
   "terrain": {"model": "heightfield", "maxSlope": {"ground": 1.6}, "uphillSpeed": 0.35, "downhillSpeed": 0.1, "eyeHeight": 1.4},
-  "resources": {},
+  "resources": {
+    "logs":     {"name": "Брёвна", "start": 3},
+    "branches": {"name": "Ветки", "start": 5},
+    "grass":    {"name": "Трава", "start": 4}
+  },
 
   "topDown": {
     "heroes": ["bear"],
@@ -21,7 +25,7 @@
 
   "nativeModules": [
     {"id": "taiga_core", "command": 32768, "config": {"bear": "bear", "stickYaw": 0}},
-    {"id": "taiga_construction", "config": {"stock": [3, 5, 4]}},
+    {"id": "taiga_construction"},
     {"id": "taiga_journeys", "config": {}}
   ],
 
@@ -101,13 +105,13 @@
                "view": {"model": "models/store.glb", "height": 0.6, "fit": false, "procedural": []}},
     "hut":    {"name": "Стоянка", "structure": {"footprint": [2, 2], "terrain": "any"}, "selectable": false, "health": {"max": 1},
                "view": {"model": "models/hut.glb", "height": 1.95, "fit": false, "procedural": []}},
-    "build_site":      {"name": "Стройка", "selectable": false, "health": {"max": 1},
-                        "view": {"model": "models/build_site.glb", "height": 0.55, "fit": false, "procedural": []}},
-    "supply_logs":     {"name": "Брёвна", "selectable": false, "health": {"max": 1},
+    "camp":   {"name": "Семейный лагерь", "selectable": false, "invulnerable": true, "health": {"max": 1},
+               "view": {"shape": "rock", "scale": 0.01, "minimap": false, "procedural": []}},
+    "supply_logs":     {"name": "Брёвна", "selectable": false, "resourceNode": {"resource": "logs", "amount": 1}, "health": {"max": 1},
                         "view": {"model": "models/supply_logs.glb", "height": 0.6, "fit": false, "procedural": []}},
-    "supply_branches": {"name": "Ветки", "selectable": false, "health": {"max": 1},
+    "supply_branches": {"name": "Ветки", "selectable": false, "resourceNode": {"resource": "branches", "amount": 1}, "health": {"max": 1},
                         "view": {"model": "models/supply_branches.glb", "height": 0.3, "fit": false, "procedural": []}},
-    "supply_grass":    {"name": "Трава", "selectable": false, "health": {"max": 1},
+    "supply_grass":    {"name": "Трава", "selectable": false, "resourceNode": {"resource": "grass", "amount": 1}, "health": {"max": 1},
                         "view": {"model": "models/supply_grass.glb", "height": 0.55, "fit": false, "procedural": []}},
 
     "log":        {"name": "Бревно", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false, "health": {"max": 1},
