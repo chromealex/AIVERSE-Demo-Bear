@@ -1,0 +1,47 @@
+# Builds the AIVERSE version (taiga/) for the browser and uploads the staged static site as an artifact.
+# The published GitHub Pages site is still the three.js version in docs/; this workflow does not deploy.
+name: AIVERSE web build
+on:
+  push:
+    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", ".github/workflows/aiverse-web.yml"]
+  pull_request:
+    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", ".github/workflows/aiverse-web.yml"]
+  workflow_dispatch:
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Emscripten version
+        id: emver
+        run: echo "version=$(cat third_party/aiverse/platform/web/emscripten-version.txt)" >> "$GITHUB_OUTPUT"
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ steps.emver.outputs.version }}
+          actions-cache-folder: emsdk-cache
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-web-${{ hashFiles('.gitmodules') }}-${{ github.sha }}
+          restore-keys: ccache-web-
+      - name: Build
+        run: tools/aiverse/build-web.sh build/aiverse-site
+      - name: Smoke test (headless Chromium)
+        run: |
+          npm install --no-save playwright && npx playwright install --with-deps chromium
+          node third_party/aiverse/platform/web/smoke.mjs build/aiverse-web build/smoke 40 "map=0"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aiverse-site
+          path: |
+            build/aiverse-site
+            build/smoke
