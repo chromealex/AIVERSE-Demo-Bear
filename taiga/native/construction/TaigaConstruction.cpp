@@ -6,7 +6,8 @@
 // Bus (TaigaBus.h): reads taiga_food, taiga_food_overflow, taiga_winters, taiga_sleeping, taiga_hunting, taiga_lost,
 // taiga_den*, taiga_skill_strength; writes taiga_insulation, taiga_resting, taiga_sheltered, taiga_village* (map metres),
 // taiga_stock_*, taiga_build_*; sends cache meals to the mailbox taiga_food_add and strokes to taiga_scoops.
-#include "Settlement.h"
+#include "Planning.h"
+#include "../shared/TaigaHero.h"
 #include "../save/Migrations.h"
 #include "../shared/TaigaSite.h"
 #include "../survival/TaigaBus.h"
@@ -60,6 +61,34 @@ public:
             state.values["labor"] = 1;  // handled in tick, with the job and the HUD of that tick
             return true;
         }
+        auto arg = [&](const char* name, int64_t d) {
+            const int i = scriptArgIndex(def, name);
+            return i < 0 || size_t(i) >= cmd.args.size() ? d : cmd.args[size_t(i)];
+        };
+        if (def.id.rfind("plan_", 0) == 0) {
+            const b::Den d = den(game, sim);
+            const auto q = query(game, sim, frame);
+            const b::Bear me = s.plan ? pinned(state, *bear) : *bear;
+            if (def.id == "plan_open") {
+                if (s.plan) b::close(s);
+                else if (const auto why = b::open(q, me, s, d, busy(game, sim)); !why.empty()) out.messages.push_back(why);
+                else pin(state, *bear);
+            } else if (!s.plan && def.id != "plan_seek" && def.id != "plan_finish") {
+                return false;
+            } else if (def.id == "plan_close") b::close(s);
+            else if (def.id == "plan_kind") b::choose(q, me, s, d, int(arg("kind", 1)));
+            else if (def.id == "plan_turn") b::rotate(s, arg("dir", 1) < 0 ? -1 : 1);
+            else if (def.id == "plan_aim") {
+                const int at = scriptArgIndex(def, "at");
+                if (at < 0 || size_t(at + 1) >= cmd.args.size()) return false;
+                const m::P p = frame.toWorld({fromQ16(cmd.args[size_t(at)]), Real{}, fromQ16(cmd.args[size_t(at + 1)])});
+                b::aimAt(me, s, p.x, p.z);
+            } else if (def.id == "plan_confirm") accepted = b::confirm(q, me, s, d, out);
+            else if (def.id == "plan_finish") b::finish(s, int(arg("order", -1)), out);
+            else if (def.id == "plan_seek") b::seekResource(s, int(arg("resource", -1)), out);
+            apply(game, sim, state, frame, s, out);
+            return def.id == "plan_confirm" ? accepted : true;
+        }
         const int at = scriptArgIndex(def, "at");
         if (at < 0 || size_t(at + 1) >= cmd.args.size()) return false;
         const m::P aim = frame.toWorld({fromQ16(cmd.args[size_t(at)]), Real{}, fromQ16(cmd.args[size_t(at + 1)])});
@@ -82,7 +111,7 @@ public:
 
     void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
         const auto frame = taiga::site::Frame::of(game);
-        const auto bear = bearPose(game, sim, frame);
+        auto bear = bearPose(game, sim, frame);
         if (!bear) return;
         b::Settlement s = b::read(state);
         b::Outcome out;
@@ -91,22 +120,46 @@ public:
             const Real add = bus::take(game, sim, kStockAdd[i]);
             if (add > Real{}) s.stock[size_t(i)] += add.floorInt();
         }
-        // Moving: the bear moved more than 2 cm since the last tick (the original stops work on any steering).
         auto& v = state.values;
-        const Real lastX = fromQ16(v["bearX"]), lastZ = fromQ16(v["bearZ"]);
-        const bool moving = v.count("bearSeen") && m::hypot(bear->x - lastX, bear->z - lastZ) > m::k(.02);
-        v["bearX"] = q16(bear->x); v["bearZ"] = q16(bear->z); v["bearSeen"] = 1;
+        const Entity hero = taiga::findBear(game, sim);
+        const auto in = taiga::hero::stick(sim);
+        // Moving: the player steers (building.js: |forward| + |turn| > .12 stops the job).
+        const bool moving = in.moveMag > 0;
+        const bool labor = taiga::hero::pressed(sim, hero, taiga::hero::ability(game, "labor"));
+        const bool planKey = taiga::hero::pressed(sim, hero, taiga::hero::ability(game, "plan"));
 
-        b::Facts f;
-        f.bear = *bear; f.moving = moving;
-        f.food = bus::get(game, sim, bus::kFood);
-        f.overflow = bus::get(game, sim, bus::kFoodOverflow);
-        f.winters = bus::get(game, sim, bus::kWinters).floorInt();
-        f.busy = bus::flag(game, sim, bus::kSleeping) || bus::flag(game, sim, bus::kHunting) || bus::flag(game, sim, bus::kLost);
-        f.strength = int(bus::get(game, sim, bus::kSkillStrength).floorInt());
-        f.den = den(game, sim);
-        b::Input in;
-        in.labor = v["labor"] != 0;
+        // Planning (construction.js): the bear stands still, the stick moves the aim, fire (Space) confirms.
+        if (planKey) {
+            if (s.plan) b::close(s);
+            else if (const auto why = b::open(query(game, sim, frame), *bear, s, den(game, sim), busy(game, sim)); !why.empty()) out.messages.push_back(why);
+            else pin(state, *bear);
+        }
+        if (s.plan) {
+            if (busy(game, sim)) b::close(s);
+        }
+        if (s.plan) {
+            const b::Bear me = pinned(state, *bear);
+            taiga::hero::place(game, sim, frame, hero, me.x, me.z, me.yaw, false);
+            if (moving) {
+                const m::P dir = taiga::hero::stickDirection(in);
+                const Real step = m::k(2.4) * sim.dt();  // about 0.32 m per held key repeat of the original
+                const m::P to{s.aimX + dir.x * step, s.aimZ + dir.z * step};
+                if (m::range(to, {me.x, me.z}) <= m::k(6.75)) { s.aimX = to.x; s.aimZ = to.z; }
+            }
+            const bool fire = in.fire, wasFire = v["fire"] != 0;
+            v["fire"] = fire;
+            if (fire && !wasFire) b::confirm(query(game, sim, frame), me, s, den(game, sim), out);
+            apply(game, sim, state, frame, s, out);
+            return;
+        }
+        v["fire"] = in.fire;
+        // A job holds the bear where the job put it (building.js: p.speed = p.turn = 0).
+        const bool held = s.job != b::Job::None;
+        if (held) *bear = pinned(state, *bear);
+
+        b::Facts f = facts(game, sim, *bear, moving);
+        b::Input input;
+        input.labor = v["labor"] != 0 || labor;
         v["labor"] = 0;
 
         // Supply nodes around the bear: rebuilt when it enters another 7 m cell or a node is used up.
@@ -114,8 +167,14 @@ public:
         const int64_t cell = b::cellId(m::floor(bear->x / 7_fx), m::floor(bear->z / 7_fx));
         const auto nodes = b::supplies(q, {bear->x, bear->z}, s.used);
         const size_t usedBefore = s.used.size();
-        const b::Hud hud = b::step(s, f, in, sim.dt(), nodes, out);
+        const b::Hud hud = b::step(s, q, f, input, sim.dt(), nodes, out);
         if (cell != v["nodesCell"] || s.used.size() != usedBefore) { v["nodesCell"] = cell; v["nodesDirty"] = 1; }
+
+        // The bear where the job puts it (approach path, turning to a node), or kept still while it works.
+        if (out.pose) taiga::hero::place(game, sim, frame, hero, (*out.pose)[0], (*out.pose)[1], (*out.pose)[2], true);
+        else if (held) taiga::hero::place(game, sim, frame, hero, bear->x, bear->z, bear->yaw, false);
+        if (out.pose) pin(state, {(*out.pose)[0], (*out.pose)[1], (*out.pose)[2]});
+        else if (!held || s.job == b::Job::None) pin(state, *bear);
 
         // Bus outputs.
         bus::set(game, sim, bus::kInsulation, m::num(out.insulation));
@@ -130,7 +189,7 @@ public:
         bus::set(game, sim, kBuildProgress, active >= 0 ? s.lots[size_t(active)].progress * 100_fx : Real{});
         bus::set(game, sim, kBuildOrders, m::num(int64_t(b::orders(s).size())));
         // The hint line changes rarely: post it as a message when it does (HUD documents show the counters).
-        const std::string line = hud.message + (hud.action.empty() ? "" : " · E · " + hud.action);
+        const std::string line = hud.message + (hud.action.empty() ? "" : " · G · " + hud.action);
         uint64_t fnv = 1469598103934665603ull;  // FNV-1a: the same on every platform (the value is in the hashed state)
         for (const unsigned char c : line) fnv = (fnv ^ c) * 1099511628211ull;
         const int64_t hash = int64_t(fnv >> 1);
@@ -138,7 +197,100 @@ public:
             v["hintHash"] = hash; v["hintTick"] = sim.tick();
             game.postMessage(sim, 1, line, {}, 3.f, "hint");
         }
+        state.arrays["hudTarget"] = {hud.target, q16(hud.targetAt.x), q16(hud.targetAt.z)};
         apply(game, sim, state, frame, s, out);
+    }
+
+    // The HUD of construction.js (stock tray, hint and action, arrow, orders, planning panel) for the view script
+    // scripts/view/camp.lua. Player 1 only: everything here is that player's own camp.
+    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+        if (viewer != 1) return Json();
+        const NativeState* st = own(game, sim);
+        const auto frame = taiga::site::Frame::of(game);
+        const auto pose = bearPose(game, sim, frame);
+        if (!st || !pose) return Json();
+        b::Settlement s = b::read(*st);
+        const b::Bear me = (s.plan || s.job != b::Job::None) ? pinned(*st, *pose) : *pose;
+        const b::Den d = den(game, sim);
+        const auto q = query(game, sim, frame);
+        auto num = [](Real v) { return Json::number(v); };
+        auto mapPoint = [&](Real x, Real z) {
+            const Vec3 p = frame.toMap(x, z);
+            Json o = Json::object();
+            o.set("x", num(p.x)); o.set("z", num(p.z));
+            return o;
+        };
+        Json j = Json::object();
+        // Stock and what the queue still needs (queue()).
+        const auto queue = b::orders(s);
+        b::Stock need{};
+        for (int i : queue) { const auto r = b::remaining(s.lots[size_t(i)]); for (int k = 0; k < b::kResources; ++k) need[size_t(k)] += r[size_t(k)]; }
+        Json stock = Json::array(), needs = Json::array(), names = Json::array();
+        for (int k = 0; k < b::kResources; ++k) {
+            stock.push(Json::number(s.stock[size_t(k)])); needs.push(Json::number(need[size_t(k)]));
+            names.push(Json::string(b::resourceNames()[size_t(k)]));
+        }
+        j.set("stock", stock); j.set("need", needs); j.set("resources", names);
+        Json orders = Json::array();
+        for (size_t n = 0; n < queue.size() && n < 16; ++n) {
+            const auto& a = s.lots[size_t(queue[n])];
+            Json o = Json::object();
+            o.set("index", Json::number(int64_t(queue[n])));
+            o.set("text", Json::string(std::to_string(n + 1) + ". " + b::types()[size_t(a.kind)].name + " · " +
+                (a.paid ? std::to_string(m::floor(a.progress * 100_fx)) + "%" : std::to_string(m::round(m::range(b::work(a), {me.x, me.z}))) + " м")));
+            orders.push(o);
+        }
+        j.set("orders", orders);
+        j.set("seek", Json::number(int64_t(s.seek)));
+        j.set("buildMenu", Json::fromBool(d.placed));
+        j.set("working", Json::fromBool(s.job != b::Job::None));
+        // Hint, action and arrow of this tick (update()): the same step on a copy, without input.
+        {
+            b::Settlement copy = s;
+            b::Outcome scratch;
+            b::Facts f = facts(game, sim, me, false);
+            const auto nodes = b::supplies(q, {me.x, me.z}, copy.used);
+            const b::Hud hud = b::step(copy, q, f, {}, Real{}, nodes, scratch);
+            j.set("message", Json::string(hud.message));
+            j.set("action", Json::string(hud.action));
+            j.set("target", Json::fromBool(hud.target));
+            if (hud.target) j.set("targetAt", mapPoint(hud.targetAt.x, hud.targetAt.z));
+        }
+        j.set("bear", mapPoint(me.x, me.z));
+        j.set("village", Json::fromBool(s.village));
+        if (s.village) j.set("villageAt", mapPoint(s.villageX, s.villageZ));
+        // The planning panel (preview()).
+        Json plan = Json::object();
+        plan.set("open", Json::fromBool(s.plan));
+        if (s.plan) {
+            const b::Preview p = b::preview(q, me, s, d);
+            plan.set("kind", Json::number(int64_t(s.planKind)));
+            plan.set("info", Json::string(b::planInfo(s.planKind)));
+            plan.set("reason", Json::string(p.reason));
+            plan.set("bad", Json::fromBool(p.bad));
+            plan.set("cost", Json::string(p.cost));
+            plan.set("ok", Json::string(p.ok));
+            plan.set("enabled", Json::fromBool(p.enabled));
+            plan.set("turns", Json::fromBool(s.planKind != b::kPlanRemove));
+            plan.set("denPlaced", Json::fromBool(d.placed));
+            Json aim = mapPoint(s.aimX, s.aimZ);
+            aim.set("yaw", num(m::engineYawFromRadians(s.aimYaw)));
+            plan.set("aim", aim);
+            if (p.ghostShown) {
+                Json g = mapPoint(p.ghost.x, p.ghost.z);
+                g.set("yaw", num(m::engineYawFromRadians(p.ghost.yaw)));
+                g.set("depth", num(b::depth(p.ghost.kind)));
+                g.set("width", num(b::width(p.ghost.kind)));
+                g.set("remove", Json::fromBool(p.ghostRemove));
+                if (!p.ghostRemove && p.enabled) g.set("work", mapPoint(p.ghost.workX, p.ghost.workZ));
+                plan.set("ghost", g);
+            }
+            Json labels = Json::array();
+            for (const char* n : b::kPlanNames) labels.push(Json::string(n));
+            plan.set("names", labels);
+        }
+        j.set("plan", plan);
+        return j;
     }
 
     // Desktop Debug hot reload keeps NativeState: bring an older schema up to this build's (save/Migrations.h).
@@ -147,6 +299,39 @@ public:
     }
 
 private:
+    static b::Facts facts(GameCore& game, Simulation& sim, const b::Bear& bear, bool moving) {
+        namespace bus = taiga::bus;
+        b::Facts f;
+        f.bear = bear; f.moving = moving;
+        f.food = bus::get(game, sim, bus::kFood);
+        f.overflow = bus::get(game, sim, bus::kFoodOverflow);
+        f.winters = bus::get(game, sim, bus::kWinters).floorInt();
+        f.busy = busy(game, sim);
+        f.strength = int(bus::get(game, sim, bus::kSkillStrength).floorInt());
+        f.den = den(game, sim);
+        return f;
+    }
+    static const NativeState* own(GameCore& game, Simulation& sim) {
+        const auto ids = game.native().ids();
+        const auto* store = sim.world().resourceConst<NativeStore>();
+        for (size_t i = 0; i < ids.size(); ++i)
+            if (ids[i] == "taiga_construction") return store && i < store->modules.size() ? &store->modules[i] : nullptr;
+        return nullptr;
+    }
+    static bool busy(GameCore& game, Simulation& sim) {
+        namespace bus = taiga::bus;
+        return bus::flag(game, sim, bus::kSleeping) || bus::flag(game, sim, bus::kHunting) || bus::flag(game, sim, bus::kLost);
+    }
+    // Where the module holds the bear (planning, a job): the pose of the last tick it placed it.
+    static void pin(NativeState& state, const b::Bear& p) {
+        state.values["pinX"] = q16(p.x); state.values["pinZ"] = q16(p.z); state.values["pinYaw"] = q16(p.yaw);
+        state.values["pinned"] = 1;
+    }
+    static b::Bear pinned(const NativeState& state, const b::Bear& fallback) {
+        const auto& v = state.values;
+        if (!v.count("pinned")) return fallback;
+        return {fromQ16(v.at("pinX")), fromQ16(v.at("pinZ")), fromQ16(v.at("pinYaw"))};
+    }
     static std::optional<b::Bear> bearPose(GameCore& game, Simulation& sim, const taiga::site::Frame& f) {
         const Entity e = taiga::findBear(game, sim);
         if (e == kNullEntity) return std::nullopt;
@@ -176,6 +361,7 @@ private:
     static void apply(GameCore& game, Simulation& sim, NativeState& state, const taiga::site::Frame& f, const b::Settlement& s, const b::Outcome& out) {
         b::write(s, state);
         for (const auto& msg : out.messages) game.postMessage(sim, 1, msg, {}, 3.3f);
+        if (!out.story.empty()) game.postMessage(sim, 1, out.story, {}, float(out.storySeconds));
         for (int i = 0; i < 3; ++i) taiga::bus::set(game, sim, kStock[i], m::num(s.stock[size_t(i)]));
         taiga::bus::set(game, sim, kVillage, s.village ? 1_fx : Real{});
         // The village is published in map metres (the Transform frame), as its reader (taiga_family) asked.

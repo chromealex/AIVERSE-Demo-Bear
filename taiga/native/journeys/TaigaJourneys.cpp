@@ -86,7 +86,9 @@ public:
             // journeys.js step(): swimming in deep water, running on land, strokes of digging and building,
             // tree marks, and every catch.
             const Real ground = taiga::site::ground(game, sim, frame, me->x, me->z);
-            const bool deep = ground < taiga::site::waterLevel() - m::k(.4);
+            // world.js level(): the water line .48 m, raised by a flood surge (taiga_survival).
+            const Real level = m::k(.48) + bus::get(game, sim, bus::kSurge);
+            const bool deep = taiga::site::bank(game, sim, frame, me->x, me->z) < Real{} && ground < level - m::k(.4);
             const Real maxSpeed = m::k(2.6);
             if (deep && moved > Real{}) train(sk::kSwimming, moved * m::k(.86));
             else if (speed > maxSpeed * m::k(.85)) train(sk::kStamina, moved * m::k(.14));

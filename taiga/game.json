@@ -23,6 +23,10 @@
     "joystick": {"mode": "floating", "radius": 64, "deadzone": 0.12, "area": [0, 0.3, 0.5, 1], "center": [0.14, 0.78]},
     "aimStick": {"enabled": false},
     "gamepad": {"deadzone": 0.15},
+    "buttons": [{"ability": "labor", "key": "G", "anchor": [1, 1], "offset": [-70, -80], "radius": 30},
+                {"ability": "plan", "key": "V", "anchor": [1, 1], "offset": [-150, -60], "radius": 26},
+                {"ability": "book", "key": "J", "anchor": [1, 0], "offset": [-50, 60], "radius": 24},
+                {"ability": "track", "key": "N", "anchor": [1, 1], "offset": [-60, -160], "radius": 24}],
     "camera": {"preset": "follow", "pitch": 38, "distance": 11, "minDistance": 6, "maxDistance": 22,
                "smoothing": 5, "lookAhead": 2.0, "lookAheadSmoothing": 3, "bounds": true, "margin": 6}
   }

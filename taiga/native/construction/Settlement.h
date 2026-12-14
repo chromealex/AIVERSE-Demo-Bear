@@ -7,6 +7,8 @@
 #include "Building.h"
 #include "engine/game/Native.h"
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,13 @@ struct Settlement {
     Real overflowSeen{};           // last taiga_food_overflow seen (cumulative)
     bool village = false;          // a settlement exists (bus taiga_village)
     Real villageX{}, villageZ{};
+    bool walking = false;          // Build: the bear still walks its approach path onto the work spot
+    Path path;
+    Real jobAngle{};               // Gather: heading to the node (the bear turns its nose to it)
+    // Planning mode (construction.js): the panel, the chosen kind and the aimed site.
+    bool plan = false;
+    int planKind = 1;              // PlanId (Planning.h)
+    Real aimX{}, aimZ{}, aimYaw{};
 };
 
 // ---- persistence (NativeState). Schema version of these keys: kSchema (save/Migrations.h upgrades older ones).
@@ -42,6 +51,12 @@ inline void write(const Settlement& s, aiverse::game::NativeState& st) {
     v["job"] = int64_t(s.job); v["jobLot"] = s.jobLot; v["jobCell"] = s.jobCell; v["jobKind"] = s.jobKind;
     v["jobElapsed"] = aiverse::q16(s.jobElapsed); v["overflowSeen"] = aiverse::q16(s.overflowSeen);
     v["village"] = s.village; v["villageX"] = aiverse::q16(s.villageX); v["villageZ"] = aiverse::q16(s.villageZ);
+    v["walking"] = s.walking; v["jobAngle"] = aiverse::q16(s.jobAngle);
+    const Path& w = s.path;
+    st.arrays["path"] = {aiverse::q16(w.x), aiverse::q16(w.z), aiverse::q16(w.endX), aiverse::q16(w.endZ), aiverse::q16(w.yaw),
+                         aiverse::q16(w.angle), aiverse::q16(w.duration), aiverse::q16(w.elapsed)};
+    v["plan"] = s.plan; v["planKind"] = s.planKind;
+    v["aimX"] = aiverse::q16(s.aimX); v["aimZ"] = aiverse::q16(s.aimZ); v["aimYaw"] = aiverse::q16(s.aimYaw);
     auto& lots = st.arrays["lots"];
     lots.clear();
     for (const auto& a : s.lots) {
@@ -60,6 +75,14 @@ inline Settlement read(const aiverse::game::NativeState& st) {
     s.job = Job(val("job", 0)); s.jobLot = int(val("jobLot", -1)); s.jobCell = val("jobCell", 0); s.jobKind = int(val("jobKind", 0));
     s.jobElapsed = aiverse::fromQ16(val("jobElapsed", 0)); s.overflowSeen = aiverse::fromQ16(val("overflowSeen", 0));
     s.village = val("village", 0) != 0; s.villageX = aiverse::fromQ16(val("villageX", 0)); s.villageZ = aiverse::fromQ16(val("villageZ", 0));
+    s.walking = val("walking", 0) != 0; s.jobAngle = aiverse::fromQ16(val("jobAngle", 0));
+    if (const auto it = st.arrays.find("path"); it != st.arrays.end() && it->second.size() == 8) {
+        const auto& r = it->second;
+        s.path = {aiverse::fromQ16(r[0]), aiverse::fromQ16(r[1]), aiverse::fromQ16(r[2]), aiverse::fromQ16(r[3]),
+                  aiverse::fromQ16(r[4]), aiverse::fromQ16(r[5]), aiverse::fromQ16(r[6]), aiverse::fromQ16(r[7])};
+    }
+    s.plan = val("plan", 0) != 0; s.planKind = int(val("planKind", 1));
+    s.aimX = aiverse::fromQ16(val("aimX", 0)); s.aimZ = aiverse::fromQ16(val("aimZ", 0)); s.aimYaw = aiverse::fromQ16(val("aimYaw", 0));
     if (const auto it = st.arrays.find("lots"); it != st.arrays.end())
         for (size_t i = 0; i + kLotStride <= it->second.size(); i += kLotStride) {
             const int64_t* r = it->second.data() + i;
@@ -93,6 +116,9 @@ struct Outcome {
     bool sitesChanged = false;          // the queue changed: rebuild the site markers
     bool villageFounded = false;
     int scoops = 0;                     // building strokes this tick (strength practice, journeys.js train)
+    std::optional<std::array<Real, 3>> pose;  // where the job puts the bear this tick: x, z (world metres), yaw (radians)
+    std::string story;                  // a longer guidance line (s.story with its own duration)
+    double storySeconds = 0;
 };
 struct Hud {                            // building.js out.message / out.action / out.target
     std::string message, action;
@@ -141,14 +167,17 @@ inline bool remove(Settlement& s, int index, Outcome& out) {
 }
 
 // Bring materials to the order (building.js deliver): pay it in full and start, or leave what the stock has.
-inline void deliver(Settlement& s, int index, Real reachToWork, Outcome& out) {
+inline void deliver(Settlement& s, const SiteQuery& q, Bear bear, int index, Outcome& out) {
     Lot& a = s.lots[size_t(index)];
     const Stock need = remaining(a);
     if (bool(affordable(s.stock, need))) {
-        if (reachToWork > m::k(6.6)) { out.messages.push_back("Подойдите со стороны входа"); return; }
+        // start(): the bear walks onto the entrance, then builds.
+        const auto path = approach(q, s.lots, bear, work(a), a.workYaw);
+        if (!path || m::range(work(a), {bear.x, bear.z}) > m::k(6.6)) { out.messages.push_back("Подойдите со стороны входа"); return; }
         for (int i = 0; i < kResources; ++i) s.stock[size_t(i)] -= need[size_t(i)];
         a.paid = true; a.delivered = {0, 0, 0};
         s.job = Job::Build; s.jobLot = index; s.jobElapsed = Real{};
+        s.walking = true; s.path = *path;
         return;
     }
     int64_t count = 0;
@@ -197,7 +226,7 @@ inline void benefits(Settlement& s, const Facts& f, Outcome& out) {
 struct Input { bool labor = false; };  // the interact action (InputFlow "build_labor")
 
 // building.js update(): advance the job, handle the interact action and describe the next step.
-inline Hud step(Settlement& s, const Facts& f, const Input& in, Real dt, const std::vector<Node>& nodes, Outcome& out) {
+inline Hud step(Settlement& s, const SiteQuery& q, const Facts& f, const Input& in, Real dt, const std::vector<Node>& nodes, Outcome& out) {
     Hud hud;
     if (s.year != f.winters) { s.year = f.winters; s.used.clear(); }
     benefits(s, f, out);
@@ -251,30 +280,36 @@ inline Hud step(Settlement& s, const Facts& f, const Input& in, Real dt, const s
     if (hud.message.empty() && out.sheltered) hud.message = "Под навесом";
 
     if (s.job != Job::None && (f.moving || in.labor)) {
-        s.job = Job::None; s.jobLot = -1;
+        s.job = Job::None; s.jobLot = -1; s.walking = false;
         out.messages.push_back("Работа приостановлена");
     } else if (in.labor && s.job == Job::None && !f.busy) {
-        if (canWork) {
-            const bool wasPaid = s.lots[size_t(a)].paid;
-            if (wasPaid) { s.job = Job::Build; s.jobLot = a; s.jobElapsed = Real{}; }
-            else deliver(s, a, m::range(work(s.lots[size_t(a)]), me), out);
-        } else if (canEat) {
+        if (canWork) deliver(s, q, f.bear, a, out); else if (canEat) {
             Lot& c = s.lots[size_t(store)];
             const Real n = m::min(100_fx - f.food, c.food);
             c.food = c.food - n; out.foodAdd = out.foodAdd + n;
             out.messages.push_back(std::string(types()[size_t(c.kind)].name) + " · +" + std::to_string(m::round(n)) + "% сытости");
         } else if (gather) {
             s.job = Job::Gather; s.jobCell = cellId(nearest->cx, nearest->cz); s.jobKind = nearest->kind; s.jobElapsed = Real{};
+            s.jobAngle = m::atan2r(me.z - nearest->z, nearest->x - me.x);
         } else if (s.seek >= 0) s.seek = -1;
     }
     if (s.job == Job::Gather) {
         s.jobElapsed = s.jobElapsed + dt;
+        const Real t = m::min(1_fx, s.jobElapsed / m::k(1.3));
+        const Real yaw = f.bear.yaw + gap(s.jobAngle, f.bear.yaw) * m::smooth(Real{}, m::k(.35), t);
+        out.pose = std::array<Real, 3>{f.bear.x, f.bear.z, yaw};
         if (s.jobElapsed >= m::k(1.3)) {
             const int64_t n = kGatherYield[size_t(s.jobKind)];
             s.stock[size_t(s.jobKind)] += n; s.used.push_back(s.jobCell); s.seek = -1; s.job = Job::None;
             out.messages.push_back(std::string(resourceNames()[size_t(s.jobKind)]) + " · +" + std::to_string(n));
         }
+    } else if (s.job == Job::Build && s.walking && s.path.elapsed < s.path.duration) {
+        Path& w = s.path;
+        w.elapsed = w.elapsed + dt;
+        const Real t = m::smooth(Real{}, w.duration, w.elapsed);
+        out.pose = std::array<Real, 3>{w.x + t * (w.endX - w.x), w.z + t * (w.endZ - w.z), w.yaw + w.angle * t};
     } else if (s.job == Job::Build && s.jobLot >= 0 && size_t(s.jobLot) < s.lots.size()) {
+        s.walking = false;
         Lot& lot = s.lots[size_t(s.jobLot)];
         const Real before = lot.progress;
         const Real rate = (1_fx + m::k(.1) * m::num(f.strength)) / m::k(types()[size_t(lot.kind)].seconds);

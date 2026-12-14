@@ -3,6 +3,7 @@
 #pragma once
 #include "../core/TaigaWorld.h"
 #include "TaigaMath.h"
+#include "../survival/TaigaWater.h"
 #include "engine/game/Components.h"
 #include "engine/game/GameCore.h"
 #include "engine/sim/CommonComponents.h"
@@ -30,16 +31,29 @@ struct Frame {
     m::P toWorld(Vec3 p) const { return {p.x + originX, p.z + originZ}; }
 };
 
-// Water line of docs/world.js (`water`): cells below it are river and lakes in the generated map.
-inline Real waterLevel() { return m::k(.48); }
+// The shore shared by the Тайга modules (taiga_survival's TaigaWater, baked from the map's '=' water cells): built
+// once per map and cached. Derived, immutable data of the map, not simulation state.
+inline const taiga::TaigaWater& water(aiverse::game::GameCore& game, const Frame& f) {
+    static const void* key = nullptr;
+    static size_t rowsKey = 0;
+    static int64_t ox = 0, oz = 0;
+    static taiga::TaigaWater cache;
+    const aiverse::Json& rows = game.mapData()["terrain"]["rows"];
+    const int64_t x0 = int64_t(f.originX.floorInt()) * 1000, z0 = int64_t(f.originZ.floorInt()) * 1000;
+    if (key != &rows || rowsKey != rows.size() || ox != x0 || oz != z0 || cache.empty()) {
+        std::vector<std::string> r;
+        for (const auto& row : rows.items()) r.push_back(row.str());
+        cache = taiga::TaigaWater(r, x0, z0);
+        key = &rows; rowsKey = rows.size(); ox = x0; oz = z0;
+    }
+    return cache;
+}
+inline int64_t mm(Real v) { return (v * aiverse::Real::fromInt(1000)).floorInt(); }
 
-// Shore distance in metres, negative in water. Until taiga_survival's TaigaWater (the shared, baked shore) is
-// merged, this estimates it from the heightfield: the generated banks rise about 0.96 m over ~5 m from the water
-// line (world.js elevation, `shore`), so (ground - water) * 5 is a fair distance near the shore and saturates away
-// from it. Replace the body with TaigaWater's bankMm once both branches meet.
+// Shore distance in metres (docs/world.js bankDistance): positive on land, negative in water.
 inline Real bank(aiverse::game::GameCore& game, aiverse::Simulation& sim, const Frame& f, Real x, Real z) {
-    const Real g = game.groundHeight(sim, f.toMap(x, z));
-    return m::clamp((g - waterLevel()) * 5_fx, -m::num(20), m::num(20));
+    (void)sim;
+    return aiverse::Real::fromRatio(water(game, f).bankMm(mm(x), mm(z)), 1000);
 }
 inline Real ground(aiverse::game::GameCore& game, aiverse::Simulation& sim, const Frame& f, Real x, Real z) {
     return game.groundHeight(sim, f.toMap(x, z));

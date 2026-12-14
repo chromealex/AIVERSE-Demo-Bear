@@ -2,7 +2,7 @@
 // orders a wall next to the bear, delivers and builds it, starts and cancels an expedition, and checks that a
 // serialized save restores the modules' state bit for bit. Build target taiga_stage4_match (native/CMakeLists.txt);
 // run: taiga_stage4_match <project dir>.
-#include "../construction/Settlement.h"
+#include "../construction/Planning.h"
 #include "../journeys/Persist.h"
 #include "../core/TaigaWorld.h"
 #include "engine/data/JsonCompose.h"
@@ -10,6 +10,7 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/Script.h"
 #include "engine/game/Tiles.h"
+#include "engine/game/DirectControl.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/sim/Simulation.h"
 #include <cstdio>
@@ -35,6 +36,23 @@ static void send(game::GameCore& game, Simulation& sim, const std::string& id, s
     c.args = std::move(args);
     if (c.param < 0) { std::printf("FAIL unknown command %s\n", id.c_str()); ++failures; return; }
     sim.submit(c);
+}
+static void ability(Simulation& sim, int index) {   // a topDown button press (tap)
+    Command c;
+    c.player = 1; c.type = game::kCmdDirectControlAbility; c.tick = sim.tick() + 1; c.param = index;
+    sim.submit(c);
+}
+static void steer(Simulation& sim, int angle, int mag) {
+    Command c;
+    c.player = 1; c.type = game::kCmdDirectControl; c.tick = sim.tick() + 1;
+    direct_control::Input in; in.moveAngle = angle; in.moveMag = mag;
+    c.param = direct_control::pack(in);
+    sim.submit(c);
+}
+static int abilityIndex(game::GameCore& game, const char* id) {
+    const auto& list = game.rules().types[size_t(game.rules().findType("bear"))].abilities;
+    for (size_t i = 0; i < list.size(); ++i) if (list[i].id == id) return int(i);
+    return -1;
 }
 static Real var(game::GameCore& game, Simulation& sim, const char* name) {
     const auto& v = game.state(sim).trig.vars;
@@ -91,13 +109,22 @@ int main(int argc, char** argv) {
     CHECK(var(game, sim, "taiga_build_orders") == 1_fx);
 
     // 2. Walk to the entrance (teleport), deliver and build: 3.3 s at strength 0.
-    const auto& lot = camp.lots[0];
+    const auto lot = camp.lots[0];
     teleport(Vec3{lot.workX + Real::fromInt(64), Real{}, lot.workZ + Real::fromInt(96)});
     sim.step();
     send(game, sim, "taiga_labor");
     for (int i = 0; i < 3; ++i) sim.step();
     camp = b::read(*moduleState(game, sim, "taiga_construction"));
-    CHECK(camp.lots[0].paid && camp.job == b::Job::Build);
+    CHECK(camp.lots[0].paid && camp.job == b::Job::Build && camp.walking);
+    for (int i = 0; i < int(sim.tickRate()); ++i) sim.step();   // the approach path ends on the work spot
+    {
+        const Vec3 p = bearPos();
+        const auto now = b::read(*moduleState(game, sim, "taiga_construction"));
+        std::printf("bear (%.3f, %.3f) work (%.3f, %.3f) path end (%.3f, %.3f) walking %d\n", p.x.toDouble(), p.z.toDouble(),
+                    (lot.workX + Real::fromInt(64)).toDouble(), (lot.workZ + Real::fromInt(96)).toDouble(),
+                    (now.path.endX + Real::fromInt(64)).toDouble(), (now.path.endZ + Real::fromInt(96)).toDouble(), int(now.walking));
+        CHECK(fxAbs(p.x - (lot.workX + Real::fromInt(64))) < Real::fromRatio(1, 20) && fxAbs(p.z - (lot.workZ + Real::fromInt(96))) < Real::fromRatio(1, 20));
+    }
     CHECK(camp.stock[0] == 1 && camp.stock[1] == 4);
     for (int i = 0; i < int(sim.tickRate()) * 4; ++i) sim.step();
     camp = b::read(*moduleState(game, sim, "taiga_construction"));
@@ -130,6 +157,39 @@ int main(int argc, char** argv) {
     send(game, sim, "trip_cancel");
     sim.step(); sim.step();
     CHECK(var(game, sim, "taiga_trip") == Real{});
+
+    // 5. Planning with the V button: the bear stands still under the stick, the panel previews the aim, a bed is
+    //    queued with the confirm command, V again closes the panel; G (labor) is a button too.
+    CHECK(abilityIndex(game, "plan") >= 0 && abilityIndex(game, "labor") >= 0);
+    ability(sim, abilityIndex(game, "plan"));
+    sim.step(); sim.step();
+    auto plan = b::read(*moduleState(game, sim, "taiga_construction"));
+    CHECK(plan.plan);
+    const Vec3 still = bearPos();
+    const Real aimBefore = plan.aimX;
+    steer(sim, 16384, 1000);
+    for (int i = 0; i < 10; ++i) sim.step();
+    CHECK(fxAbs(bearPos().x - still.x) < Real::fromRatio(1, 100) && fxAbs(bearPos().z - still.z) < Real::fromRatio(1, 100));
+    plan = b::read(*moduleState(game, sim, "taiga_construction"));
+    CHECK(plan.aimX > aimBefore);   // +X stick moved the aim east
+    steer(sim, 0, 0);
+    send(game, sim, "plan_kind", {int64_t(b::kPlanBed)});
+    sim.step(); sim.step();
+    Json view = game.native().viewSnapshot(game, sim, 1, "taiga_construction");
+    std::printf("plan panel: %s | %s | %s\n", view["plan"]["reason"].str().c_str(), view["plan"]["cost"].str().c_str(), view["plan"]["ok"].str().c_str());
+    CHECK(view["plan"]["open"].boolean() && view["plan"]["kind"].integer() == b::kPlanBed);
+    CHECK(view["plan"]["cost"].str() == "Ветки 2   ·   Трава 3");
+    const size_t lotsBefore = b::read(*moduleState(game, sim, "taiga_construction")).lots.size();
+    if (view["plan"]["enabled"].boolean()) {
+        send(game, sim, "plan_confirm");
+        sim.step(); sim.step();
+        CHECK(b::read(*moduleState(game, sim, "taiga_construction")).lots.size() == lotsBefore + 1);
+    }
+    ability(sim, abilityIndex(game, "plan"));
+    sim.step(); sim.step();
+    CHECK(!b::read(*moduleState(game, sim, "taiga_construction")).plan);
+    view = game.native().viewSnapshot(game, sim, 1, "taiga_construction");
+    std::printf("hint: %s | action: %s\n", view["message"].str().c_str(), view["action"].str().c_str());
 
     if (failures) { std::printf("%d failure(s)\n", failures); return 1; }
     std::printf("stage 4 match test passed\n");

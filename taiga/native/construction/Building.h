@@ -124,6 +124,7 @@ struct Den { bool placed = false; Real x{}, z{}, yaw{}; };  // entrance in world
 struct Check {
     Lot lot;
     std::string error;  // empty: the site can be placed
+    bool snapped = false;  // a wall end joined another wall (preview: «Стыкуется с заслоном»)
     bool ok() const { return error.empty(); }
 };
 
@@ -167,7 +168,7 @@ inline Check blueprint(const SiteQuery& q, Bear bear, const std::vector<Lot>& lo
                 if (d < snap) { snap = d; ddx = e.x - f.x; ddz = e.z - f.z; found = true; }
             }
         }
-        if (found) { a.x = a.x + ddx; a.z = a.z + ddz; snapped = true; }
+        if (found) { a.x = a.x + ddx; a.z = a.z + ddz; snapped = true; c.snapped = true; }
     }
     a.y = q.ground(a.x, a.z);
     const P me{bear.x, bear.z};
@@ -202,6 +203,31 @@ inline Check blueprint(const SiteQuery& q, Bear bear, const std::vector<Lot>& lo
     a.workX = (*entry)[0]; a.workZ = (*entry)[1]; a.workYaw = (*entry)[2];
     a.progress = Real{}; a.paid = false;
     return c;
+}
+
+// den.js gap(a, b): the signed turn from b to a, in (-pi, pi].
+inline Real gap(Real a, Real b) { return m::atan2r(m::sinr(a - b), m::cosr(a - b)); }
+
+// The short walk to the work spot of a site (den.js approach(world, p, work, work)): the bear slides and turns from
+// where it stands onto the entrance, unless the swept body would brush a tree, a rock, a log or a finished building.
+struct Path {
+    Real x{}, z{}, endX{}, endZ{}, yaw{}, angle{}, duration{}, elapsed{};
+};
+inline std::optional<Path> approach(const SiteQuery& q, const std::vector<Lot>& lots, Bear p, P target, Real siteYaw) {
+    const Real start = p.yaw, angle = gap(siteYaw, start);
+    const Real length = m::hypot(target.x - p.x, target.z - p.z);
+    const int64_t steps = std::max<int64_t>(12, -m::floor(-length / m::k(.16)));
+    for (int64_t i = 0; i <= steps; ++i) {
+        const Real t = m::ratio(i, steps), u = m::mix(p.x, target.x, t), v = m::mix(p.z, target.z, t), a = start + angle * t;
+        for (const auto& [f, r] : bodyShape()) {
+            const Real cx = u + m::k(f) * m::cosr(a), cz = v - m::k(f) * m::sinr(a), limit = m::k(r) - m::k(.005);
+            if (q.clearance(cx, cz) < limit) return std::nullopt;
+            for (const auto& o : lots)  // world.setStructures: finished buildings except beds
+                if (o.progress >= 1_fx && o.kind != kBed && distance(o, cx, cz) < limit) return std::nullopt;
+        }
+    }
+    Path path{p.x, p.z, target.x, target.z, start, angle, m::max(m::max(m::k(.27), m::abs(angle) * m::k(.39)), length / m::k(.93)), Real{}};
+    return path;
 }
 
 // The lot of `lots` that a removal aimed at (x, z) picks, or the reason it can't (building.js blueprint 'remove').
