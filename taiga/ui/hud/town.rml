@@ -4,6 +4,7 @@
   <!-- The camp overview of docs/index.html (#hamlet: #townPanel, #townActions), opened from the camp badge (M). -->
   <style>
     body { width:100%; height:100%; font-family:ui; font-size:13dp; color:#fff4db; }
+    div, p, h1, h2, h3, li, section { display:block; }
     #townPanel { position:absolute; left:16dp; top:80dp; width:280dp; padding:18dp 19dp; pointer-events:auto; border-radius:20dp;
                  decorator:vertical-gradient(#1d2b22ef #101811ee); border:1dp #ffedc242; }
     small { display:block; color:#d4d7c7; font-size:12dp; }

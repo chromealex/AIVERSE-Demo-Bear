@@ -174,7 +174,7 @@ public:
         int64_t total = 0;
         for (auto c : j.atlas.counts) total += c;
         const auto hutList = huts(game, sim);
-        out.set("tripStats", Json::string("Завершено за весь род · " + std::to_string(total) + "　 Стоянки · " + std::to_string(hutList.size())));
+        out.set("tripStats", Json::string("Завершено за весь род · " + std::to_string(total) + "\u00A0\u00A0 Стоянки · " + std::to_string(hutList.size())));
         const bool blocked = bus::flag(game, sim, bus::kSleeping) || bus::flag(game, sim, bus::kLost) || bus::flag(game, sim, bus::kAlert);
         out.set("alert", Json::fromBool(bus::flag(game, sim, bus::kAlert)));
         out.set("blocked", Json::fromBool(blocked));
@@ -197,7 +197,7 @@ public:
                 const auto& d = t::trails()[size_t(opts[i].trail)];
                 Json o = mapPoint(opts[i].x, opts[i].z);
                 o.set("id", Json::string(d.id));
-                o.set("title", Json::string(std::to_string(i + 1) + "　" + d.name + " · " + dist(opts[i].x, opts[i].z) + " м"));
+                o.set("title", Json::string(std::to_string(i + 1) + "\u00A0\u00A0" + d.name + " · " + dist(opts[i].x, opts[i].z) + " м"));
                 o.set("detail", Json::string(d.hint));
                 o.set("reward", Json::string(t::bounty(opts[i].trail) + " · " + sk::defs()[size_t(d.skill)].name + " +20"));
                 goals.push(o);

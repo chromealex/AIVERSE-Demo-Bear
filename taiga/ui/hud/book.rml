@@ -5,9 +5,11 @@
        J opens and closes it; the game pauses while it is open, as in the original. -->
   <style>
     body { width:100%; height:100%; font-family:ui; font-size:14dp; color:#2b2419; }
+    div, p, h1, h2, h3, li, section { display:block; }
     #shade { position:absolute; left:0; top:0; right:0; bottom:0; background-color:#0a0d0a99; pointer-events:auto; }
     #book { position:absolute; left:50%; top:4%; width:620dp; margin-left:-310dp; height:92%; padding:20dp 24dp; overflow-y:auto;
             background-color:#efe4c8; border:1dp #7e6a45; border-radius:14dp; pointer-events:auto; }
+    .leaf { display:block; width:572dp; }
     .folio { display:flex; flex-direction:row; justify-content:space-between; align-items:center; color:#6e5d3d; font-size:12dp; }
     button { font-family:ui; display:block; background-color:#f8efd9; border:1dp #b29c70; border-radius:9dp; color:#2b2419; text-align:left; }
     button:hover { background-color:#fff7e4; }
@@ -26,6 +28,8 @@
     li { display:block; margin:3dp 0; }
     #map { position:relative; width:572dp; height:290dp; overflow:hidden; border-radius:10dp; border:1dp #7e6a45; }
     #map img.terrain { position:absolute; left:0; top:0; width:572dp; height:572dp; }
+    /* RmlUi clips the map's overflow when drawing but not when hit testing: only the pins take the pointer */
+    #map img, #map .gv, #map .gh, #map .hot, #map .hut, #map .home { pointer-events:none; }
     #map .gv { position:absolute; top:0; width:1dp; height:290dp; background-color:#ffedbd26; }
     #map .gh { position:absolute; left:0; width:572dp; height:1dp; background-color:#ffedbd26; }
     .pin { position:absolute; width:30dp; height:30dp; margin-left:-15dp; margin-top:-15dp; border-radius:15dp; text-align:center; line-height:30dp;
@@ -49,7 +53,6 @@
 </head>
 <body screens="playing paused">
 <div data-model="script" class="root">
-  <div id="shade" data-event-click="event('book_close')"></div>
   <div id="book">
     <div class="folio"><span>{{book_generation}}</span><button id="shut" data-event-click="event('book_close')"><img src="../close_dark.png"/></button></div>
     <div id="tabs">

@@ -162,6 +162,8 @@ local function aimAt(mx, my)
     local hit = groundAt(mx / r, my / r, c.plan.aim, c.plan.ghost and c.plan.ghost.y or 0)
     if hit then pendingAim = hit end
 end
+-- One-argument commands from the documents (RmlUi data expressions have no table literals): {id, arg name, value}.
+ui.on("cmd", function(a) view.send(a[1], {[a[2]] = a[3]}) end)
 ui.on("aim_down", function(a) drag = true; aimAt(a[1], a[2]) end)
 ui.on("aim_move", function(a) if drag then aimAt(a[1], a[2]) end end)
 ui.on("aim_up", function() drag = false end)

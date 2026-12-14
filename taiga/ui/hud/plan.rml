@@ -5,6 +5,7 @@
        drag on the ground aims the site (construction.js locate). Open while taiga_construction's plan is open. -->
   <style>
     body { width:100%; height:100%; font-family:ui; font-size:14dp; color:#fffaed; }
+    div, p, h1, h2, h3, li, section { display:block; }
     #ground { position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:auto; }
     #workbench { position:absolute; left:20dp; top:60dp; width:306dp; padding:17dp; pointer-events:auto; border-radius:20dp;
                  decorator:vertical-gradient(#14221bf2 #121710e8); border:1dp #ffedc242; overflow-y:auto; max-height:85%; }
@@ -47,25 +48,25 @@
   <div id="workbench">
     <div class="benchTitle"><h2>Строительство</h2><button id="closePlan" data-event-click="send('plan_close')"><img class="icon" src="../close.png"/></button></div>
     <div id="stock">
-      <button data-for="r : plan_stock" data-class-short="r.short" data-event-click="send('plan_seek', {resource = r.index})">{{r.name}} <b>{{r.count}}</b></button>
+      <button data-for="r : plan_stock" data-class-short="r.short" data-event-click="event('cmd', 'plan_seek', 'resource', r.index)">{{r.name}} <b>{{r.count}}</b></button>
     </div>
     <small>{{plan_stock_hint}}</small>
     <div id="plans">
-      <button data-for="p : plan_buttons" data-class-on="p.on" data-class-off="p.off" data-event-click="send('plan_kind', {kind = p.index})"><img data-attr-src="p.icon"/>{{p.name}}</button>
+      <button data-for="p : plan_buttons" data-class-on="p.on" data-class-off="p.off" data-event-click="event('cmd', 'plan_kind', 'kind', p.index)"><img data-attr-src="p.icon"/>{{p.name}}</button>
     </div>
     <div id="cost">{{plan_cost}}</div>
     <p id="planInfo">{{plan_info}}</p>
     <div id="reason" data-class-bad="plan_bad">{{plan_reason}}</div>
     <div id="placeControls">
-      <button data-class-off="!plan_turns" data-event-click="send('plan_turn', {dir = 1})"><img class="icon" src="../turn_left.png"/></button>
-      <button data-class-off="!plan_turns" data-event-click="send('plan_turn', {dir = -1})"><img class="icon" src="../turn_right.png"/></button>
+      <button data-class-off="!plan_turns" data-event-click="event('cmd', 'plan_turn', 'dir', 1)"><img class="icon" src="../turn_left.png"/></button>
+      <button data-class-off="!plan_turns" data-event-click="event('cmd', 'plan_turn', 'dir', -1)"><img class="icon" src="../turn_right.png"/></button>
       <button id="place" data-class-off="!plan_enabled" data-event-click="event('confirm')">{{plan_ok}}</button>
     </div>
     <div id="orders" data-if="plan_orders_shown">
       <div id="orderList">
-        <button data-for="o : plan_orders" data-event-click="send('plan_finish', {order = o.index})">{{o.text}}</button>
+        <button data-for="o : plan_orders" data-event-click="event('cmd', 'plan_finish', 'order', o.index)">{{o.text}}</button>
       </div>
-      <button id="finishPlan" data-event-click="send('plan_finish', {order = -1})">{{plan_finish}}</button>
+      <button id="finishPlan" data-event-click="event('cmd', 'plan_finish', 'order', -1)">{{plan_finish}}</button>
     </div>
   </div>
   <div id="buildHint"><span>Укажите место на земле</span><span>Пробел · Подтвердить</span><span>V · Закрыть</span></div>

@@ -6,8 +6,7 @@
   var KEY = 'taiga.dynasty.1', MARK = 'taiga.dynasty.1.aiverse';
   var R = window.AiversePlugins = window.AiversePlugins || {};
   R.plugins = R.plugins || {};
-  var register = R.register || function (name, impl) { R.plugins[name] = impl; };
-  register('taiga-legacy', {
+  var impl = {
     read: function () {
       try {
         if (localStorage.getItem(MARK)) return null;
@@ -22,5 +21,6 @@
       try { localStorage.setItem(MARK, String(Date.now())); } catch (e) {}
       return true;
     }
-  });
+  };
+  if (R.register) R.register('taiga-legacy', impl); else R.plugins['taiga-legacy'] = impl;
 })();
