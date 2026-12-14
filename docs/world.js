@@ -69,7 +69,7 @@ export function meadow(x,z){
  const clearing=smooth(.04,.64,noise(x*.038,z*.038,623)+.31*noise(x*.11,z*.11,351))
  return max(first,clearing*smooth(8,21,hypot(x,z)),1-smooth(2,9,bankDistance(x,z)))
 }
-function elevation(x,z){
+export function elevation(x,z){
  const off=abs(trail(x)-z),w=smooth(1,8,off)
  const hill=.83*sin(.119*x+.07*z)+.61*cos(.183*z-.086*x)-.32*cos(.41*x+.17*z)
  const ledges=w*(.46+.76*cos(.36*z+.19*x)+.51*sin(.23*x-.27*z))
@@ -286,7 +286,8 @@ export function buildWorld(){
    }
   bins.clear()
  }
- let den=null,structures=[]
+ let den=null,structures=[],cliffs=[]
+ function setCliffs(list){cliffs=list;bins.clear()}
  function setStructures(list){structures=list;bins.clear()}
  function setDen(site){
   den={x:site.x,y:site.y,z:site.z,site,type:'den',r:1.09,h:.91}
@@ -306,6 +307,7 @@ export function buildWorld(){
      }
     }
   if(fallenBins.has(k))list.push(...fallenBins.get(k))
+  for(const block of cliffs)if(distance(block,i*4+2,j*4+2)<7.1)list.push(block)
   for(const block of structures)if(distance(block,i*4+2,j*4+2)<7.1)list.push(block)
   if(den&&abs(den.x-i*4-2)<7.8&&abs(den.z-j*4-2)<7.8)list.push(den)
   bins.set(k,{i,j,list})
@@ -334,7 +336,7 @@ export function buildWorld(){
   }
   return h
  }
- return {N:129,step:.125,surge,level,flooded,setDen,setStructures,broken,breakTree,landTree,setFrost,snowLine,ice,footing,ground,support,near,patch,prune}
+ return {N:129,step:.125,surge,level,flooded,setDen,setStructures,setCliffs,broken,breakTree,landTree,setFrost,snowLine,ice,footing,ground,support,near,patch,prune}
 }
 export function offset(b,x,z){
  let u=x-b.x,v=z-b.z
@@ -862,7 +864,7 @@ export function player(world){
   const px=p.x,pz=p.z,oldYaw=p.yaw
   let desired=input.forward*(sign<0?.93:input.run?4.85-.54*(p.oldAge||0):1.13)
   if(world.flooded?.(px,pz))desired*=.46
-  else if(floorAt(px,pz)<water&&bankDistance(px,pz)<.55)desired*=.62
+  else if(floorAt(px,pz)<water&&bankDistance(px,pz)<.55)desired*=.62*(1+.08*(p.swimming||0))
   const turnRate=input.run?2.54:mix(3.92,3.04,min(1,abs(p.speed)))
   p.turn=damp(p.turn,input.turn*turnRate,manual?17:25,dt)
   let yaw=oldYaw+p.turn*dt,driveYaw=yaw

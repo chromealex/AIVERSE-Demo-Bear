@@ -1,3 +1,4 @@
+import {journeys} from './journeys.js'
 import {nature} from './events.js'
 import {approach} from './den.js'
 import {bankDistance,riverIndex,riverX,smooth,distance,damp} from './world.js'
@@ -38,6 +39,10 @@ export function succeed(snapshot,index){
  if(!l.grown||!l.cubs[index]||!c.site)return null
  const child=founder()
  child.name=l.cubs[index];child.generation=l.generation+1
+ if(l.atlas){
+  const {counts,sites,areas}=l.atlas
+  child.atlas={counts,sites,areas,year:0}
+ }
  child.age=2;child.marks=l.marks;child.settlement=l.settlement;child.contested=false
  child.history=[...l.history,{name:l.name,winters:l.winters,marks:l.marks.length,kills:l.kills,deeds:l.deeds||0}]
  if(child.generation%2===0)child.cubs=['Роса','Гром']
@@ -107,6 +112,7 @@ export function campaign(world,p,s,calendar,prior){
  const base=()=>l.settlement?.village||home()||calendar.site()?.work||l.familyBase
  l.familyBase??={x:l.partner?.x??p.x,z:l.partner?.z??p.z}
  l.following=!!l.following
+ const trips=game.journeys=journeys(world,p,s,calendar,game,say)
  function roam(a,slot,dt){
   const cycle=Math.floor(a.clock/9)+slot
   if(a.cycle!==cycle){
@@ -460,7 +466,7 @@ export function campaign(world,p,s,calendar,prior){
   game.canSwat=!!who&&who.active&&!who.flee&&dist(p,who)<=6&&!p.swim&&
    !signal&&!p.climb&&!p.working&&!p.hunt&&!p.carry&&!s.sleeping
   if(!game.canSwat||command===true)guard=0
-  else if(command==='swat')guard=2.2
+  else if(command==='swat')guard=2.2+.2*trips.levels.strength
   else guard=max(0,guard-dt)
   game.guarding=guard>0
   if(!guard)return
@@ -515,6 +521,7 @@ export function campaign(world,p,s,calendar,prior){
     const valid=a.pack?l.alert==='pack'&&game.incident?.wolves?.includes(a.target):l.alert==='wolf'
     if(valid&&inReach(a.target)&&abs(turn(p.yaw,towards(p,a.target)))<.86){
      forestEvents.swat(a.target,a.side)
+     trips.train('strength',12)
      game.sound='swat'
      game.fightResult={text:'Удар лапой · волк отбит',until:p.clock+.9}
     }else{
@@ -580,6 +587,11 @@ export function campaign(world,p,s,calendar,prior){
   p.swim=!p.climb&&!p.working&&!p.onIce&&footing<level-.63*p.size&&bankDistance(p.x,p.z)<3.4
   if(p.onIce)p.y=footing
   if(p.swim)p.y=level-.63*p.size+.015*sin(p.clock*4)
+  trips.step(dt)
+  if(!s.lost&&!s.sleeping){
+   game.objective=game.task
+   trips.guide()
+  }
   p.tone=(l.name==='Искра'||l.name==='Роса'?1.2:l.name==='Гром'||l.name==='Кедр'?.84:1)+.14*smooth(6,10,l.winters)
   p.oldAge=smooth(6,10,l.winters)
   game.stage=adult()?l.winters>=7?'Старейшина':'Взрослый':'Медвежонок'

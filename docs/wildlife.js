@@ -1,3 +1,4 @@
+import {pressure} from './journeys.js'
 import * as T from './three.module.min.js'
 import {animalModel} from './fauna.js'
 import {water,waterY,riverIndex,riverX,pool,pond,bankDistance,randomSeed,hash,distance,clamp,smooth} from './world.js'
@@ -220,7 +221,7 @@ export function survival(){
  function advance(p,dt){
   if(p.travel>.28)state.started=true
   if(!state.started||state.lost||state.sleeping)return
-  state.food=max(0,state.food-dt*(state.drain||1)*((state.winter?.39:.164)+.126*p.run+.053*p.gait))
+  state.food=max(0,state.food-dt*(state.drain||1)*((state.winter?.39:.164)+.126*p.run*(1-.08*(state.skills?.stamina||0))+.053*p.gait))
   state.meal=max(0,state.meal-dt)
   if(!state.food)state.lost=true
  }
@@ -259,6 +260,7 @@ export function wildlife(scene,world,ui){
    const angle=rand()*TAU,r=11+rand()*19
    const x=initial&&a.id===0&&n===0?15.92:p.x+cos(angle)*r
    const z=initial&&a.id===0&&n===0?.8:p.z+sin(angle)*r
+   if(state.areas&&pressure(state.areas,{x,z},false)>1.65+a.id*.17)continue
    if(world.flooded(x,z)||bankDistance(x,z)<.62||world.near(x,z).some(b=>distance(b,x,z)<.71))continue
    a.g.position.set(x,world.footing(x,z),z);a.yaw=rand()*TAU
    a.g.rotation.y=a.yaw;a.active=true;a.speed=0;a.phase=0
@@ -273,13 +275,13 @@ export function wildlife(scene,world,ui){
   const dx=a.g.position.x-p.x,dz=a.g.position.z-p.z
   const side=dx*sin(p.yaw)+dz*cos(p.yaw),front=dx*cos(p.yaw)-dz*sin(p.yaw)
   const isFish=type==='fish'
-  if(!state.sharing&&state.food>85&&(isFish?state.fish:state.game)>0)return
+  if(!state.sharing&&!(isFish&&state.tripFish)&&state.food>85&&(isFish?state.fish:state.game)>0)return
   if(front>.35&&front<5&&abs(side)<.77*front+.23&&front<targetDistance){
    targetDistance=front
    focus=1-smooth(1.6,5,front)
    look=clamp(Math.atan2(side,front),-.57,.57)*focus
   }
-  if(front<.19||front>(isFish?1.83:1.55)||abs(side)>(isFish?.76:.58)||abs(a.g.position.y-p.y)>1.01)return
+  if(front<.19||front>(isFish?1.83:1.55)||abs(side)>(isFish?.76:.58)*(1+.06*(state.skills?.hunting||0))||abs(a.g.position.y-p.y)>1.01)return
   if(isFish&&(bankDistance(p.x,p.z)>.94&&!world.flooded(p.x,p.z)||world.ice(p.x+dx*.7,p.z+dz*.7)>.24))return
   if(world.near(p.x,p.z).some(o=>distance(o,p.x+dx*.7,p.z+dz*.7)<.03))return
   const wind=isFish?.59:.52
@@ -362,6 +364,13 @@ export function wildlife(scene,world,ui){
   fall(p,f);advance(p,dt)
   advanceHunt(p,dt)
   targetDistance=Infinity;focus=look=0
+  let nose=15+4*(state.skills?.scent||0)
+  state.scent=null
+  function scent(x,z,name){
+   if(!state.skills)return
+   const d=hypot(x-p.x,z-p.z)
+   if(d<nose){nose=d;state.scent={x,z,name}}
+  }
   if(activePool!==f.id){
    activePool=f.id
    for(const a of fish){a.cool=0;a.water=true}
@@ -396,9 +405,11 @@ export function wildlife(scene,world,ui){
     heading=-h-PI*.5
    }
    const surface=waterY(x,z,time,world.surge.value),bed=world.ground(x,z)
-   const visible=a.cool<=time&&bed<surface-.18&&hypot(x-p.x,z-p.z)<31&&world.ice(x,z)<.14
+   const fished=state.areas&&id%5!==0&&!state.salmonRun&&pressure(state.areas,{x,z},true)>1.75+(id%5)*.49
+   const visible=!fished&&a.cool<=time&&bed<surface-.18&&hypot(x-p.x,z-p.z)<31&&world.ice(x,z)<.14
    a.g.visible=visible
    if(!visible)continue
+   scent(x,z,'Лосось')
    const y=max(bed+.117,surface-.133+.064*sin(h*3.1))+leap
    if(a.water!==(y<surface)){
     ripple(x,z,time,.76);a.water=y<surface
@@ -412,19 +423,25 @@ export function wildlife(scene,world,ui){
    if(p.hunt?.a===a)continue
    const v=a.g.position
    if(a.cool>time||state.scarce&&(a.id>=5&&a.id<9||a.id>=11)){a.g.visible=false;continue}
-   if(!a.active||hypot(v.x-p.x,v.z-p.z)>43)place(a,p,a.seed===0)
+   if(!a.active&&a.retry>time){a.g.visible=false;continue}
+   if(!a.active||hypot(v.x-p.x,v.z-p.z)>43){
+    place(a,p,a.seed===0)
+    if(!a.active)a.retry=time+2+a.id*.17
+   }
    a.g.visible=a.active
    if(!a.active)continue
    const dx=v.x-p.x,dz=v.z-p.z,d=hypot(dx,dz)
+   scent(v.x,v.z,a.deer?'Олень':'Заяц')
    close=min(close,d)
    if(!busy)catchAt(p,a,a.deer?'deer':'hare')
    if(p.hunt?.a===a)continue
    const fire=state.blaze
    const fleeing=fire&&hypot(v.x-fire.x,v.z-fire.z)<fire.radius+4
    const escape=fleeing||d<(a.deer?7.4:3.26),angle=fleeing?Math.atan2(fire.z-v.z,v.x-fire.x):escape?Math.atan2(-dz,dx)+.23*sin(a.id+time*2):a.yaw+.37*dt*sin(time+a.id)
-   const migrating=state.migration&&a.deer&&!escape
+   const disturbed=state.areas?.find(q=>!q.fish&&q.load>1.65+a.id*.17&&hypot(q.x-v.x,q.z-v.z)<42)
+   const migrating=(disturbed||state.migration&&a.deer)&&!escape
    const walk=sin(time*1.35+a.id)>0&&a.id!==0
-   const goal=migrating?.84+.58*sin(.024*time)+.12*sin(a.id):angle
+   const goal=migrating?(disturbed?Math.atan2(disturbed.z-v.z,v.x-disturbed.x):.84+.58*sin(.024*time)+.12*sin(a.id)):angle
    a.yaw+=Math.atan2(sin(goal-a.yaw),cos(goal-a.yaw))*(1-Math.exp(-dt*5.7))
    let pace=escape?(a.deer?4.13:2.41)*(state.migration?1.12:1):migrating?1.37:walk?.46:0
    a.speed+=(pace-a.speed)*(1-Math.exp(-dt*6))

@@ -3,6 +3,7 @@ import {actions as actionSounds} from './actions.js'
 import {construction} from './construction.js'
 import {campaign,restore} from './dynasty.js'
 import {familyScene} from './family.js'
+import {landmarks} from './landmarks.js'
 import {journal} from './journal.js'
 import {camp} from './seasons.js'
 import {wildlife} from './wildlife.js'
@@ -74,7 +75,7 @@ function controls(){
   state.orbit=0;state.zoom=1;state.tilt=.172;state.free=0;state.aim=false
  }
  let build=false
- const actions={KeyM:()=>state.town?.(),KeyV:()=>state.openPlan?.(),KeyG:()=>{if(!state.paused)state.labor=true},KeyJ:()=>state.journal?.(),KeyE:()=>{if(!state.paused)state.swat=true},KeyH:()=>{if(!state.paused)state.interact="call"},KeyF:()=>{if(!state.paused)state.interact=true},KeyB:()=>{if(!state.paused)build=true},KeyC:film,KeyR:center,Space:pause,KeyP:pause,Escape:()=>{if(state.cinema)film();else pause()}}
+ const actions={KeyX:()=>state.expeditions?.(),KeyN:()=>{if(!state.paused)state.track?.()},KeyM:()=>state.town?.(),KeyV:()=>state.openPlan?.(),KeyG:()=>{if(!state.paused)state.labor=true},KeyJ:()=>state.journal?.(),KeyE:()=>{if(!state.paused)state.swat=true},KeyH:()=>{if(!state.paused)state.interact="call"},KeyF:()=>{if(!state.paused)state.interact=true},KeyB:()=>{if(!state.paused)build=true},KeyC:film,KeyR:center,Space:pause,KeyP:pause,Escape:()=>{if(state.cinema)film();else pause()}}
  let timer
  function show(){
   $('#viewer').classList.add('awake')
@@ -99,7 +100,7 @@ function controls(){
    return
   }
   if($('#book').open){
-   if(e.code==='KeyJ'&&!e.repeat)state.journal()
+   if((e.code==='KeyJ'||e.code==='KeyX')&&!e.repeat)state.journal()
    return
   }
   if(!state.cinema || !movement.includes(e.code))show()
@@ -404,6 +405,7 @@ async function init(){
  const control=controls(),{state,read}=control,cameraStep=cameraRig(camera,world,state)
  hunt.state.preview=preview
  const game=campaign(world,p,hunt.state,calendar,prior?.life)
+ const scenery=preview?null:landmarks(scene,world,game)
  const relatives=familyScene(scene,world,bear,game)
  const build=preview?winterScene(world,p,calendar,state):construction(scene,world,camera,canvas,p,hunt.state,game,calendar,control)
  const hud=preview?()=>{hunt.state.food=100}:journal(game,p,hunt.state,calendar,control)
@@ -475,6 +477,7 @@ async function init(){
   body.position.set(p.x,p.y,p.z);body.rotation.set(0,p.yaw,p.tilt,'YXZ')
   body.updateMatrixWorld(true)
   if(!state.planning&&!state.overview)cameraStep(p,dt)
+  scenery?.(p)
   build.draw()
   relatives(p,camera)
   bear.walk(p,world.support,world.footing,scene.userData.tracks,paw)

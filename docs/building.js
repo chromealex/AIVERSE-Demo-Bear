@@ -7,7 +7,7 @@ export const types={
  roof:{name:'Навес',cost:[3,4,1],depth:.87,width:1.31,h:1.46,info:'В пределах 5 м волк отнимает на 70% меньше сил у медвежат.'},
  bed:{name:'Лежанка',cost:[0,2,3],depth:.67,width:.96,h:.16,info:'Стоя на лежанке, семья голодает вдвое медленнее. У берлоги экономит ещё 3% сытости.'},
  store:{name:'Тайник',cost:[1,2,1],depth:.6,width:.73,h:.6,info:'Сохраняет до 40% лишней сытости от добычи в радиусе 35 м. Подойдите, чтобы поесть.'},
- hut:{name:'Домик',cost:[2,2,1],depth:1.04,width:1.26,h:1.95},
+ hut:{name:'Стоянка',cost:[2,2,1],depth:1.04,width:1.26,h:1.95,info:'Запас еды до 40% и отдых у входа. Укажите стоянку в журнале, чтобы найти дорогу назад.'},
  remove:{name:'Разобрать',info:'Укажите постройку. Материалы вернутся в запас. Семейная берлога останется на месте.'}
 }
 export const resources=['Брёвна','Ветки','Трава']
@@ -197,7 +197,7 @@ export function settlement(world,p,s,game,camp){
    tell('В очереди · '+orders().length+' · '+types[a.kind].name)
   }
   s.started=true;refresh()
-  if(id===undefined)game.village?.found(plan?.work||a.work)
+  if(id===undefined&&a.kind!=='hut')game.village?.found(plan?.work||a.work)
   return true
  }
  function benefits(){
@@ -207,7 +207,7 @@ export function settlement(world,p,s,game,camp){
   for(const a of lots){
    if(a.progress<1)continue
    const near=range(a,p)
-   if(a.kind==='bed'&&near<1.2&&abs(p.speed)<.08)s.resting=true
+   if((a.kind==='bed'&&near<1.2||a.kind==='hut'&&range(a.work,p)<2.4)&&abs(p.speed)<.08)s.resting=true
    if(a.kind==='roof'&&near<5)s.protected=true
    if(home&&range(a,home)<9){
     if(a.kind==='wall')wall=true
@@ -216,11 +216,11 @@ export function settlement(world,p,s,game,camp){
   }
   s.insulation=(wall?4:0)+(bed?3:0)
   if(s.overflow>0){
-   const store=lots.filter(a=>a.kind==='store'&&a.progress===1&&range(a,p)<35&&(a.food||0)<40).sort((a,b)=>range(a,p)-range(b,p))[0]
+   const store=lots.filter(a=>(a.kind==='store'||a.kind==='hut')&&a.progress===1&&range(a,p)<35&&(a.food||0)<40).sort((a,b)=>range(a,p)-range(b,p))[0]
    if(store){
     const amount=min(s.overflow,40-(store.food||0))
     store.food=(store.food||0)+amount
-    tell('В тайнике ещё '+Math.round(store.food)+'% сытости')
+    tell(types[store.kind].name+' · запас еды '+Math.round(store.food)+'%')
    }
    s.overflow=0
   }
@@ -236,7 +236,7 @@ export function settlement(world,p,s,game,camp){
   benefits()
   const a=pending()
   const nearest=out.nodes.filter(v=>out.seek<0||out.seek===v.kind).sort((a,b)=>range(p,a)-range(p,b))[0]
-  const store=lots.filter(o=>o.kind==='store'&&o.progress===1&&range(o,p)<2.34).sort((a,b)=>(b.food||0)-(a.food||0))[0]
+  const store=lots.filter(o=>(o.kind==='store'||o.kind==='hut')&&o.progress===1&&range(o.kind==='hut'?o.work:o,p)<2.34).sort((a,b)=>(b.food||0)-(a.food||0))[0]
   const gather=nearest&&!data.used[nearest.id]&&range(nearest,p)<2.55
   const seeking=out.seek>=0
   const canWork=!seeking&&a&&range(a.work,p)<3,canEat=!seeking&&store?.food>0&&s.food<99.5
@@ -250,7 +250,7 @@ export function settlement(world,p,s,game,camp){
   if(out.target&&!job)out.message+=' · '+Math.round(range(out.target,p))+' м'
   if(seeking&&!nearest)out.message+=' · ищите на суше'
   out.action=job?'Прервать':canWork?laborLabel:canEat?'Поесть · '+Math.ceil(store.food)+'%':gather?'Собрать · '+resources[nearest.kind]:seeking?'Снять метку':''
-  if(!out.message&&store)out.message='Тайник · '+Math.ceil(store.food||0)+'/40%'
+  if(!out.message&&store)out.message=types[store.kind].name+' · '+Math.ceil(store.food||0)+'/40%'
   if(!out.message&&s.resting)out.message='Отдых · расход сил −50%'
   if(!out.message&&s.protected)out.message='Под навесом'
   const moving=abs(input.forward)+abs(input.turn)>.12
@@ -260,7 +260,7 @@ export function settlement(world,p,s,game,camp){
    else if(canEat){
     const n=min(100-s.food,store.food)
     s.food+=n;store.food-=n
-    tell('Из тайника · +'+Math.round(n)+'% сытости')
+    tell(types[store.kind].name+' · +'+Math.round(n)+'% сытости')
    }else if(gather){
     job={node:nearest,elapsed:0,angle:Math.atan2(p.z-nearest.z,nearest.x-p.x)}
     s.started=true;p.turn=p.speed=0
@@ -282,7 +282,7 @@ export function settlement(world,p,s,game,camp){
     job=null;tell(resources[kind]+' · +'+n)
    }
   }else{
-   const q=a.progress=min(1,a.progress+dt/({wall:3.3,bed:2.4,store:3,roof:4.7})[a.kind])
+   const q=a.progress=min(1,a.progress+dt*(1+.1*(s.skills?.strength||0))/({wall:3.3,bed:2.4,store:3,roof:4.7,hut:7})[a.kind])
    p.rake=q*PI*10;p.dig=.85*sin(PI*q)**.46;p.noseDown=.6*p.dig
    if(floor(q*8)>floor((job.last||0)*8))p.scoops=(p.scoops||0)+1
    job.last=q

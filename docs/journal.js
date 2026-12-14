@@ -1,3 +1,4 @@
+import {fieldBook} from './atlas.js'
 import {incidents} from './events.js'
 import {dist,save,reset,succeed,wintersText} from './dynasty.js'
 const $=q=>document.querySelector(q)
@@ -90,7 +91,7 @@ export function journal(g,p,s,camp,controls){
   text($('#years'),totals('winters'))
   text($('#familyKills'),totals('kills'))
   text($('#deeds'),totals('deeds'))
-  text($('#questTitle'),g.task)
+  text($('#questTitle'),g.objective||g.task)
   text($('#story'),g.detail)
   const items=[
    ['Уроки матери — дичь и рыба',l.age>=2],
@@ -120,19 +121,22 @@ export function journal(g,p,s,camp,controls){
   succession($('#inherit'))
   text($('#saved'),!g.storage?'Хранилище недоступно':safe()?'Автосохранение в браузере':'Сохранение после действия')
  }
- function toggle(){
+ const field=fieldBook(g,p,s,book,store)
+ controls.state.expeditions=()=>toggle('trips')
+ controls.state.track=field.track
+ function toggle(page='family'){
   if(book.open){book.close();return}
   if(s.lost)return
   resume=!controls.state.paused
   if(resume)controls.pause()
-  show();book.showModal();book.scrollTop=0
+  show();book.showModal();field.select(page)
  }
  book.onclose=()=>{if(resume&&!document.hidden)controls.pause();resume=false;$('#journal').blur()}
- $('#journal').onclick=toggle;$('#shut').onclick=()=>book.close()
+ $('#journal').onclick=()=>toggle();$('#shut').onclick=()=>book.close()
  book.onclick=e=>{if(e.target===book)book.close()}
  $('#fresh').onclick=()=>{if(confirm('Начать новый род? Текущая семья, берлога и история будут удалены.'))reload(null)}
  $('#restart').onclick=()=>{if(!l.grown||confirm('Начать заново без наследников?'))reload(null)}
- controls.state.journal=toggle
+ controls.state.journal=()=>toggle()
  const call=$('#familyCall')
  call.onclick=()=>{controls.state.interact='call';call.blur()}
  button.onclick=()=>{controls.state.interact=true;button.blur()}
@@ -149,7 +153,7 @@ export function journal(g,p,s,camp,controls){
   if(!ended&&s.started&&(g.dirty||p.clock-last>3))store()
   report()
   text($('#chapter'),g.title||'Журнал рода')
-  text($('#age'),'Поколение '+l.generation+' · '+wintersText(l.winters))
+  text($('#age'),g.journeys.tracking&&!l.alert?'Обоняние · '+(touch?'журнал':'N выкл.'):g.journeys.atlas.trip&&!l.alert?'Экспедиция · '+(touch?'карта':'карта X'):'Поколение '+l.generation+' · '+wintersText(l.winters))
   const target=g.target,meters=target?Math.round(dist(p,target)):0
   text($('#objective'),g.task+(meters>0?' · '+meters+' м':''))
   needle.toggleAttribute('hidden',!meters)

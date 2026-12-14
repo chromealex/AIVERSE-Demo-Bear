@@ -396,3 +396,36 @@ header,footer,.bearing{transition:opacity .38s;z-index:3}
  #incident:not([hidden]){max-width:30vw}
  #survival #incident>svg,#eventTime{display:none}
 }
+
+/* Field journal */
+#bookTabs{display:flex;gap:4px;padding:4px;border-radius:14px;background:#0b100e85;margin:12px 0 16px}
+#bookTabs button{flex:1;height:39px;border-radius:11px;font-size:14px;border:none;backdrop-filter:none;background:transparent;color:#e1ded1;padding:0 10px}
+#bookTabs [aria-pressed=true]{background:#e8bc7929;color:#ffdd9e;box-shadow:inset 0 0 0 1px #ffd78b55}
+#book h1{font-size:clamp(26px,7vw,35px)}
+#atlas{position:static;width:100%;height:auto;display:block;touch-action:pan-y;cursor:pointer;border:1px solid #e8c38050;border-radius:13px}
+#mapKey,#tripStats,#book #localGame,#tripsPage p{font-size:13px;color:#c7cdbc}
+#mapKey{font-size:12px;margin:6px 0 13px}#mapKey span{color:#ffb985}
+#destinations,#outposts{display:grid;gap:8px;margin-bottom:12px}
+#destinations button,#outposts button,#skillsPage button{display:block;width:100%;height:auto;min-height:44px;font-size:14px;text-align:left;border-radius:14px;border:1px solid #f3cb822d;background:#ffdd9e0a;padding:11px 14px;touch-action:manipulation}
+#destinations button:hover,#outposts button:hover,#skillsPage button:hover{border-color:#ffdc95a8;background:#ffdc9514}
+#destinations button:disabled{opacity:.55}
+#destinations strong,#outposts strong{display:block;font-size:16px;font-weight:550;color:#ffe1a6}
+#destinations small,#outposts small,#skillList small{display:block;margin:4px 0;font-size:13px;line-height:1.35;color:#e1e4d7}
+#destinations span{font-size:12px;color:#a6d9ba}
+#destinations #cancelTrip{text-align:center;color:#ffb598}
+#skillList>div{border-top:1px solid #ffe3b32b;padding:12px 0}
+#skillList span{float:right;color:#ffd996;font-variant-numeric:tabular-nums;font-size:13px}
+#skillList progress{display:block;width:100%;margin:7px 0;height:7px;accent-color:#e9ba70}
+#skillList small:last-child{color:#b4beaf}
+#skillsPage #followScent{text-align:center;background:#ffdfaa;color:#211d12;font-weight:600;margin:5px 0 12px}
+#plans button:last-child{grid-column:1/-1;flex-direction:row;height:42px}
+#plans button:last-child svg{height:28px}
+@media(max-width:500px){
+ #bookTabs button{font-size:13px;padding:0 6px}
+ #mapKey{font-size:11px}
+}
+@media(max-height:540px){
+ #plans button:last-child{height:33px}
+ #workbench:has(#orders:not([hidden])) #planInfo{display:none}
+}
+@media(max-width:980px){.keys div:nth-child(3){display:none}}

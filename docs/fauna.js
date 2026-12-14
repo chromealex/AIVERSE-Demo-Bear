@@ -117,9 +117,9 @@ function part(seed){
  return {tube,oval,build}
 }
 function anatomy(kind){
- const deer=kind==='deer',wolf=kind==='wolf',hare=!wolf&&!deer
- const tawny=deer?0x93603e:wolf?0x827766:0x866f55
- const dark=deer?0x4b2d1f:wolf?0x302d2c:0x3c3028,cream=deer?0xd4b592:0xd9ccb1
+ const white=kind==='white',deer=white||kind==='deer',wolf=kind==='wolf',hare=!wolf&&!deer
+ const tawny=white?0xeee6ce:deer?0x93603e:wolf?0x827766:0x866f55
+ const dark=white?0x756556:deer?0x4b2d1f:wolf?0x302d2c:0x3c3028,cream=white?0xfff9ec:deer?0xd4b592:0xd9ccb1
  const trim=new T.Color(dark).convertLinearToSRGB()
  const body=part(982),face=part(921),feet=[]
  const spine=deer?[
@@ -193,7 +193,7 @@ function anatomy(kind){
 }
 export function animalModel(scene,kind){
  if(!cache.has(kind))cache.set(kind,anatomy(kind))
- const geo=cache.get(kind),deer=kind==='deer',wolf=kind==='wolf'
+ const geo=cache.get(kind),deer=kind==='deer'||kind==='white',wolf=kind==='wolf'
  const g=new T.Group(),body=new T.Group(),head=new T.Group(),legs=[]
  scene.add(g);g.add(body);body.add(head)
  body.add(new T.Mesh(geo.body,hide));head.add(new T.Mesh(geo.face,hide))
