@@ -3,6 +3,7 @@
 #pragma once
 #include "Expeditions.h"
 #include "Skills.h"
+#include "../shared/TaigaAreas.h"
 #include "engine/core/Archive.h"
 #include "engine/game/Native.h"
 #include <cstring>
@@ -19,6 +20,11 @@ struct Journeys {
     int64_t fishSeen = 0, gameSeen = 0, marksSeen = 0;
     bool seen = false;      // counters above are initialised
     bool tracking = false;  // follow the scent (journeys.js track)
+    std::vector<areas::Area> areas;   // hunting pressure (atlas.areas), world metres
+    int64_t areasYear = 0;            // winters when the areas were last cleared (atlas.year)
+    bool waypoint = false;            // the path to a hut is shown (journeys.js navigate)
+    Real waypointX{}, waypointZ{};    // that hut's work spot, world metres
+    int64_t bookPresses = 0;          // J presses: the view script opens / closes the field book on a change
 };
 
 inline std::vector<int64_t> packBytes(const std::string& bytes) {
@@ -46,6 +52,11 @@ inline void write(const Journeys& j, aiverse::game::NativeState& st) {
     auto& sites = st.arrays["sites"];
     sites.clear();
     for (const auto& s : j.atlas.sites) sites.insert(sites.end(), {s.trail, q16(s.x), q16(s.z)});
+    auto& areaRows = st.arrays["areas"];
+    areaRows.clear();
+    for (const auto& a : j.areas) areaRows.insert(areaRows.end(), {q16(a.x), q16(a.z), a.fish, q16(a.load)});
+    v["areasYear"] = j.areasYear; v["waypoint"] = j.waypoint; v["waypointX"] = q16(j.waypointX); v["waypointZ"] = q16(j.waypointZ);
+    v["bookPresses"] = j.bookPresses;
     v["fishSeen"] = j.fishSeen; v["gameSeen"] = j.gameSeen; v["marksSeen"] = j.marksSeen; v["seen"] = j.seen; v["tracking"] = j.tracking;
     std::string bytes;
     aiverse::Archive ar(&bytes);
@@ -72,6 +83,12 @@ inline Journeys read(const aiverse::game::NativeState& st) {
             j.atlas.sites.push_back({int(it->second[i]), fromQ16(it->second[i + 1]), fromQ16(it->second[i + 2])});
     j.fishSeen = val("fishSeen", 0); j.gameSeen = val("gameSeen", 0); j.marksSeen = val("marksSeen", 0);
     j.seen = val("seen", 0) != 0; j.tracking = val("tracking", 0) != 0;
+    if (const auto it = st.arrays.find("areas"); it != st.arrays.end())
+        for (size_t i = 0; i + 4 <= it->second.size(); i += 4)
+            j.areas.push_back({fromQ16(it->second[i]), fromQ16(it->second[i + 1]), it->second[i + 2] != 0, fromQ16(it->second[i + 3])});
+    j.areasYear = val("areasYear", 0); j.waypoint = val("waypoint", 0) != 0;
+    j.waypointX = fromQ16(val("waypointX", 0)); j.waypointZ = fromQ16(val("waypointZ", 0));
+    j.bookPresses = val("bookPresses", 0);
     if (const auto it = st.arrays.find("quests"); it != st.arrays.end()) {
         const std::string bytes = unpackBytes(it->second);
         if (!bytes.empty()) {

@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
     send(game, sim, "trip_falls");
     sim.step(); sim.step();
     CHECK(var(game, sim, "taiga_trip") == 1_fx && var(game, sim, "taiga_trip_stage") == 1_fx);
-    std::printf("falls destination arrow at world (%.1f, %.1f)\n", var(game, sim, "taiga_trip_x").toDouble(), var(game, sim, "taiga_trip_z").toDouble());
+    std::printf("falls destination arrow at map (%.1f, %.1f)\n", var(game, sim, "taiga_trip_x").toDouble(), var(game, sim, "taiga_trip_z").toDouble());
 
     // 4. Save and restore: the modules' state survives and the runs stay in step.
     const std::string bytes = sim.serialize();
@@ -190,6 +190,16 @@ int main(int argc, char** argv) {
     CHECK(!b::read(*moduleState(game, sim, "taiga_construction")).plan);
     view = game.native().viewSnapshot(game, sim, 1, "taiga_construction");
     std::printf("hint: %s | action: %s\n", view["message"].str().c_str(), view["action"].str().c_str());
+
+    // 6. N follows the scent, J counts a book press; the field book pages come from the view snapshot.
+    ability(sim, abilityIndex(game, "track"));
+    ability(sim, abilityIndex(game, "book"));
+    sim.step(); sim.step();
+    CHECK(var(game, sim, "taiga_tracking") == 1_fx);
+    Json book = game.native().viewSnapshot(game, sim, 1, "taiga_journeys");
+    std::printf("guide: %s · %s | %s\n", book["guide"]["title"].str().c_str(), book["guide"]["task"].str().c_str(), book["tripStats"].str().c_str());
+    CHECK(book["book"].integer() == 1 && book["goals"].size() == 4 && book["skills"].size() == 5);
+    CHECK(book["guide"]["title"].str() == "По следу");
 
     if (failures) { std::printf("%d failure(s)\n", failures); return 1; }
     std::printf("stage 4 match test passed\n");

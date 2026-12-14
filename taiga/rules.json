@@ -41,7 +41,9 @@
     "trip_marsh":   {"label": "Камышовая топь", "tip": "Пересеките озеро · Брёвна +1 · Трава +5", "native": "taiga_journeys"},
     "trip_stag":    {"label": "Белый олень", "tip": "Подкрадитесь к оленю · Брёвна +2 · Ветки +3", "native": "taiga_journeys"},
     "trip_ice":     {"label": "Ледяной грот", "tip": "Найдите ледяную арку · Брёвна +3 · Ветки +2 · Трава +2", "native": "taiga_journeys"},
-    "trip_cancel":  {"label": "Отменить маршрут", "native": "taiga_journeys"}
+    "trip_cancel":  {"label": "Отменить маршрут", "native": "taiga_journeys"},
+    "trip_track":   {"label": "Обоняние", "tip": "Идти по запаху добычи (N)", "native": "taiga_journeys"},
+    "trip_navigate": {"label": "Путь к стоянке", "args": [{"name": "hut", "type": "int", "min": -1, "max": 64, "default": -1}], "native": "taiga_journeys"}
   },
 
   "types": {
