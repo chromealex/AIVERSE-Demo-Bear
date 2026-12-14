@@ -49,6 +49,10 @@ inline constexpr const char* kSkillSwimming = "taiga_skill_swimming";
 inline constexpr const char* kSkillStrength = "taiga_skill_strength";
 inline constexpr const char* kSkillScent = "taiga_skill_scent";
 inline constexpr const char* kSkillHunting = "taiga_skill_hunting";
+inline constexpr const char* kVillage = "taiga_village";         // 0/1: founded at the first build (JS village.found)
+inline constexpr const char* kVillageX = "taiga_village_x";      // original world metres
+inline constexpr const char* kVillageZ = "taiga_village_z";
+inline constexpr const char* kTrip = "taiga_trip";               // 0 none, 1 falls, 2 marsh, 3 stag, 4 ice (taiga_journeys)
 
 enum Incident { kIncidentNone = 0, kIncidentFlood = 1, kIncidentFire = 2, kIncidentPack = 3, kIncidentSalmon = 4 };
 

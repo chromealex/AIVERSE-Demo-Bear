@@ -16,7 +16,42 @@
   },
 
   "nativeModules": [
-    {"id": "taiga_core", "config": {"bear": "bear", "originX": -64, "originZ": -96}}
+    {"id": "taiga_core", "config": {"bear": "bear", "originX": -64, "originZ": -96}},
+    {"id": "taiga_survival", "config": {"bear": "bear", "originX": -64, "originZ": -96}}
+  ],
+
+  "commands": {
+    "den": {"label": "Берлога", "tip": "Рыть берлогу, собрать траву, устелить дно, спать до весны", "hotkey": "B",
+            "card": true, "native": "taiga_survival"}
+  },
+
+  "overlays": [
+    {"id": "survival_food", "when": {"var": "taiga_lost", "==": 0}, "anchor": {"type": "screen", "at": [24, 24]},
+     "shape": "text", "text": "Сытость  {var:taiga_food_pct}%  ·  Лосось {var:taiga_fish}", "style": {"color": "#f2e6cfff"}},
+    {"id": "survival_food_low", "when": {"var": "taiga_food_low", "==": 1}, "anchor": {"type": "screen", "at": [24, 48]},
+     "shape": "text", "text": "Медведь голоден", "style": {"color": "#ff8a6aff"}},
+    {"id": "survival_autumn", "when": {"var": "taiga_season", "==": 0}, "anchor": {"type": "screen", "at": [-24, 24]},
+     "shape": "text", "text": "Осень  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}", "style": {"color": "#f2c27aff"}},
+    {"id": "survival_winter", "when": {"var": "taiga_season", "==": 1}, "anchor": {"type": "screen", "at": [-24, 24]},
+     "shape": "text", "text": "Зима  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}", "style": {"color": "#dbeaffff"}},
+    {"id": "survival_spring", "when": {"var": "taiga_season", "==": 2}, "anchor": {"type": "screen", "at": [-24, 24]},
+     "shape": "text", "text": "Весна  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}", "style": {"color": "#bfe69aff"}},
+    {"id": "survival_summer", "when": {"var": "taiga_season", "==": 3}, "anchor": {"type": "screen", "at": [-24, 24]},
+     "shape": "text", "text": "Лето  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}", "style": {"color": "#ffe08aff"}},
+    {"id": "survival_urgent", "when": {"var": "taiga_time_urgent", "==": 1}, "anchor": {"type": "screen", "at": [-24, 48]},
+     "shape": "text", "text": "До зимы нужна берлога!", "style": {"color": "#ff8a6aff"}},
+    {"id": "survival_den_none", "when": {"all": [{"var": "taiga_den_stage", "==": 0}, {"var": "taiga_lost", "==": 0}]},
+     "anchor": {"type": "screen", "at": [24, -48]}, "shape": "text", "text": "До зимы нужна берлога  ·  B: рыть на сухом склоне"},
+    {"id": "survival_den_dig", "when": {"var": "taiga_den_stage", "==": 1}, "anchor": {"type": "screen", "at": [24, -48]},
+     "shape": "text", "text": "Берлога: копка {var:taiga_den_pct}%  ·  вход {var:taiga_den_dist} м  ·  B"},
+    {"id": "survival_den_gather", "when": {"var": "taiga_den_stage", "==": 2}, "anchor": {"type": "screen", "at": [24, -48]},
+     "shape": "text", "text": "Берлога: сухая трава {var:taiga_den_pct}%  ·  {var:taiga_den_dist} м  ·  B"},
+    {"id": "survival_den_line", "when": {"var": "taiga_den_stage", "==": 3}, "anchor": {"type": "screen", "at": [24, -48]},
+     "shape": "text", "text": "Берлога: подстилка {var:taiga_den_pct}%  ·  вход {var:taiga_den_dist} м  ·  B"},
+    {"id": "survival_den_home", "when": {"all": [{"var": "taiga_den_stage", "==": 4}, {"var": "taiga_winter", "==": 1}]},
+     "anchor": {"type": "screen", "at": [24, -48]}, "shape": "text", "text": "Берлога готова  ·  {var:taiga_den_dist} м  ·  B: спать до весны"},
+    {"id": "survival_sleep", "when": {"var": "taiga_sleeping", "==": 1}, "anchor": {"type": "screen", "at": [-24, 72]},
+     "shape": "text", "text": "Спячка…", "style": {"color": "#dbeaffff"}}
   ],
 
   "types": {
@@ -38,6 +73,12 @@
         ]
       }
     },
+
+    "salmon": {"name": "Лосось", "health": {"max": 1}, "selectable": false, "move": {"speed": 0.6, "radius": 0.15},
+               "view": {"model": "models/salmon.glb", "height": 0.18, "forward": "+z", "turnSpeed": 4,
+                        "procedural": [{"type": "pulse", "amp": 0.06, "freq": 1.6, "when": "idle"}, {"type": "pulse", "amp": 0.04, "freq": 3, "when": "moving"}]}},
+    "den":    {"name": "Берлога", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/den.glb", "height": 1.0, "fit": false, "procedural": []}},
 
     "pine_young": {"name": "Молодая ель", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false, "health": {"max": 1},
                    "view": {"model": "models/pine_young.glb", "height": 7, "fit": false, "procedural": []}},

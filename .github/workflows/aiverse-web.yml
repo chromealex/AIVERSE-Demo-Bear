@@ -32,6 +32,10 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-web-${{ hashFiles('.gitmodules') }}-${{ github.sha }}
           restore-keys: ccache-web-
+      - name: Native rules unit checks (taiga_survival)
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -I third_party/aiverse -I third_party/aiverse/libraries/include \
+            taiga/native/survival/tests/SurvivalRulesTest.cpp -o build-survival-test && ./build-survival-test
       - name: Build
         run: tools/aiverse/build-web.sh build/aiverse-site
       - name: Smoke test (headless Chromium)

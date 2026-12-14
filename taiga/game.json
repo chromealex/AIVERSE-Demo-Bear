@@ -15,7 +15,7 @@
   "terrain": {
     "style": "smooth",
     "cells": {"grass": {"color": [0.34, 0.42, 0.22]}, "shallows": {"color": [0.36, 0.33, 0.25]}, "blocked": {"color": [0.3, 0.36, 0.2]}},
-    "water": {"mode": "bodies", "color": [0.16, 0.3, 0.33, 0.82]}
+    "water": {"mode": "bodies", "color": [0.16, 0.3, 0.33, 0.82], "renderer": "nereid"}
   },
   "topDown": {
     "touchControls": "auto",
