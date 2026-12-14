@@ -47,7 +47,7 @@ mech::EcologyAnimalDefs hareDefs(int tickRate) {
     mech::EcologyAnimalDefs d;
     d.ticksPerHour = 60;
     d.boundsMin = {Fixed::fromInt(1), Fixed::fromInt(1)};
-    d.boundsMax = {Fixed::fromInt(191), Fixed::fromInt(191)};
+    d.boundsMax = {Fixed::fromInt(799), Fixed::fromInt(799)};
     mech::EcologyAnimalDef h;
     h.species = kHareSpecies;
     h.fears = {0};
@@ -100,7 +100,7 @@ public:
         herd.seed = uint64_t(st.values["seed"]);
         mech::Herd h; h.id = kHerd; h.species = kDeerSpecies;
         for (int id = kHares + 1; id <= kHares + kDeer; ++id) h.members.push_back(id);
-        h.home = {Fixed::fromInt(64), {}, Fixed::fromInt(96)};
+        h.home = {Fixed::fromInt(400), {}, Fixed::fromInt(400)};
         mech::addHerd(herd, h);
         storeState(st, "herd", herd);
         (void)sim;

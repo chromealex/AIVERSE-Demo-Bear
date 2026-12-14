@@ -43,7 +43,7 @@ inline Fixed cosTurns(Fixed t) { return aiverse::fxCosTurns(t); }
 inline Fixed sinTurns(Fixed t) { return aiverse::fxSinTurns(t); }
 inline Fixed rad(int64_t milli) { return Fixed::fromRatio(milli * 1000, 6283185); }   // milliradians -> turns
 
-struct Circle { V2 p{}; Fixed r{}; bool low = false; };   // low: logs and stumps, animals step over them
+struct Circle { V2 p{}; Fixed r{}; bool low = false; Fixed width{}; bool tree = false; };   // low: logs and stumps, animals step over them; tree: a standing trunk of that width
 
 class Ground {
 public:

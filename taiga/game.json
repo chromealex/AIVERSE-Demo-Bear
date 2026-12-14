@@ -6,27 +6,129 @@
   "version": "0.1.0",
   "build": 1,
   "sourceLanguage": "ru",
-  "languages": ["ru"],
+  "languages": [
+    "ru"
+  ],
   "rules": "rules.json",
-  "maps": [{"file": "maps/taiga.json", "title": "Тайга"}],
+  "maps": [
+    {
+      "file": "maps/taiga.json",
+      "title": "Тайга"
+    }
+  ],
   "orientation": "landscape",
-  "lighting": {"time": 0.38, "clouds": 0.35},
-  "playerColors": [null, "#6b4a2e"],
+  "lighting": {
+    "time": 0.38,
+    "clouds": 0.35
+  },
+  "playerColors": [
+    null,
+    "#6b4a2e"
+  ],
   "terrain": {
-    "style": "smooth",
-    "cells": {"grass": {"color": [0.34, 0.42, 0.22]}, "shallows": {"color": [0.36, 0.33, 0.25]}, "blocked": {"color": [0.3, 0.36, 0.2]}},
-    "water": {"mode": "bodies", "color": [0.16, 0.3, 0.33, 0.82]}
+    "water": {
+      "mode": "bodies",
+      "color": [
+        0.16,
+        0.3,
+        0.33,
+        0.82
+      ]
+    }
   },
   "topDown": {
     "touchControls": "auto",
     "mouseAim": "off",
-    "joystick": {"mode": "floating", "radius": 64, "deadzone": 0.12, "area": [0, 0.3, 0.5, 1], "center": [0.14, 0.78]},
-    "aimStick": {"enabled": false},
-    "buttons": [{"ability": "act", "key": "F", "gamepad": 0, "anchor": [1, 1], "offset": [-70, -80], "radius": 34},
-                {"ability": "swat", "key": "E", "gamepad": 2, "anchor": [1, 1], "offset": [-150, -60], "radius": 30},
-                {"ability": "call", "key": "H", "gamepad": 3, "anchor": [1, 1], "offset": [-60, -165], "radius": 26}],
-    "gamepad": {"deadzone": 0.15},
-    "camera": {"preset": "follow", "pitch": 38, "distance": 11, "minDistance": 6, "maxDistance": 22,
-               "smoothing": 5, "lookAhead": 2.0, "lookAheadSmoothing": 3, "bounds": true, "margin": 6}
+    "joystick": {
+      "mode": "floating",
+      "radius": 64,
+      "deadzone": 0.12,
+      "area": [
+        0,
+        0.3,
+        0.5,
+        1
+      ],
+      "center": [
+        0.14,
+        0.78
+      ]
+    },
+    "aimStick": {
+      "enabled": false
+    },
+    "buttons": [
+      {
+        "ability": "act",
+        "key": "F",
+        "gamepad": 0,
+        "anchor": [
+          1,
+          1
+        ],
+        "offset": [
+          -70,
+          -80
+        ],
+        "radius": 34
+      },
+      {
+        "ability": "swat",
+        "key": "E",
+        "gamepad": 2,
+        "anchor": [
+          1,
+          1
+        ],
+        "offset": [
+          -150,
+          -60
+        ],
+        "radius": 30
+      },
+      {
+        "ability": "call",
+        "key": "H",
+        "gamepad": 3,
+        "anchor": [
+          1,
+          1
+        ],
+        "offset": [
+          -60,
+          -165
+        ],
+        "radius": 26
+      }
+    ],
+    "gamepad": {
+      "deadzone": 0.15
+    },
+    "camera": {
+      "preset": "follow",
+      "heading": "behind",
+      "headingSmoothing": 9,
+      "yaw": 0,
+      "orbit": {
+        "sensitivity": 0.344,
+        "returnDelay": 1.35,
+        "returnSmoothing": 4.2
+      },
+      "pitch": 14,
+      "distance": 5,
+      "minDistance": 2.75,
+      "maxDistance": 8.4,
+      "fov": 46,
+      "smoothing": 7,
+      "lookAhead": 0,
+      "velocityLookAhead": 0.06,
+      "maxLookAhead": 0.5,
+      "lookAheadSmoothing": 3,
+      "bounds": true,
+      "margin": 6,
+      "focusHeight": true,
+      "focusLift": 0.86
+    },
+    "stick": "screen"
   }
 }

@@ -302,7 +302,7 @@ NEEDLES = mat((0.12, 0.25, 0.14), 0.9)
 def pine(name, height, radius, tiers):
     trunk = frustum((0, 0, 0), radius, radius * 0.35, height, 8)
     parts = [(trunk, "Bark")]
-    bottom = height * 0.28
+    bottom = height * 0.4
     for t in range(tiers):
         f = t / tiers
         y = bottom + (height - bottom) * f * 0.92
@@ -328,6 +328,12 @@ def rocks():
     simple("log", [(rotate_z(frustum((0, -1.6, 0), 0.26, 0.22, 3.2, 9), 90), "Bark")], {"Bark": BARK})
 
 
+def stump():   # a thin trunk broken at world.js splitHeight (0.70 m)
+    simple("stump", [(frustum((0, 0, 0), 0.2, 0.17, 0.7, 9), "Bark"),
+                     (frustum((0, 0.7, 0), 0.17, 0.05, 0.12, 9, caps=True), "Wood")],
+           {"Bark": BARK, "Wood": mat((0.72, 0.6, 0.42), 0.9)})
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     bear()
@@ -336,6 +342,7 @@ if __name__ == "__main__":
     pine("pine_tall", 22, 0.36, 8)
     birch()
     rocks()
+    stump()
     wolf()
     deer()
     hare()

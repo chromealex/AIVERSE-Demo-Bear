@@ -1,10 +1,16 @@
-// Shared helpers of the Тайга native modules: the world frame and the bear lookup.
-// The map is generated from docs/world.js (tools/aiverse/make_map.mjs): map cell (cx, cz) is original world
-// metres (originX + cx, originZ + cz); 1 cell = 1 m, heights in metres. Modules of later stages include this header
-// to reuse the original formulas (rivers, banks, season tables) in world metres.
+// Shared helpers of the Тайга native modules: the world frame, the bear lookup and the shared C++ world.
+// The map is generated from docs/world.js (tools/aiverse/make_map.mjs): 800 x 800 cells, map cell (cx, cz) is original
+// world metres (kOriginX + cx, kOriginZ + cz); 1 cell = 1 m, heights in metres. The bear starts at world (0, 0).
+// taiga_core owns one taiga::Runtime per match: the C++ port of docs/world.js (geo::World: terrain surface, the
+// seeded trees / rocks / logs, stumps and fallen trees) and the bear controller. Other modules read it through
+// taiga::runtime(sim) for world queries in world metres (geo::World::near / clearance, geo::bankDistance, ...).
 #pragma once
+#include "Bear.h"
+#include "World.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
+#include <cmath>
+#include <memory>
 #include <string>
 
 namespace taiga {
@@ -13,14 +19,71 @@ using aiverse::Entity;
 using aiverse::Real;
 using aiverse::Vec3;
 
-// Values written by taiga_core into its NativeState (read them with the module's state or the HUD vars).
-inline constexpr const char* kStateBear = "bear";          // Entity::packed() of the bear (kNullEntity.packed() before it exists)
-inline constexpr const char* kStateOriginX = "originX";    // q16 metres
-inline constexpr const char* kStateOriginZ = "originZ";
+// world metres of map cell corner (0, 0): map metres = world metres - origin
+inline constexpr double kOriginX = -400, kOriginZ = -400;
+inline constexpr int kMapSize = 800;
 
-// HUD / trigger variables set by taiga_core every second ({var:bear_x} in a HUD document).
-inline constexpr const char* kVarBearX = "bear_x";         // original world metres
+// Values written by taiga_core into its NativeState.
+inline constexpr const char* kStateBear = "bear";          // Entity::packed() of the bear (kNullEntity.packed() before it exists)
+
+// ---- trigger variables written by taiga_core (game.state(sim).trig.vars; HUD {var:NAME})
+inline constexpr const char* kVarBearX = "bear_x";         // original world metres, every second (HUD)
 inline constexpr const char* kVarBearZ = "bear_z";
+inline constexpr const char* kVarClimb = "taiga_climb";        // 0 walking, 1 tree, 2 over a rock / log, 3 jump
+inline constexpr const char* kVarClimbX = "taiga_climb_x";     // the obstacle of the climb, map metres
+inline constexpr const char* kVarClimbZ = "taiga_climb_z";
+inline constexpr const char* kVarClimbR = "taiga_climb_r";     // its radius, metres
+inline constexpr const char* kVarClimbRise = "taiga_climb_rise";   // tree: metres climbed above the rear-up (a.rise)
+inline constexpr const char* kVarBearY = "taiga_bear_y";       // the bear's body height, metres (p.y)
+inline constexpr const char* kVarBearSpeed = "taiga_bear_speed";   // p.speed, m/s (signed)
+inline constexpr const char* kVarBearRun = "taiga_bear_run";   // p.run 0..1 (gallop share)
+inline constexpr const char* kVarSnaps = "taiga_snaps";        // thin trees broken in total (p.snaps)
+// ---- read by taiga_core (written by other modules)
+inline constexpr const char* kVarHunting = "taiga_hunting";    // 1: input frozen (stage 3)
+inline constexpr const char* kVarGesture = "taiga_gesture";    // 1: input frozen (gestures)
+inline constexpr const char* kVarMeal = "taiga_meal";          // > 0.32: input frozen (eating, stage 2)
+inline constexpr const char* kVarBusy = "taiga_busy";          // 1: input frozen (a building job runs, stage 4)
+inline constexpr const char* kVarPlanning = "taiga_planning";  // 1: the bear is not updated (planning panel open, stage 4)
+inline constexpr const char* kVarWorking = "taiga_working";    // 1: p.working (digging / building)
+inline constexpr const char* kVarSignal = "taiga_signal";      // 1: p.signal (calling the cubs)
+inline constexpr const char* kVarSurge = "taiga_surge";        // flood surge of the river, metres (stage 2)
+inline constexpr const char* kVarCold = "taiga_cold";          // frost 0..1 (world.setFrost)
+inline constexpr const char* kVarSnow = "taiga_snow";          // snow pack 0..1
+inline constexpr const char* kVarOldAge = "taiga_old_age";     // p.oldAge 0..1: slower sprint
+inline constexpr const char* kVarSwimming = "taiga_skill_swimming";   // p.swimming: skill level
+
+// The shared world. Held by an ECS resource (copies share it: the game is single-player, no rollback).
+// Other modules may write rt->bear.p (x / z / yaw / phase / aligning: building jobs) and rt->lastX / lastZ directly.
+// Saves: taiga_core keeps the controller and the world edits in its NativeState every tick and rebuilds the
+// Runtime from it after a load (stateTick differs from the state's "tick").
+struct Runtime {
+    geo::World world;
+    bear::Controller bear;
+    bool placed = false;
+    double lastX = 0, lastZ = 0;   // the Transform written last tick (map metres): other modules may push the bear
+    int64_t stateTick = -1;        // the tick this runtime last wrote into the NativeState
+};
+struct RuntimeHandle { std::shared_ptr<Runtime> rt; };
+inline Runtime* runtime(aiverse::Simulation& sim) {
+    auto* h = sim.world().resource<RuntimeHandle>();
+    return h ? h->rt.get() : nullptr;
+}
+
+inline double toMapX(double worldX) { return worldX - kOriginX; }
+inline double toMapZ(double worldZ) { return worldZ - kOriginZ; }
+inline double toWorldX(double mapX) { return mapX + kOriginX; }
+inline double toWorldZ(double mapZ) { return mapZ + kOriginZ; }
+inline Real real(double v) { return aiverse::fromQ16(int64_t(std::llround(v * 65536.0))); }
+
+// world.js yaw (forward = (cos yaw, -sin yaw)) <-> engine Transform::yaw in turns (0 = +Z, 0.25 = +X)
+inline double yawToTurns(double yaw) { double t = (yaw + geo::kPi / 2) / (2 * geo::kPi); t -= std::floor(t); return t; }
+
+// Trigger variable (a missing variable reads as 0).
+inline double var(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
+    const auto& vars = game.state(sim).trig.vars;
+    const auto it = vars.find(name);
+    return it == vars.end() ? 0.0 : it->second.toDouble();
+}
 
 // The player's bear: the first unit of the hero type owned by player 1.
 inline Entity findBear(aiverse::game::GameCore& game, aiverse::Simulation& sim, const std::string& type = "bear") {

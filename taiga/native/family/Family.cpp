@@ -33,7 +33,7 @@ using Mover = st::Body;
 
 enum Ability { kAct, kSwat, kCall, kAbilityCount };
 const char* const kAbilityIds[] = {"act", "swat", "call"};
-enum Gesture : int64_t { gNone = 0, gMark, gRoar, gPair, gSwat, gClimb };
+enum Gesture : int64_t { gNone = 0, gMark, gRoar, gPair, gSwat };
 
 // The bear, as the original's `p`.
 struct Hero { Entity e = kNullEntity; Mover b; bool swim = false; };
@@ -407,7 +407,7 @@ void companions(Ctx& c) {
     auto& l = c.l; auto& p = c.p.b;
     for (int slot = 0; slot < 3; ++slot) c.state.values["worker" + std::to_string(slot)] = 0;
     auto follow = [&](Actor& a, Fixed forward, Fixed offset, Fixed pace) {
-        const V2 goal = p.p + st::forward(p.yaw) * forward + st::right(p.yaw) * offset;
+        const V2 goal = p.p + st::forward(p.yaw) * forward - st::right(p.yaw) * offset;   // world.js side axis (sin yaw, cos yaw) = -right
         st::move(c.ground, a.b, c.started ? goal : a.b.p, pace, c.dt);
     };
     if (l.mother.active) {
@@ -426,19 +426,20 @@ void companions(Ctx& c) {
             follow(a, fx(14), side * 8, fx(3));
             continue;
         }
+        if (!l.following) { a.treeT = Fixed::fromInt(-1); a.onBark = false; if (!work(c, a, i + 1, 2)) roam(c, a, i); continue; }
+        if (a.treeT >= Fixed{} && st::dist(a.tree, p.p) > fx(9)) a.treeT = Fixed::fromInt(-1);
         if (a.treeT >= Fixed{}) {
-            // Climbing lesson: walk to the trunk, up and down over 3 s.
-            const V2 spot = a.tree + st::forward(st::towards(a.tree, p.p) + side / 4) * (a.treeR + fx(24, 100));
+            // dynasty.js companions(): the cub walks to its side of the bear's trunk, then up and down over 3 s.
+            const V2 spot = a.tree + st::forward(p.yaw + side * st::rad(1500)) * (a.treeR + fx(24, 100));
             if (a.treeT > Fixed{} || st::dist(a.b.p, spot) < fx(55, 100)) a.treeT += c.dt;
-            st::move(c.ground, a.b, spot, fx(4), c.dt);
+            st::move(c.ground, a.b, c.started ? spot : a.b.p, dist(a, p.p) > fx(5) ? fx(66, 10) : fx(4), c.dt);
             a.onBark = a.treeT > Fixed{};
             if (a.treeT > fx(3)) {
                 a.treeT = Fixed::fromInt(-1); a.onBark = false;
-                if (!l.climbed && l.cub[0].treeT < Fixed{} && l.cub[1].treeT < Fixed{}) { l.climbed = true; say(c, "Медвежата освоили лазание"); }
+                if (!l.climbed) { l.climbed = true; say(c, "Медвежата освоили лазание"); }
             }
             continue;
         }
-        if (!l.following) { if (!work(c, a, i + 1, 2)) roam(c, a, i); continue; }
         follow(a, fx(-143, 100), side * fx(104, 100), dist(a, p.p) > fx(5) ? fx(66, 10) : fx(4));
     }
     // Partner / mate.
@@ -507,6 +508,18 @@ void progress(Ctx& c) {
         if (!c.sleeping && c.started) l.care = aiverse::fxMax(Fixed{}, l.care - c.dt * (l.following && far ? fx(42, 100) : fx(13, 100)));
         if (together(c) && l.cub[0].b.swim && l.cub[1].b.swim && c.p.swim) l.swim += c.dt;
         if (l.swim > fx(13, 10) && !l.swam) { l.swam = true; say(c, "Медвежата держатся на воде"); }
+        // The bear climbs a thick trunk (not a flexing sapling) with the cubs close: they climb it after her.
+        const auto* rt = taiga::runtime(c.sim);
+        const bool flex = rt && rt->bear.p.hasClimb && rt->bear.p.climb.hasFlex;
+        if (l.following && var(c, taiga::bus::kClimb) == fx(1) && !flex && var(c, taiga::bus::kClimbRise) > fx(85, 100) && !l.climbed) {
+            bool close = false;
+            for (auto& a : l.cub) close |= a.active && dist(a, c.p.b.p) < fx(7);
+            if (close) for (auto& a : l.cub)
+                if (a.active && a.treeT < Fixed{}) {
+                    a.tree = {var(c, taiga::bus::kClimbX), var(c, taiga::bus::kClimbZ)};
+                    a.treeR = var(c, taiga::bus::kClimbR); a.treeT = Fixed{};
+                }
+        }
         if (together(c) && !l.guarded && !l.alert && l.feeds >= 1 && !c.ground.wet(c.p.b.p)) danger(c, 1);
         if (l.care == Fixed{}) {
             l.born = 0; l.feeds = 0; l.swam = l.fished = l.climbed = l.guarded = false;
@@ -526,14 +539,14 @@ bool markable(Ctx& c, V2& tree, Fixed& r) {
     std::vector<st::Circle> near; c.ground.near(c.p.b.p, near);
     Fixed best = fx(1000);
     for (const auto& o : near) {
-        if (o.low || o.r < fx(24, 100) || o.r > fx(4, 10)) continue;   // pines and old pines, not rocks
+        if (!o.tree || o.width < fx(28, 100)) continue;   // standing trunks of width >= .28
         bool used = false;
         for (const auto& m : c.l.marks) used |= st::dist(m.p, o.p) < fx(45, 10);
         if (used) continue;
         const Fixed d = st::dist(o.p, c.p.b.p);
-        if (d < o.r + fx(208, 100) && d < best) { best = d; tree = o.p; r = o.r; }
+        if (d < best) { best = d; tree = o.p; r = o.r; }
     }
-    return best < fx(1000);
+    return best < r + fx(208, 100);
 }
 Actor* threat(Ctx& c) {
     auto& l = c.l;
@@ -586,13 +599,9 @@ void act(Ctx& c) {
         l.gestureYaw = st::towards(c.p.b.p, who->b.p);
     } else if (l.alert) {
         return;
-    } else if (wild(l) && !l.climbed && l.following && markable(c, tree, r)) {
-        // Climb lesson (stand-in until taiga_core publishes taiga_climb: see companions()).
-        for (auto& a : l.cub) if (a.active && dist(a, c.p.b.p) < fx(7)) { a.tree = tree; a.treeR = r; a.treeT = Fixed{}; }
-        l.gesture = gClimb; l.gestureLen = fx(1); l.gestureAt = tree; l.gestureYaw = st::towards(c.p.b.p, tree);
     } else if (adult(l) && l.marks.size() < 12 && markable(c, tree, r)) {
         const Fixed yaw = st::towards(c.p.b.p, tree);
-        if (!approach(c, tree - st::forward(yaw) * (r * fx(114, 100) + fx(129, 100)), yaw)) {
+        if (!approach(c, tree - st::forward(yaw) * (r + fx(129, 100)), yaw)) {
             say(c, "Отступите на шаг и повернитесь к дереву");
             return;
         }
@@ -731,7 +740,7 @@ public:
         taiga::buildGround(game.mapData(), state);
         Life l;
         l.nature.seed = uint64_t(config.getInt("seed", 4242));
-        l.base = {Fixed::fromInt(config.getInt("baseX", 64)), Fixed::fromInt(config.getInt("baseZ", 96))};
+        l.base = {Fixed::fromInt(config.getInt("baseX", 400)), Fixed::fromInt(config.getInt("baseZ", 400))};
         l.care = Fixed{};
         lib::runtime::storeBytes(state, "life", taiga::family::saveLife(l));
         (void)sim;
