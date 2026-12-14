@@ -1,10 +1,11 @@
 // steer::Ground over the Тайга world: footing heights, river banks and floods from the terrain (taiga::terrain(sim)),
-// and the trunks, rocks, logs and stumps around a point from the forest entities (taiga::Obstacle components, found
-// through the engine's unit hash). Shapes are in original world metres; the modules and Transforms use map metres.
+// and the trunks, rocks, logs and stumps around a point from the forest entities (the engine's game::ColliderShape on
+// units of the forest types, found with game::forEachColliderNear through the unit hash). Map metres throughout.
 #pragma once
 #include "Steer.h"
 #include "../core/TaigaWorld.h"
 #include "../core/Components.h"
+#include "engine/game/ColliderShape.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/GameState.h"
 #include "engine/game/Native.h"
@@ -19,10 +20,28 @@ inline void buildGround(const aiverse::Json& map, aiverse::game::NativeState& st
     state.values["gHeight"] = size.items().at(1).integer(kMapSize);
 }
 
+// The forest unit types of taiga_core (TaigaCore.cpp kTypes), resolved once per lookup site.
+struct ForestTypes {
+    int trees[4] = {-1, -1, -1, -1};
+    int rock = -1, boulder = -1, log = -1, stump = -1;
+    explicit ForestTypes(aiverse::game::GameCore& game) {
+        const char* names[4] = {"pine_young", "pine", "pine_tall", "birch"};
+        for (int i = 0; i < 4; i++) trees[i] = game.rules().findType(names[i]);
+        rock = game.rules().findType("rock"); boulder = game.rules().findType("boulder");
+        log = game.rules().findType("log"); stump = game.rules().findType("stump");
+    }
+    bool tree(int t) const { return t >= 0 && (t == trees[0] || t == trees[1] || t == trees[2] || t == trees[3]); }
+    bool forest(int t) const { return tree(t) || (t >= 0 && (t == rock || t == boulder || t == log || t == stump)); }
+    // world.js tree: collision radius = trunk width * 1.14
+    static steer::Fixed width(const aiverse::game::ColliderShape& c) { return c.radius * steer::Fixed::fromInt(100) / steer::Fixed::fromInt(114); }
+};
+// Furthest a forest shape reaches from its entity (logs: half length up to 2.45 m + radius .38).
+inline const aiverse::Real kForestExtent = aiverse::Real::fromInt(3);
+
 class MapGround final : public steer::Ground {
 public:
     MapGround(aiverse::game::GameCore& game, aiverse::Simulation& sim, const aiverse::game::NativeState& state)
-        : game_(game), sim_(sim), rt_(terrain(sim)), w_(int(state.values.at("gWidth"))), h_(int(state.values.at("gHeight"))) {}
+        : game_(game), sim_(sim), rt_(terrain(sim)), types_(game), w_(int(state.values.at("gWidth"))), h_(int(state.values.at("gHeight"))) {}
     steer::Fixed height(steer::V2 p) const override {
         if (!rt_) return game_.groundHeight(sim_, aiverse::Vec3{p.x, {}, p.y});
         return real(rt_->footing(wx(p), wz(p)));
@@ -36,25 +55,25 @@ public:
     void near(steer::V2 p, std::vector<steer::Circle>& out) const override {
         const auto* gs = sim_.world().resourceConst<aiverse::game::GameState>();
         if (!gs) return;
-        gs->hash.query(aiverse::Vec3{p.x, {}, p.y}, steer::Fixed::fromInt(4), [&](aiverse::Entity e) {
-            const auto* o = sim_.world().tryGetConst<Obstacle>(e);
-            const auto* u = sim_.world().tryGetConst<aiverse::game::Unit>(e);
-            if (!o || !u || u->hp <= aiverse::Real{}) return;
-            const geo::Block* b = &o->shape;
-            const steer::V2 at{real(toMapX(b->x)), real(toMapZ(b->z))};
-            if (b->kind == geo::Kind::Log) {
-                // a capsule along (dx, dz): circles one radius apart (low: animals step over logs)
-                const int n = std::max(1, int(std::ceil(b->half / std::max(b->r, .2))));
-                for (int k = -n; k <= n; ++k) {
-                    const double f = b->half * k / n;
-                    out.push_back({{real(toMapX(b->x + b->dx * f)), real(toMapZ(b->z + b->dz * f))}, real(b->r), true});
+        aiverse::game::forEachColliderNear(sim_.world(), gs->hash, aiverse::Vec3{p.x, {}, p.y}, steer::Fixed::fromInt(4), kForestExtent, 0xFF,
+            [&](aiverse::Entity e, const aiverse::game::ColliderShape& c, const aiverse::Transform& t, aiverse::Real) {
+                const auto* u = sim_.world().tryGetConst<aiverse::game::Unit>(e);
+                if (!u || u->hp <= aiverse::Real{} || !types_.forest(u->type)) return;
+                const steer::V2 at{t.pos.x, t.pos.z};
+                if (c.kind == aiverse::game::ColliderShape::Capsule) {
+                    // a log: circles one radius apart along its axis (low: animals step over logs)
+                    const double half = c.halfLength.toDouble(), r = c.radius.toDouble();
+                    const int n = std::max(1, int(std::ceil(half / std::max(r, .2))));
+                    for (int k = -n; k <= n; ++k) {
+                        const steer::Fixed f = c.halfLength * steer::Fixed::fromInt(k) / steer::Fixed::fromInt(n);
+                        out.push_back({at + steer::V2{c.dir.x * f, c.dir.y * f}, c.radius, true});
+                    }
+                    return;
                 }
-                return;
-            }
-            steer::Circle c{at, real(b->r), b->kind == geo::Kind::Stump};
-            if (b->kind == geo::Kind::Tree) { c.tree = true; c.width = real(b->width); }
-            out.push_back(c);
-        });
+                steer::Circle o{at, c.radius, u->type == types_.stump};
+                if (types_.tree(u->type)) { o.tree = true; o.width = types_.width(c); }
+                out.push_back(o);
+            });
     }
     bool inside(steer::V2 p, steer::Fixed margin) const {
         return p.x > margin && p.y > margin && p.x < steer::Fixed::fromInt(w_) - margin && p.y < steer::Fixed::fromInt(h_) - margin;
@@ -66,6 +85,7 @@ private:
     aiverse::game::GameCore& game_;
     aiverse::Simulation& sim_;
     geo::World* rt_;
+    ForestTypes types_;
     int w_, h_;
 };
 

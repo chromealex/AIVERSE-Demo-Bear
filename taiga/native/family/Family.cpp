@@ -564,29 +564,31 @@ void scanTrees(Ctx& c) {
     v.treeHas = false;
     const auto* gs = c.sim.world().resourceConst<aiverse::game::GameState>();
     if (!gs) return;
+    const taiga::ForestTypes types(c.game);
     const double px = taiga::toWorldX(c.p.b.p.x.toDouble()), pz = taiga::toWorldZ(c.p.b.p.y.toDouble());
     const int i = int(std::floor(px / 16)), j = int(std::floor(pz / 16));
-    double best = 1e18;
-    const taiga::geo::Block* tree = nullptr;
+    double best = 1e18, bx = 0, bz = 0;
+    const aiverse::game::ColliderShape* tree = nullptr;
     // the forest entities of the 3 x 3 patches (within 2 * 16 * sqrt 2 m of the bear)
     gs->hash.query(Vec3{c.p.b.p.x, {}, c.p.b.p.y}, fx(46), [&](Entity e) {
-        const auto* o = c.sim.world().tryGetConst<taiga::Obstacle>(e);
+        const auto* s = c.sim.world().tryGetConst<aiverse::game::ColliderShape>(e);
         const auto* u = c.sim.world().tryGetConst<aiverse::game::Unit>(e);
-        if (!o || !u || u->hp <= Real{} || o->shape.kind != taiga::geo::Kind::Tree) return;
-        const taiga::geo::Block* a = &o->shape;
-        const int u2 = int(std::floor(a->x / 16)), w2 = int(std::floor(a->z / 16));
+        const auto* t = c.sim.world().tryGetConst<aiverse::Transform>(e);
+        if (!s || !u || !t || u->hp <= Real{} || !types.tree(u->type)) return;
+        const double ax = taiga::toWorldX(t->pos.x.toDouble()), az = taiga::toWorldZ(t->pos.z.toDouble());
+        const int u2 = int(std::floor(ax / 16)), w2 = int(std::floor(az / 16));
         if (u2 < i - 1 || u2 > i + 1 || w2 < j - 1 || w2 > j + 1) return;
-        const double d = std::hypot(a->x - px, a->z - pz);
-        if (a->width < .28 || d > best) return;
+        const double d = std::hypot(ax - px, az - pz);
+        if (taiga::ForestTypes::width(*s) < fx(28, 100) || d > best) return;
         for (const auto& m : c.l.marks)
-            if (std::hypot(taiga::toWorldX(m.p.x.toDouble()) - a->x, taiga::toWorldZ(m.p.y.toDouble()) - a->z) < 4.5) return;
-        if (d == best && tree && (a->x > tree->x || (a->x == tree->x && a->z > tree->z))) return;   // stable tie order
-        best = d; tree = a; v.treeE = e.packed();
+            if (std::hypot(taiga::toWorldX(m.p.x.toDouble()) - ax, taiga::toWorldZ(m.p.y.toDouble()) - az) < 4.5) return;
+        if (d == best && tree && (ax > bx || (ax == bx && az > bz))) return;   // stable tie order
+        best = d; tree = s; bx = ax; bz = az; v.treeE = e.packed();
+        v.tree = {t->pos.x, t->pos.z};
     });
     if (!tree) return;
     v.treeHas = true;
-    v.tree = {taiga::real(taiga::toMapX(tree->x)), taiga::real(taiga::toMapZ(tree->z))};
-    v.treeR = taiga::real(tree->r);
+    v.treeR = tree->radius;
 }
 // The scanned tree; true when it is within reach for a mark (dynasty.js guide: dist < tree.r + 2.08).
 bool scanned(const taiga::family::LineageComponent* res, V2& tree, Fixed& r) {
