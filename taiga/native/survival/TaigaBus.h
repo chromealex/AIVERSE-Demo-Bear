@@ -1,0 +1,61 @@
+// Trigger variables shared by the Тайга native modules: GameState::trig.vars (GameCore::setVar). Deterministic,
+// saved with the match and visible to HUD documents as {var:NAME}. Every variable has one writer; mailboxes are
+// written by any module and consumed (reset to 0) by their owner every tick.
+#pragma once
+#include "engine/game/GameCore.h"
+#include <string>
+
+namespace taiga::bus {
+
+// ---- written every tick by taiga_survival (stage 2)
+inline constexpr const char* kFood = "taiga_food";          // satiety 0..100
+inline constexpr const char* kSeason = "taiga_season";      // 0 autumn, 1 winter, 2 spring, 3 summer (seasons.js cal.index)
+inline constexpr const char* kYear = "taiga_year";          // cal.years: winters slept through
+inline constexpr const char* kSleeping = "taiga_sleeping";  // 0/1: hibernation in progress
+inline constexpr const char* kWinter = "taiga_winter";      // 0/1
+inline constexpr const char* kFish = "taiga_fish";          // salmon caught in total
+inline constexpr const char* kShelter = "taiga_shelter";    // 0/1: the bear is at its finished den (bites x0.3)
+inline constexpr const char* kStarted = "taiga_started";    // 0/1: the bear has moved, the calendar runs
+inline constexpr const char* kLost = "taiga_lost";          // 0 playing, 1 starved, 2 winter came without a den
+// mailboxes consumed by taiga_survival
+inline constexpr const char* kFoodAdd = "taiga_food_add";   // satiety to add (game caught, already scaled); clamped to 100
+inline constexpr const char* kFoodLoss = "taiga_food_loss"; // satiety to remove (wolf bites, fire)
+
+// ---- written by the wildlife / family module (stage 3)
+inline constexpr const char* kGame = "taiga_game";          // hares and deer caught in total
+inline constexpr const char* kHunting = "taiga_hunting";    // 0/1: a hunt animation holds the bear
+inline constexpr const char* kCubsCare = "taiga_cubs_care";
+inline constexpr const char* kGeneration = "taiga_generation";
+inline constexpr const char* kWinters = "taiga_winters";
+inline constexpr const char* kAlert = "taiga_alert";        // 0 none, 1 lone wolf, 2 rival, 3 pack
+inline constexpr const char* kBearSize = "taiga_bear_size";
+inline constexpr const char* kOutlook = "taiga_outlook";    // 0 quiet, 1 poor harvest, 2 herd migration, 3 drought, 4 early frost
+inline constexpr const char* kIncident = "taiga_incident";  // Incident below
+inline constexpr const char* kIncidentTime = "taiga_incident_t";     // seconds since the incident began
+inline constexpr const char* kIncidentLeft = "taiga_incident_left";  // seconds until it ends
+
+enum Incident { kIncidentNone = 0, kIncidentFlood = 1, kIncidentFire = 2, kIncidentPack = 3, kIncidentSalmon = 4 };
+
+// ---- helpers over game.state(sim).trig.vars (a missing variable reads as 0)
+inline aiverse::Real get(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
+    const auto& vars = game.state(sim).trig.vars;
+    const auto it = vars.find(name);
+    return it == vars.end() ? aiverse::Real{} : it->second;
+}
+inline bool flag(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
+    return get(game, sim, name) != aiverse::Real{};
+}
+inline void set(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name, aiverse::Real value) {
+    game.setVar(sim, name, value);
+}
+inline void add(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name, aiverse::Real value) {
+    game.setVar(sim, name, get(game, sim, name) + value);
+}
+// Reads a mailbox and resets it to 0 (owner only).
+inline aiverse::Real take(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
+    const auto v = get(game, sim, name);
+    if (v != aiverse::Real{}) game.setVar(sim, name, aiverse::Real{});
+    return v;
+}
+
+}  // namespace taiga::bus
