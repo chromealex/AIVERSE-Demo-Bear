@@ -125,11 +125,8 @@ public:
         const Entity bear = taiga::findBear(game, sim);
         auto* job = bear != kNullEntity ? w.tryGet<DenJob>(bear) : nullptr;
         if (!job) return;
-        const auto* hold = w.tryGet<taiga::BearHold>(bear);
-        // the field book / camp overview (stage 4's view writes taiga_modal: 0 none, 1 book, 2 overview)
-        const auto& vars = game.state(sim).trig.vars;
-        const auto modal = vars.find("taiga_modal");
-        if ((hold && hold->planning) || (modal != vars.end() && modal->second != Real{})) return;
+        // stage 4's CampUi on the bear: the planning panel, the field book / camp overview
+        if (const auto* ui = w.tryGetConst<taiga::stage4::CampUi>(bear); ui && (ui->plan || ui->modal != 0)) return;
         bool den = false;
         w.each<Den>([&](Entity, Den&) { den = true; });
         if (den || !loaded(game, "taiga_construction")) job->request = true;
