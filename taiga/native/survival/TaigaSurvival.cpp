@@ -512,7 +512,7 @@ private:
         set(bus::kDen, v[k::placed]);
         set(bus::kDenReady, v[k::home]);
         if (v[k::placed]) {
-            setMilli(bus::kDenX, v[k::siteX]); setMilli(bus::kDenZ, v[k::siteZ]);
+            setMilli(bus::kDenX, v[k::siteX] - v[k::originX]); setMilli(bus::kDenZ, v[k::siteZ] - v[k::originZ]);
             setMilli(bus::kDenYaw, v[k::siteDir] * 1000 / 32);
         }
         // HUD
