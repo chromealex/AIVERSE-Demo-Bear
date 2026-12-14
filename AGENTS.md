@@ -25,13 +25,13 @@ saves; then the Pages switch.
 - `native/`: one C++ native module per area, each in its own folder with its own `CMakeLists.txt`
   (`aiverse_native_module(...)`), registered by one `add_subdirectory` line in `native/CMakeLists.txt` and one entry
   in `rules.json` `nativeModules`. ECS first: game state is entities with engine components plus the game components
-  of `native/<area>/Components.h`; no private object lists or worlds. `native/core/Components.h`: every tree, rock and
-  log is an entity (a unit of a forest type with Transform, Unit, AuthoredPose, drawn and hashed by the engine) with
-  `taiga::Obstacle` (its exact shape); stumps carry `taiga::BrokenTree`; the bear carries `taiga::BearMotion` (the
-  controller, `Bear.h`, port of `player()`). Other modules find forest objects with the engine unit hash and move the
-  bear through its Transform. `native/core/TaigaWorld.h`: the world frame, `findBear` and `taiga::terrain(sim)` (the
-  terrain of `docs/world.js`, `World.h` namespace `taiga::geo`, with the bear's obstacle index derived from the
-  entities and rebuilt after a load).
+  of `native/<area>/Components.h` only where the engine has no component (extend the engine first). Every tree, rock
+  and log is an entity: a unit of a forest type with Transform, Unit, AuthoredPose and the engine's `game::ColliderShape`,
+  drawn and hashed by the engine; other modules find them with `game::forEachColliderNear` / `nearestColliderGap`. The
+  bear carries `taiga::BearMotion` (`native/core/Components.h`: the controller, `Bear.h`, port of `player()`); other
+  modules move the bear through its Transform. `native/core/TaigaWorld.h`: the world frame, `findBear` and
+  `taiga::terrain(sim)` (the terrain of `docs/world.js`, `World.h` namespace `taiga::geo`, with the bear's obstacle
+  index derived from the generator and the entities, rebuilt after a load).
   `tests/aiverse/check-controller.sh` checks the controller against `docs/world.js` frame by frame; keep it green
   when either side changes.
 
@@ -39,11 +39,11 @@ saves; then the Pages switch.
 
 - Location: `third_party/aiverse` (git submodule; `git submodule update --init --depth 1 third_party/aiverse`),
   or `AIVERSE_ROOT`.
-- Pinned revision: `1f58b8d56da605cca83f13b04d96ab8ae6913026` (branch `claude/taiga-engine-hooks` of chromealex/AIVERSE#585: ECS third-person screen camera (LENS), scene body pose,
+- Pinned revision: `89fce546843ed7e440dc2cafb6f9c2b25f7920d6` (branch `claude/taiga-engine-hooks` of chromealex/AIVERSE#585: ECS third-person screen camera (LENS), ColliderShape component, scene body pose,
   topDown.moduleActions, keydown while paused, season cover from PHYSIS/NEREID; AIVERSE main merged in). Move it back to `main` once #585 is merged. Do not move it otherwise
   without being asked.
 - Before the first edit of a session, run
-  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev 1f58b8d56da605cca83f13b04d96ab8ae6913026 --target web`
+  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev 89fce546843ed7e440dc2cafb6f9c2b25f7920d6 --target web`
   and fix what it reports.
 
 ## Before writing code
