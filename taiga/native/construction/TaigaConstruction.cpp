@@ -299,6 +299,17 @@ public:
         }
         j.set("bear", mapPoint(me.x, me.z));
         j.set("village", Json::fromBool(s.village));
+        // journal.js records: the settlement lines of the family page
+        Json records = Json::array();
+        if (!s.lots.empty()) {
+            int built = 0; Real food{};
+            for (const auto& a : s.lots) { if (a.progress >= 1_fx) ++built; food = food + a.food; }
+            records.push(Json::string("Построено · " + std::to_string(built) + "   /   В тайниках · " + std::to_string(food.floorInt()) + "%"));
+        }
+        if (s.village)
+            records.push(Json::string("Семейный запас · брёвна " + std::to_string(s.camp.stock[0]) + ", ветки " +
+                                      std::to_string(s.camp.stock[1]) + ", трава " + std::to_string(s.camp.stock[2])));
+        j.set("records", records);
         if (s.village) {
             j.set("villageAt", mapPoint(s.villageX, s.villageZ));
             const b::VillageFacts vf = villageFacts(game, sim, s);

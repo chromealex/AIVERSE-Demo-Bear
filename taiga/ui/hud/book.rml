@@ -26,6 +26,9 @@
     .stats span { flex:1; text-align:center; font-size:12dp; color:#6e5d3d; }
     .stats strong { display:block; font-size:22dp; color:#2b2419; }
     li { display:block; margin:3dp 0; }
+    li.done { color:#6b8a4a; text-decoration:line-through; }
+    .heir { display:inline-block; margin:6dp 6dp 0 0; padding:6dp 14dp; text-align:center; }
+    .ask { margin:8dp 0; padding:10dp 12dp; border:1dp #b29c70; border-radius:9dp; background-color:#f8efd9; }
     #map { position:relative; width:572dp; height:290dp; overflow:hidden; border-radius:10dp; border:1dp #7e6a45; }
     #map img.terrain { position:absolute; left:0; top:0; width:572dp; height:572dp; }
     /* RmlUi clips the map's overflow when drawing but not when hit testing: only the pins take the pointer */
@@ -71,8 +74,12 @@
       </div>
       <h2>{{family.questTitle}}</h2>
       <p>{{family.story}}</p>
-      <div><li data-for="t : family.tasks">{{t}}</li></div>
-      <div><p data-for="h : family.inherit"><b>{{h.name}}</b> · {{h.text}}</p></div>
+      <div><li data-for="t : family.tasks" data-class-done="t.done">{{t.text}}</li></div>
+      <div><button class="heir" data-for="h : family.inherit" data-event-click="event('heir_pick', h.index)">{{h.text}}</button></div>
+      <div class="ask" data-if="heir_ask">
+        <p>Передать берлогу и владения следующему поколению? Вернуться к прежнему герою будет нельзя.</p>
+        <button class="heir" data-event-click="event('heir_yes')">Да</button><button class="heir" data-event-click="event('heir_no')">Нет</button>
+      </div>
       <h2 data-if="family.has_tales">Летопись</h2>
       <div><li data-for="t : family.tales">{{t}}</li></div>
     </div>

@@ -18,6 +18,8 @@
     #mission { position:absolute; right:24dp; top:250dp; width:218dp; text-align:right; pointer-events:none; }
     #mission .title { font-weight:bold; color:#fff4db; }
     #mission .task { color:#ffdd93; margin-top:2dp; }
+    #mission .age, #mission .goal, #mission .cond { font-size:12dp; color:#d4d7c7; margin-top:2dp; }
+    #mission .act { display:inline-block; margin-top:6dp; padding:4dp 10dp; border-radius:9dp; background-color:#ffdfaa; color:#211d12; }
     #village { position:absolute; right:24dp; top:330dp; width:218dp; padding:8dp 10dp; pointer-events:auto; text-align:right;
                background-color:#101912bf; border:1dp #ffe9bc66; border-radius:12dp; }
     #village .name { display:block; font-weight:bold; }
@@ -35,7 +37,11 @@
   </div>
   <div id="mission" data-if="guide_shown">
     <div class="title">{{guide_title}}</div>
+    <div class="age" data-if="guide_age != ''">{{guide_age}}</div>
     <div class="task"><img class="arrow" src="../arrow.png" data-if="guide_arrow" data-attr-style="guide_arrow_style"/>{{guide_task}}</div>
+    <div class="cond" data-if="guide_condition != ''">{{guide_condition}}</div>
+    <div class="goal" data-if="guide_goal != ''">{{guide_goal}}</div>
+    <div class="act" data-if="guide_action != ''">{{guide_action}}</div>
   </div>
   <button id="village" data-if="village_shown" data-event-click="event('town')">
     <span class="name">Семейный лагерь</span>

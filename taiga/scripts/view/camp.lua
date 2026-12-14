@@ -63,12 +63,25 @@ local function campHud(c, j)
     ui.set("camp_arrow", c.target and not c.working)
     ui.set("camp_arrow_style", c.target and arrowStyle(c.bear, c.targetAt) or "")
     ui.set("camp_action", (c.action and c.action ~= "") and (c.action .. " · G") or "")
+    -- journal.js report(): the dynasty guide (taiga_family), overridden by a trip / tracking / waypoint (journeys)
+    local f = view.native_snapshot("taiga_family") or {}
+    local fg = f.guide or {}
     local g = j and j.guide or {}
+    if not g.shown then
+        local at = fg.x and {x = fg.x, z = fg.z} or nil
+        local d = at and math.floor(math.sqrt((at.x - c.bear.x) ^ 2 + (at.z - c.bear.z) ^ 2) + 0.5) or 0
+        g = {shown = (fg.title or "") ~= "", title = fg.title, task = fg.task, target = d > 0, at = at,
+             distance = d > 0 and (d .. " м") or nil}
+    end
     ui.set("guide_shown", g.shown or false)
-    ui.set("guide_title", g.title or "")
+    ui.set("guide_title", g.title or "Журнал рода")
     ui.set("guide_task", (g.task or "") .. (g.distance and (" · " .. g.distance) or ""))
     ui.set("guide_arrow", g.target or false)
     ui.set("guide_arrow_style", g.target and arrowStyle(c.bear, g.at) or "")
+    ui.set("guide_age", (j and j.tracking) and "Обоняние · N выкл." or (j and j.trip) and "Экспедиция · карта X" or (f.generation or ""))
+    ui.set("guide_condition", (fg.event and fg.event ~= "" and fg.event ~= "Тихий год") and fg.event or "")
+    ui.set("guide_goal", (fg.stage and fg.stage ~= "") and (fg.stage .. " · " .. (fg.name or "")) or "")
+    ui.set("guide_action", (fg.action and fg.action ~= "" and not c.working) and (fg.action .. " · F") or "")
     ui.set("village_shown", c.village and not planning)
     if c.village then
         local dx, dz = c.villageAt.x - c.bear.x, c.villageAt.z - c.bear.z
@@ -189,9 +202,17 @@ local function bookData(j)
     ui.set("book_title", titles[bookPage])
     local f = view.native_snapshot("taiga_family") or {}
     ui.set("book_generation", f.generation or "")
+    -- journal.js show(): tasks with their done marks; records = tales, the camp's lines, the chronicle
+    local tasks = {}
+    for i, t in ipairs(f.tasks or {}) do tasks[i] = {text = t, done = (f.done or {})[i] or false} end
+    local records = {}
+    for _, t in ipairs(f.tales or {}) do records[#records + 1] = t end
+    local c = view.native_snapshot("taiga_construction") or {}
+    for _, t in ipairs(c.records or {}) do records[#records + 1] = t end
+    for _, t in ipairs(f.chronicle or {}) do records[#records + 1] = t end
     ui.set("family", {subtitle = f.subtitle or "", years = f.years or "", kills = f.kills or "", deeds = f.deeds or "",
-                      questTitle = f.questTitle or "", story = f.story or "", tasks = f.tasks or {}, inherit = f.inherit or {},
-                      tales = f.tales or {}, has_tales = f.tales ~= nil and #f.tales > 0})
+                      questTitle = f.questTitle or "", story = f.story or "", tasks = tasks, inherit = f.inherit or {},
+                      tales = records, has_tales = #records > 0})
     if not j then return end
     -- map: atlas.js drawMap framing. The 800 x 406 canvas of the original, shown 572 dp wide: centre and scale from
     -- the bear, home and goals (at most 3 px per metre), north (+X) up, the baked atlas.png (1 m per pixel) under it.
@@ -241,6 +262,14 @@ local function openBook(on)
     end
 end
 ui.on("book_close", function() openBook(false) end)
+-- succession: the original asks with confirm(); here a confirm panel in the book, then the rules command "heir"
+local heirAsk = nil
+ui.on("heir_pick", function(a) heirAsk = a[1]; ui.set("heir_ask", true) end)
+ui.on("heir_no", function() heirAsk = nil; ui.set("heir_ask", false) end)
+ui.on("heir_yes", function()
+    if heirAsk ~= nil then view.send("heir", {cub = heirAsk}) end
+    heirAsk = nil; ui.set("heir_ask", false); openBook(false)
+end)
 ui.on("book_page", function(a) bookPage = a[1]; bookScroll = 0; ui.set("book_scroll", "margin-top:0dp;"); bookData(view.native_snapshot("taiga_journeys")) end)
 -- The dialog scrolls with the wheel (about 40 dp a notch), down to 900 dp of content.
 ui.on("book_scroll", function(a)
@@ -387,7 +416,8 @@ for k, v in pairs({camp_hidden = true, camp_menu = false, camp_message = "", cam
                    guide_arrow_style = "", village_shown = false, village_arrow = false, village_arrow_style = "", village_job = "",
                    plan_stock = {}, plan_stock_hint = "", plan_buttons = {}, plan_cost = "", plan_info = "", plan_reason = "",
                    plan_bad = false, plan_ok = "", plan_enabled = false, plan_turns = false, plan_orders_shown = false,
-                   plan_orders = {}, plan_finish = "", book_page = bookPage, book_scroll = "margin-top:0dp;", book_title = "", book_generation = "",
+                   plan_orders = {}, plan_finish = "", heir_ask = false, guide_age = "", guide_condition = "", guide_goal = "", guide_action = "",
+                   book_page = bookPage, book_scroll = "margin-top:0dp;", book_title = "", book_generation = "",
                    family = {tasks = {}, inherit = {}, tales = {}}, trips = {goals = {}, huts = {}, areas = {}},
                    skills = {list = {}}, town = {team = {}}, town_goal = "", town_clock = ""}) do ui.set(k, v) end
 ui.open("camp")
@@ -396,7 +426,7 @@ view.on_frame(function(dt)
     local c = view.native_snapshot("taiga_construction")
     local j = view.native_snapshot("taiga_journeys")
     if j then
-        if lastBook ~= nil and j.book ~= lastBook then openBook(not bookOpen) end
+        if lastBook ~= nil and j.book ~= lastBook then if not bookOpen then bookPage = "family" end; openBook(not bookOpen) end
         lastBook = j.book
     end
     legacyStep(c)
