@@ -67,10 +67,12 @@
       "minDistance": 6,
       "maxDistance": 16,
       "smoothing": 5,
-      "lookAhead": 2.0,
+      "lookAhead": 0,
       "lookAheadSmoothing": 3,
       "bounds": true,
-      "margin": 6
+      "margin": 6,
+      "velocityLookAhead": 0.35,
+      "maxLookAhead": 2.0
     }
   }
 }
