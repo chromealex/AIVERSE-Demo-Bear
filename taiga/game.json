@@ -57,50 +57,6 @@
     "aimStick": {
       "enabled": false
     },
-    "buttons": [
-      {
-        "ability": "act",
-        "key": "F",
-        "gamepad": 0,
-        "anchor": [
-          1,
-          1
-        ],
-        "offset": [
-          -70,
-          -80
-        ],
-        "radius": 34
-      },
-      {
-        "ability": "swat",
-        "key": "E",
-        "gamepad": 2,
-        "anchor": [
-          1,
-          1
-        ],
-        "offset": [
-          -150,
-          -60
-        ],
-        "radius": 30
-      },
-      {
-        "ability": "call",
-        "key": "H",
-        "gamepad": 3,
-        "anchor": [
-          1,
-          1
-        ],
-        "offset": [
-          -60,
-          -165
-        ],
-        "radius": 26
-      }
-    ],
     "gamepad": {
       "deadzone": 0.15
     },

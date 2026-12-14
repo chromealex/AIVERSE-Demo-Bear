@@ -772,6 +772,10 @@ public:
             pressSwat |= e.value == v["ability_swat"];
             pressCall |= e.value == v["ability_call"];
         }
+        // Game keys (main.js: F interact, E swat, H call): taiga_core raises taiga_key_<name>; this module owns
+        // these three and lowers them once read.
+        for (auto [name, flag] : {std::pair{taiga::bus::kKeyInteract, &pressAct}, {taiga::bus::kKeySwat, &pressSwat}, {taiga::bus::kKeyCall, &pressCall}})
+            if (taiga::bus::flag(game, sim, name)) { *flag = true; game.setVar(sim, name, Fixed{}); }
         // Flee timers are absolute times; a value in the past means the actor is free again.
         for (Actor* a : {&l.visitor, &l.pack[0], &l.pack[1], &l.pack[2]}) if (a->flee > Fixed{} && !a->active) a->flee = Fixed{};
 
@@ -846,7 +850,7 @@ public:
         const auto bear = state.values.find("bear");
         if (bear != state.values.end()) out.set("bear", Json::string(std::to_string(bear->second)));   // handle 0 is a valid entity
         Json g = Json::object();
-        static const char* const kNames[] = {"", "mark", "roar", "pair", "swat", "climb"};
+        static const char* const kNames[] = {"", "mark", "roar", "pair", "swat"};
         g.set("type", Json::string(kNames[std::clamp<int64_t>(l.gesture, 0, 5)]));
         g.set("t", seconds(l.gesture == gSwat ? Fixed::fromRatio(int64_t(sim.tick() - l.swat.started), rate) : l.gestureT));
         g.set("len", seconds(l.gesture == gSwat ? fx(72, 100) : l.gestureLen));

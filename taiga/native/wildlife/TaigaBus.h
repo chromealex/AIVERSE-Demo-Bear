@@ -19,6 +19,10 @@ inline constexpr const char* kOutlook = "taiga_outlook";      // (stage 3) year 
 inline constexpr const char* kFish = "taiga_fish";            // salmon caught (total)
 inline constexpr const char* kShelter = "taiga_shelter";      // 1 under a shelter roof (wolf bites x0.3)
 inline constexpr const char* kLost = "taiga_lost";            // 1 after the bear starved
+// Game keys raised by taiga_core (1 on press); taiga_family owns these three and resets them to 0.
+inline constexpr const char* kKeyInteract = "taiga_key_interact";   // F
+inline constexpr const char* kKeySwat = "taiga_key_swat";           // E
+inline constexpr const char* kKeyCall = "taiga_key_call";           // H
 inline constexpr const char* kMeal = "taiga_meal";            // seconds of the meal still running (wildlife.js state.meal): no new catch
 
 // Mailboxes written by stage 3, consumed (added, then reset to 0) by the survival module.
