@@ -2,8 +2,8 @@
 // taiga/game.json, rules.json and the map, then run the match and read the survival bus.
 //   taiga_stage2_check <taiga project dir>
 // Built only with -DTAIGA_STAGE2_CHECK=ON (see native/CMakeLists.txt); exit code 0 = every check passed.
+#include "../family/Components.h"
 #include "../survival/Components.h"
-#include "../survival/TaigaBus.h"
 #include "../core/Components.h"
 #include "../core/TaigaWorld.h"
 #include "engine/physis/Physis.h"
@@ -118,6 +118,18 @@ int main(int argc, char** argv) {
             moveBear(homeX, homeZ);
             for (int i = 0; i < 25; ++i) sim->step();
             CHECK(shownNear() < near, "salmon hidden away from the bear (%d)", shownNear());
+        }
+        // flood: stage 3's Nature incident drives the surge (events.js .42 m at full strength) into NEREID and WorldFrost
+        {
+            taiga::stage3::Nature n; n.incident = 1; n.elapsed = Real::fromInt(30); n.left = Real::fromInt(30);
+            w.setResource<taiga::stage3::Nature>(n);
+            sim->step();
+            const double surge = w.resource<taiga::WorldFrost>()->surge;
+            std::printf("flood surge %.3f m, NEREID rise %.3f\n", surge, lib::nereid::mapWaterRise(w).toDouble());
+            CHECK(std::abs(surge - .42) < 1e-3, "flood surge from Nature (%.3f)", surge);
+            CHECK(std::abs(lib::nereid::mapWaterRise(w).toDouble() - surge) < 2e-3, "NEREID rise follows the flood");
+            w.setResource<taiga::stage3::Nature>(taiga::stage3::Nature{});
+            sim->step();
         }
         const int ticks = 20 * 780;
         for (int i = 0; i < ticks; ++i) {

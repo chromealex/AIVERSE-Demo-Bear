@@ -1,6 +1,6 @@
 // taiga_survival: stage 2 of the AIVERSE port. The year (seasons, snow, river ice), satiety and its drain,
 // hibernation, digging and lining the den, the salmon of the river and fishing them. Rules in SurvivalRules.h
-// (world-calendar + survival-ecology), the shore in TaigaWater.h, the shared variables in TaigaBus.h.
+// (world-calendar + survival-ecology), the shore in TaigaWater.h, the module's ECS state in Components.h.
 //
 // State: ECS only (Components.h): Satiety, Trail, Hibernation and DenJob on the bear, Den on the den mound, Salmon and
 // mech::EcologyResourceNode on every salmon, the year as the one world resource. All are registered for saves,
@@ -10,9 +10,11 @@
 #include "Components.h"
 #include "DenPath.h"
 #include "SurvivalRules.h"
-#include "TaigaBus.h"
 #include "TaigaWater.h"
+#include "../construction/Components.h"
 #include "../core/Components.h"
+#include "../family/Components.h"
+#include "../journeys/Components.h"
 #include "../core/TaigaWorld.h"
 #include "engine/game/ColliderShape.h"
 #include "engine/game/Components.h"
@@ -51,7 +53,7 @@ taiga::TaigaWater waterOf(GameCore& game) {
     return taiga::TaigaWater(r, kOriginXMm, kOriginZMm);
 }
 
-// Trigger variables of the HUD (rules.json "overlays"), besides the TaigaBus ones.
+// Trigger variables of the HUD (rules.json "overlays"): display only, never read by another module.
 namespace hud {
 constexpr const char* foodPct = "taiga_food_pct";      // whole percent, rounded up as the JS HUD shows it
 constexpr const char* lowFood = "taiga_food_low";      // 0/1: below 24 %
@@ -124,7 +126,10 @@ public:
         auto* job = bear != kNullEntity ? w.tryGet<DenJob>(bear) : nullptr;
         if (!job) return;
         const auto* hold = w.tryGet<taiga::BearHold>(bear);
-        if ((hold && hold->planning) || taiga::bus::flag(game, sim, taiga::bus::kModal)) return;
+        // the field book / camp overview (stage 4's view writes taiga_modal: 0 none, 1 book, 2 overview)
+        const auto& vars = game.state(sim).trig.vars;
+        const auto modal = vars.find("taiga_modal");
+        if ((hold && hold->planning) || (modal != vars.end() && modal->second != Real{})) return;
         bool den = false;
         w.each<Den>([&](Entity, Den&) { den = true; });
         if (den || !loaded(game, "taiga_construction")) job->request = true;
@@ -196,7 +201,22 @@ private:
         const auto* h = c.sim.world().tryGetConst<taiga::BearHold>(c.bear);
         return h ? *h : none;
     }
-    static i64 skill(Ctx& c, const char* name) { return taiga::bus::get(c.game, c.sim, name).floorInt(); }
+    // stage 3 (taiga_family: Dynasty on the bear, Nature resource) and stage 4 (CampEffect, Skills on the bear,
+    // Village resource); their defaults when those modules are not loaded
+    static i64 skill(Ctx& c, int id) {
+        const auto* s = c.sim.world().tryGetConst<taiga::stage4::Skills>(c.bear);
+        return s ? s->level[id] : 0;
+    }
+    static taiga::stage4::CampEffect camp(const Ctx& c) {
+        const auto* e = c.sim.world().tryGetConst<taiga::stage4::CampEffect>(c.bear);
+        return e ? *e : taiga::stage4::CampEffect{};
+    }
+    static i64 denHelpMilli(const Ctx& c) {
+        const auto* v = c.sim.world().resourceConst<taiga::stage4::Village>();
+        return v ? mm(v->denHelp) : 0;
+    }
+    static i64 insulationMilli(const Ctx& c) { return i64(camp(c).insulation) * 1000; }
+    static const taiga::stage3::Dynasty& dynasty(const Ctx& c) { return taiga::stage3::dynasty(c.sim.world(), c.bear); }
 
     // ---- satiety: survival-ecology body, stepped once a second; meals and losses apply at once
     static void eat(Ctx& c, i64 amount) {
@@ -214,11 +234,11 @@ private:
         if (!playing(c) || sleeping(c) || c.tick % c.rate != 0) return;
         const bool winter = c.year.season == kWinter;
         // dynasty.js conditions(): s.drain from taiga_family (winters, drought, early frost), 1 without it; halved resting
-        const i64 family = mmRound(taiga::bus::get(c.game, c.sim, taiga::bus::kDrain));
-        const i64 drain = (family > 0 ? family : 1000) / (taiga::bus::flag(c.game, c.sim, taiga::bus::kResting) ? 2 : 1);
+        const i64 family = mmRound(dynasty(c).drain);
+        const i64 drain = (family > 0 ? family : 1000) / (camp(c).resting ? 2 : 1);
         const auto cfg = bearSurvivalConfig(winter, drain);
         mech::SurvivalInput in;
-        in.bodies[kBearBody].exertionMilli = bearExertion(cfg, c.trail.moving ? 1000 : 0, 0, drain, skill(c, taiga::bus::kSkillStamina));
+        in.bodies[kBearBody].exertionMilli = bearExertion(cfg, c.trail.moving ? 1000 : 0, 0, drain, skill(c, taiga::stage4::kSkillStamina));
         mech::stepSurvival(cfg, c.sat.body, c.sat.body.lastTick + 1, in);
         if (food(c) <= 0) c.sat.lost = 1;
     }
@@ -233,7 +253,7 @@ private:
         if (c.hib.sleepTicks > 0) {
             if (--c.hib.sleepTicks == 0) {
                 y.season = kSpring; y.seasonTicks = 0; y.years += 1;
-                const i64 cost = sleepCost(c) - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation));
+                const i64 cost = sleepCost(c) - insulationMilli(c);
                 food(c) = std::max(kSleepFloor, food(c) - std::max<i64>(0, cost));
                 tell(c, "Наступила весна");
             }
@@ -291,7 +311,7 @@ private:
     // dynasty.js conditions(): s.sleepCost (18 + winters, + 10 in an early-frost year) from taiga_family, in %
     // before insulation; kSleepCost (18 %) without the family module
     static i64 sleepCost(Ctx& c) {
-        const i64 family = mmRound(taiga::bus::get(c.game, c.sim, taiga::bus::kSleepCost));
+        const i64 family = i64(dynasty(c).sleepCost) * 1000;
         return family > 0 ? family : kSleepCost;
     }
 
@@ -349,7 +369,7 @@ private:
         auto& world = *terrain;
         const double dt = 1.0 / double(c.rate);
         const bool canSleep = c.year.season == kWinter;
-        const i64 required = sleepCost(c) - mm(taiga::bus::get(c.game, c.sim, taiga::bus::kInsulation)) + kSleepMargin;
+        const i64 required = sleepCost(c) - insulationMilli(c) + kSleepMargin;
         const DenStage stage = c.den ? DenStage(c.den->stage) : DenStage::Find;
         const auto [tx, tz] = target(c);
         const bool ready = !c.den || std::hypot(p.x - tx / 1000.0, p.z - tz / 1000.0) <= reach(c) / 1000.0;
@@ -405,7 +425,7 @@ private:
                 }
             } else {
                 // family helpers (stage 4, village.js camp.help): dig and lining go (1 + help) times faster
-                const i64 help = stage == DenStage::Gather ? 0 : std::max<i64>(0, mm(taiga::bus::get(c.game, c.sim, taiga::bus::kDenHelp)));
+                const i64 help = stage == DenStage::Gather ? 0 : std::max<i64>(0, denHelpMilli(c));
                 auto progress = [&](i64& value, i64 s10) {
                     value = std::min<i64>(1000000, value + 1000000 * 10 * (1000 + help) / (s10 * c.rate * 1000));
                     return double(value) / 1e6;
@@ -504,9 +524,9 @@ private:
     // ---- the river: flood surge (events.js: world.surge = .42 * smooth(0,20,t) * smooth(0,23,left) while a flood runs)
     static constexpr i64 kWaterLevelMm = 480;   // world.js water
     static i64 surgeMm(Ctx& c) {
-        namespace bus = taiga::bus;
-        if (bus::get(c.game, c.sim, bus::kIncident).floorInt() != bus::kIncidentFlood) return 0;
-        const i64 t = mm(bus::get(c.game, c.sim, bus::kIncidentTime)), left = mm(bus::get(c.game, c.sim, bus::kIncidentLeft));
+        const auto n = taiga::stage3::nature(c.sim.world());
+        if (n.incident != kIncidentFlood) return 0;
+        const i64 t = mm(n.elapsed), left = mm(n.left);
         return 420 * smoothMilli(0, 20000, t) / 1000 * smoothMilli(0, 23000, left) / 1000;
     }
     static i64 groundMm(Ctx& c, i64 x, i64 z) {
@@ -607,7 +627,7 @@ private:
         auto& w = c.sim.world();
         seed(c);
         const Climate cl = climate(yearState(c), settings(c));
-        const bool run = taiga::bus::get(c.game, c.sim, taiga::bus::kIncident).floorInt() == taiga::bus::kIncidentSalmon;
+        const bool run = taiga::stage3::nature(c.sim.world()).incident == kIncidentSalmon;
         // A salmon run brings a shoal into the river near the bear (within 34 m), it leaves when the run ends.
         bool shoalIn = false;   // the shoal of a salmon run is in the river
         for (Entity e : shoalOf(c)) { const auto& s = w.get<Salmon>(e); shoalIn = shoalIn || (s.slot >= kResident && s.active); }
@@ -660,7 +680,7 @@ private:
         const i64 surge = c.surge;
         const bool canFish = playing(c) && !sleeping(c) && c.trail.moving && c.sat.mealUntil <= c.tick && c.job.state == 0
                              && !hold(c).hunting
-                             && (food(c) <= kFullMilli || c.sat.fish == 0 || taiga::bus::flag(c.game, c.sim, taiga::bus::kSharing))
+                             && (food(c) <= kFullMilli || c.sat.fish == 0 || dynasty(c).sharing)
                              && (bankMm(c.x, c.z) <= 940 || c.trail.wading);
         const i64 second = c.tick / c.rate;
         // Stage 3's hunt (wildlife.js catchAt/advanceHunt for fish) catches them when taiga_wildlife is loaded:
@@ -712,7 +732,7 @@ private:
             const i64 d = hypotMm(fishX - c.x, fishZ - c.z);
             if (d < nearest) { nearest = d; nearX = fishX; nearZ = fishZ; }
             if (caught != kNullEntity || !canFish || shared) continue;
-            if (!inSwipe(c.x, c.z, hx, hz, fishX, fishZ, skill(c, taiga::bus::kSkillHunting))) continue;
+            if (!inSwipe(c.x, c.z, hx, hz, fishX, fishZ, skill(c, taiga::stage4::kSkillHunting))) continue;
             const i64 midX = (c.x * 3 + fishX * 7) / 10, midZ = (c.z * 3 + fishZ * 7) / 10;
             if (iceMilli(cl.ice, bankMm(midX, midZ), freezePointMilli(-bankMm(midX, midZ), 0)) > 240) continue;
             caught = e;
