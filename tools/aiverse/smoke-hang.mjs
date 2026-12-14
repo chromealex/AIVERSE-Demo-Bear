@@ -33,25 +33,54 @@ cdp.on('Debugger.scriptParsed', (s) => scripts.set(s.scriptId, s.url));
 await cdp.send('Debugger.enable');
 await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${query}`);
 const probe = () => Promise.race([page.evaluate(() => window.__frames), new Promise((r) => setTimeout(() => r(null), 15000))]);
-let stuck = 0;
+// Self time by function over `ms` of the main thread (wasm functions are named with --profiling-funcs).
+async function profile(ms) {
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', { interval: 1000 });
+  await cdp.send('Profiler.start');
+  await new Promise((r) => setTimeout(r, ms));
+  const { profile: p } = await cdp.send('Profiler.stop');
+  const byId = new Map(p.nodes.map((n) => [n.id, n]));
+  const parent = new Map();
+  for (const n of p.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const self = new Map(), total = new Map();
+  const dt = p.timeDeltas ?? [];
+  p.samples.forEach((id, i) => {
+    const t = (dt[i + 1] ?? dt[i] ?? 0) / 1000;
+    const name = (n) => `${n.callFrame.functionName || '(anonymous)'} ${path.basename(n.callFrame.url || '')}`;
+    const n = byId.get(id);
+    self.set(name(n), (self.get(name(n)) ?? 0) + t);
+    const seen = new Set();
+    for (let k = id; k !== undefined; k = parent.get(k)) {
+      const nm = name(byId.get(k));
+      if (!seen.has(nm)) { seen.add(nm); total.set(nm, (total.get(nm) ?? 0) + t); }
+    }
+  });
+  const top = (m, label) => {
+    console.log(`${stamp()} ${label} (ms over ${ms} ms):`);
+    for (const [k, v] of [...m].sort((a, b) => b[1] - a[1]).slice(0, 45)) console.log(`  ${v.toFixed(0).padStart(7)}  ${k}`);
+  };
+  top(self, 'self time'); top(total, 'inclusive time');
+}
+let last = null, slow = 0;
 for (let waited = 0; waited < seconds; waited += 5) {
   await new Promise((r) => setTimeout(r, 5000));
   const frames = await probe();
   console.log(`${stamp()} frames=${frames ?? 'NO ANSWER'}`);
-  if (frames !== null) { stuck = 0; continue; }
-  if (++stuck < 2) continue;
-  for (let i = 0; i < 3; i++) {
+  if (frames === null) {
     const paused = new Promise((r) => { cdp.once('Debugger.paused', r); setTimeout(() => r(null), 20000); });
     await cdp.send('Debugger.pause').catch((e) => console.log(`pause failed: ${e.message}`));
     const ev = await paused;
     if (!ev) { console.log(`${stamp()} main thread did not pause within 20 s (blocked outside JS/wasm, e.g. in a GPU call)`); break; }
-    console.log(`${stamp()} stack ${i + 1}:`);
     for (const f of ev.callFrames.slice(0, 40))
-      console.log(`  ${f.functionName || '(anonymous)'}  ${path.basename(scripts.get(f.location.scriptId) ?? '')}:${f.location.lineNumber}:${f.location.columnNumber ?? 0}`);
+      console.log(`  ${f.functionName || '(anonymous)'}  ${path.basename(scripts.get(f.location.scriptId) ?? '')}:${f.location.lineNumber}`);
     await cdp.send('Debugger.resume').catch(() => {});
-    await new Promise((r) => setTimeout(r, 2000));
+    break;
   }
-  break;
+  // under 1 frame a second for two probes in a row: the page crawls; profile it
+  if (last !== null && (process.env.FORCE_PROFILE || frames - last < 5) && ++slow >= 2) { await profile(25000); break; }
+  if (last !== null && frames - last >= 5) slow = 0;
+  last = frames;
 }
 await browser.close().catch(() => {});
 server.close();

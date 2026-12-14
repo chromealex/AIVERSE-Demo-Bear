@@ -35,6 +35,8 @@ jobs:
       - name: Bear controller parity with docs/world.js
         run: tests/aiverse/check-controller.sh
       - name: Build
+        env:
+          AIVERSE_WEB_LINK_EXTRA: --profiling-funcs   # function names in CPU profiles of the hang diagnostic
         run: tools/aiverse/build-web.sh build/aiverse-site
       - name: Smoke test (headless Chromium)
         run: |
