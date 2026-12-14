@@ -36,7 +36,50 @@ constexpr int kHares = 9, kDeer = 4;                 // wildlife.js: 13 game ani
 constexpr int64_t kHareSpecies = 1, kDeerSpecies = 2, kHerd = 1;
 constexpr int64_t kBearTarget = 1000, kFireTarget = 1001;   // perceived target ids (not animal ids)
 
-std::string key(const char* what, int id) { return std::string(what) + std::to_string(id); }
+// ---- ECS storage (registered persistent types, see setup)
+// WildResource (resource "taiga.wildlife.pool"): the hares' survival-ecology state, the deer herd, and per pool slot
+// the cooldown / retry time and the placement draw. PreyComponent ("taiga.wildlife.prey") on each hare / deer unit:
+// its pool slot and gait phase. CatchComponent ("taiga.wildlife.catch") on the bear: the catch in progress and the
+// head turn towards the animal ahead.
+constexpr int kSlotsN = 14;
+struct WildResource {
+    mech::EcologyAnimalState hares;
+    mech::HerdState herd;
+    int64_t cool[kSlotsN] = {}, retry[kSlotsN] = {}, draw[kSlotsN] = {};   // Fixed raw seconds / counters by slot id
+    bool moved = false; V2 last{};
+};
+struct PreyComponent { int64_t id = 0; Fixed phase{}; };
+struct CatchComponent {
+    int64_t hunt = 0, fishE = 0, huntSide = 0, huntHit = 0, huntFed = 0;
+    int64_t huntT = 0, huntOffset = 0, huntSX = 0, huntSY = 0, huntSZ = 0, huntPX = 0, huntPY = 0, huntPZ = 0;
+    int64_t huntRot = 0, huntYaw = 0, huntDepth = 0, focus = 0, look = 0;   // Fixed raw values
+};
+}  // namespace
+namespace {
+void io(aiverse::Archive& a, WildResource& r) {
+    a(r.hares, r.herd);
+    for (int i = 0; i < kSlotsN; ++i) a(r.cool[i], r.retry[i], r.draw[i]);
+    a(r.moved, r.last);
+}
+void io(aiverse::Archive& a, PreyComponent& c) { a(c.id, c.phase); }
+void io(aiverse::Archive& a, CatchComponent& c) {
+    a(c.hunt, c.fishE, c.huntSide, c.huntHit, c.huntFed, c.huntT, c.huntOffset, c.huntSX, c.huntSY, c.huntSZ, c.huntPX, c.huntPY, c.huntPZ);
+    a(c.huntRot, c.huntYaw, c.huntDepth, c.focus, c.look);
+}
+// slot id -> its live unit (built from the PreyComponent pool each call)
+struct Slots {
+    Entity e[kSlotsN];
+    Slots(Simulation& sim) {
+        for (auto& x : e) x = kNullEntity;
+        sim.world().eachExistingConst<PreyComponent>([&](Entity en, const PreyComponent& c) {
+            if (c.id > 0 && c.id < kSlotsN && taiga::unitAlive(sim, en)) e[c.id] = en;
+        });
+    }
+};
+CatchComponent& catchOf(Simulation& sim, Entity bear) {
+    auto& w = sim.world();
+    return w.has<CatchComponent>(bear) ? w.get<CatchComponent>(bear) : w.add<CatchComponent>(bear);
+}
 bool isDeer(int id) { return id > kHares && id <= kHares + kDeer; }   // animal ids: 1..9 hares, 10..13 deer
 constexpr int kFish = 99;                             // "hunt" id of a salmon of taiga_survival (entity in "fishE")
 // wildlife.js hides ids 5..8 and 11, 12 (0-based) in a scarce year: hares 6..9 and the last two deer here.
@@ -74,16 +117,6 @@ mech::HerdConfig herdConfig(int tickRate) {
     return c;
 }
 
-template <class S> S loadState(const NativeState& st, const char* k) {
-    S s;
-    if (auto bytes = lib::runtime::loadBytes(st, k)) mech::load(*bytes, s);
-    return s;
-}
-template <class S> void storeState(NativeState& st, const char* k, const S& s) {
-    const auto bytes = mech::save(s);
-    if (!bytes.empty()) lib::runtime::storeBytes(st, k, bytes);
-}
-
 struct Bear { Entity e = kNullEntity; V2 p{}; Fixed y{}, yaw{}; };
 
 class Wildlife final : public NativeModule {
@@ -95,16 +128,16 @@ public:
         st.values["deerType"] = game.rules().findType(config.getStr("deer", "deer"));
         st.values["seed"] = config.getInt("seed", 82);
         taiga::buildGround(game.mapData(), st);
-        mech::EcologyAnimalState hares;
-        storeState(st, "hares", hares);
-        mech::HerdState herd;
+        sim.registerPersistentResource<WildResource>("taiga.wildlife.pool", 1);
+        sim.registerPersistentComponent<PreyComponent>("taiga.wildlife.prey", 1);
+        sim.registerPersistentComponent<CatchComponent>("taiga.wildlife.catch", 1);
+        auto& res = sim.world().setResource<WildResource>();
+        mech::HerdState& herd = res.herd;
         herd.seed = uint64_t(st.values["seed"]);
         mech::Herd h; h.id = kHerd; h.species = kDeerSpecies;
         for (int id = kHares + 1; id <= kHares + kDeer; ++id) h.members.push_back(id);
         h.home = {Fixed::fromInt(400), {}, Fixed::fromInt(400)};
         mech::addHerd(herd, h);
-        storeState(st, "herd", herd);
-        (void)sim;
     }
 
     void tick(GameCore& game, Simulation& sim, NativeState& st) const override {
@@ -117,9 +150,14 @@ public:
         } else return;
         taiga::MapGround ground(game, sim, st);
         auto& v = st.values;
-        const bool started = taiga::bus::flag(game, sim, taiga::bus::kStarted) || v["moved"];
-        if (!v["moved"] && v.contains("lastX") && (Fixed::fromRaw(v["lastX"]) != bear.p.x || Fixed::fromRaw(v["lastZ"]) != bear.p.y)) v["moved"] = 1;
-        v["lastX"] = bear.p.x.raw; v["lastZ"] = bear.p.y.raw;
+        auto* resP = sim.world().resource<WildResource>();
+        if (!resP) return;
+        auto& res = *resP;
+        auto& k = catchOf(sim, bear.e);
+        Slots slots(sim);
+        const bool started = taiga::bus::flag(game, sim, taiga::bus::kStarted) || res.moved;
+        if (!res.moved && res.last != V2{} && res.last != bear.p) res.moved = true;
+        res.last = bear.p;
         const bool scarce = taiga::bus::get(game, sim, taiga::bus::kOutlook) == Fixed::fromInt(1);
         const bool migration = taiga::bus::get(game, sim, taiga::bus::kOutlook) == Fixed::fromInt(2);
         const bool fire = taiga::bus::get(game, sim, taiga::bus::kIncident) == Fixed::fromInt(2);
@@ -128,54 +166,49 @@ public:
 
         // ---- pool: place, re-place, cool down, scarce years
         for (int id = 1; id <= kHares + kDeer; ++id) {
-            const Entity e = taiga::entityAt(st, key("e", id));
+            const Entity e = slots.e[id];
             const bool alive = taiga::unitAlive(sim, e);
-            const bool hidden = (scarce && scarceHidden(id)) || Fixed::fromRaw(v[key("cool", id)]) > now || v["hunt"] == id;
-            if (v["hunt"] == id) continue;
-            if (hidden) { if (alive) taiga::removeUnit(sim, e); if (alive) v[key("e", id)] = int64_t(kNullEntity.packed()); continue; }
+            const bool hidden = (scarce && scarceHidden(id)) || Fixed::fromRaw(res.cool[id]) > now || k.hunt == id;
+            if (k.hunt == id) continue;
+            if (hidden) { if (alive) { taiga::removeUnit(sim, e); slots.e[id] = kNullEntity; } continue; }
             if (alive) {
                 const auto& t = sim.world().get<Transform>(e);
                 if (taiga::steer::dist({t.pos.x, t.pos.z}, bear.p) <= fx(43)) continue;
                 taiga::removeUnit(sim, e);
-                v[key("e", id)] = int64_t(kNullEntity.packed());
+                slots.e[id] = kNullEntity;
             }
-            if (Fixed::fromRaw(v[key("retry", id)]) > now) continue;
+            if (Fixed::fromRaw(res.retry[id]) > now) continue;
             V2 at{};
-            if (!place(game, sim, ground, bear.p, uint32_t(v["seed"]), id, uint32_t(v[key("draw", id)]++), at)) {
-                v[key("retry", id)] = (now + fx(2) + fx(17, 100) * id).raw;
+            if (!place(game, sim, ground, bear.p, uint32_t(v["seed"]), id, uint32_t(res.draw[id]++), at)) {
+                res.retry[id] = (now + fx(2) + fx(17, 100) * id).raw;
                 continue;
             }
             const Entity u = game.spawn(sim, uint16_t(v[isDeer(id) ? "deerType" : "hareType"]), 0, Vec3{at.x, ground.height(at), at.y});
-            v[key("e", id)] = int64_t(u.packed());
-            v[key("yaw", id)] = taiga::steer::unit(taiga::steer::hash(uint32_t(v["seed"]), uint64_t(id), uint64_t(v[key("draw", id)]))).raw;
-            v[key("phase", id)] = 0; v[key("speed", id)] = 0;
+            sim.world().add<PreyComponent>(u, PreyComponent{id, Fixed{}});
+            slots.e[id] = u;
             if (!isDeer(id)) {
-                auto hares = loadState<mech::EcologyAnimalState>(st, "hares");
-                hares.animals.erase(id);
-                mech::ecologyAddAnimal(hareDefs(rate), hares, id, kHareSpecies, 0, at);
-                storeState(st, "hares", hares);
+                res.hares.animals.erase(id);
+                mech::ecologyAddAnimal(hareDefs(rate), res.hares, id, kHareSpecies, 0, at);
             } else {
-                auto herd = loadState<mech::HerdState>(st, "herd");
-                auto& h = herd.herds[kHerd];
+                auto& h = res.herd.herds[kHerd];
                 bool anyAlive = false;
-                for (int d = kHares + 1; d <= kHares + kDeer; ++d) anyAlive |= d != id && taiga::unitAlive(sim, taiga::entityAt(st, key("e", d)));
+                for (int d = kHares + 1; d <= kHares + kDeer; ++d) anyAlive |= d != id && taiga::unitAlive(sim, slots.e[d]);
                 if (!anyAlive) { h.home = {at.x, {}, at.y}; h.goal = h.home; }
                 if (!std::binary_search(h.members.begin(), h.members.end(), int64_t(id))) {
                     h.members.insert(std::upper_bound(h.members.begin(), h.members.end(), int64_t(id)), id);
                 }
-                storeState(st, "herd", herd);
             }
         }
 
         // ---- hares: survival-ecology decides, Steer.h walks
         {
-            auto hares = loadState<mech::EcologyAnimalState>(st, "hares");
+            auto& hares = res.hares;
             const auto defs = hareDefs(rate);
             mech::EcologyAnimalInput in;
             for (auto it = hares.animals.begin(); it != hares.animals.end();) {
                 const int id = int(it->first);
-                const Entity e = taiga::entityAt(st, key("e", id));
-                if (!taiga::unitAlive(sim, e) && v["hunt"] != id) { it = hares.animals.erase(it); continue; }
+                const Entity e = slots.e[id];
+                if (!taiga::unitAlive(sim, e) && k.hunt != id) { it = hares.animals.erase(it); continue; }
                 if (const auto* t = sim.world().tryGet<Transform>(e)) in.poses[id] = {t->pos.x, t->pos.z};
                 auto threat = [&](int64_t target, V2 at) {
                     mech::PerceivedTarget p; p.observer = id; p.target = target; p.level = mech::Awareness::Alert;
@@ -195,10 +228,10 @@ public:
             auto rep = mech::stepEcologyAnimals(defs, hares, int64_t(sim.tick()), in, sim.rng());
             if (rep) {
                 for (auto& [id, a] : hares.animals) {
-                    if (v["hunt"] == id) continue;
-                    const Entity e = taiga::entityAt(st, key("e", int(id)));
+                    if (k.hunt == id) continue;
+                    const Entity e = slots.e[id];
                     if (!taiga::unitAlive(sim, e)) continue;
-                    Mover b = body(sim, e, st, int(id));
+                    Mover b = body(sim, e, int(id));
                     const bool flee = a.behavior == mech::EcologyBehavior::Flee;
                     Fixed pace = flee ? fx(241, 100) : (a.position == b.p ? Fixed{} : fx(46, 100));
                     V2 centre{};
@@ -212,21 +245,20 @@ public:
                     taiga::steer::move(ground, b, a.goal, pace, dt, fx(3, 10), fx(4));
                     if (b.swim || !ground.inside(b.p, fx(2))) { b.p = sim.world().get<Transform>(e).pos.xz(); b.yaw = taiga::steer::wrap(b.yaw + fx(22, 100)); a.goal = b.p; }
                     a.position = b.p;
-                    store(sim, e, st, int(id), b);
+                    store(sim, e, b);
                 }
-                storeState(st, "hares", hares);
             }
         }
 
         // ---- deer: herds-taming decides, Steer.h walks; migration moves the herd's home
         {
-            auto herd = loadState<mech::HerdState>(st, "herd");
+            auto& herd = res.herd;
             std::vector<mech::MemberFact> facts;
             auto& h = herd.herds[kHerd];
             std::vector<int64_t> members;
             for (int id = kHares + 1; id <= kHares + kDeer; ++id) {
-                const Entity e = taiga::entityAt(st, key("e", id));
-                if (!taiga::unitAlive(sim, e) || v["hunt"] == id) continue;
+                const Entity e = slots.e[id];
+                if (!taiga::unitAlive(sim, e) || k.hunt == id) continue;
                 members.push_back(id);
                 const auto& t = sim.world().get<Transform>(e);
                 mech::MemberFact f; f.id = id; f.position = t.pos;
@@ -248,8 +280,8 @@ public:
             if (auto rep = mech::stepHerds(herdConfig(rate), {}, herd, sim.tick(), facts, {})) {
                 for (const auto& s : rep->steer) {
                     const int id = int(s.animal);
-                    const Entity e = taiga::entityAt(st, key("e", id));
-                    Mover b = body(sim, e, st, id);
+                    const Entity e = slots.e[id];
+                    Mover b = body(sim, e, id);
                     V2 dir{s.direction.x, s.direction.z};
                     Fixed pace = s.fleeing ? fx(413, 100) * (migration ? fx(112, 100) : fx(1)) : s.speed * fx(274, 100);
                     V2 centre{};
@@ -261,45 +293,41 @@ public:
                     if (pace > Fixed{} && dir.lengthSq() > Fixed{}) taiga::steer::move(ground, b, b.p + dir * fx(3), pace, dt, Fixed{}, fx(4));
                     else taiga::steer::move(ground, b, b.p, Fixed{}, dt);
                     if (b.swim || !ground.inside(b.p, fx(2))) { b.p = sim.world().get<Transform>(e).pos.xz(); b.yaw = taiga::steer::wrap(b.yaw + fx(22, 100)); }
-                    store(sim, e, st, id, b);
+                    store(sim, e, b);
                 }
-                storeState(st, "herd", herd);
             }
         }
 
         scent(game, sim, st, bear);
         hunt(game, sim, st, ground, bear, now, dt, started, scarce);
-        v["bear"] = int64_t(bear.e.packed());
     }
 
     // kHookSpeed: the bear stands still through the whole catch (main.js zeroes the stick while p.hunt).
     uint32_t hooks() const override { return kHookSpeed; }
-    void unitSpeed(GameCore&, Simulation&, const NativeState& st, Entity e, Real&, Real& mul) const override {
-        const auto bear = st.values.find("bear"), hunt = st.values.find("hunt");
-        if (bear != st.values.end() && hunt != st.values.end() && hunt->second && Entity::fromPacked(uint64_t(bear->second)) == e) mul = Real{};
+    void unitSpeed(GameCore&, Simulation& sim, const NativeState&, Entity e, Real&, Real& mul) const override {
+        const auto* k = sim.world().tryGetConst<CatchComponent>(e);
+        if (k && k->hunt) mul = Real{};
     }
 
     // Presentation for scripts/view/taiga.lua: the catch in progress and where the bear looks.
     Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) const override {
-        const auto* store = sim.world().resourceConst<NativeStore>();
-        const auto ids = game.native().ids();
-        size_t index = 0;
-        while (index < ids.size() && ids[index] != "taiga_wildlife") ++index;
-        if (!store || index >= store->modules.size()) return Json();
-        const auto& v = store->modules[index].values;
-        auto num = [&](const char* k) { const auto it = v.find(k); return it == v.end() ? int64_t(0) : it->second; };
-        auto real = [&](const char* k) { return Json::number(Real(Fixed::fromRaw(num(k)))); };
+        const Entity bear = taiga::findBear(game, sim);
+        const auto* k = bear == kNullEntity ? nullptr : sim.world().tryGetConst<CatchComponent>(bear);
         Json out = Json::object();
-        if (v.count("bear")) out.set("bear", Json::string(std::to_string(num("bear"))));   // handle 0 is a valid entity
-        out.set("focus", real("focus"));
-        out.set("look", real("look"));
-        if (const int id = int(num("hunt"))) {
+        if (!k) return out;
+        auto real = [&](int64_t raw) { return Json::number(Real(Fixed::fromRaw(raw))); };
+        out.set("bear", Json::string(std::to_string(bear.packed())));   // handle 0 is a valid entity
+        out.set("focus", real(k->focus));
+        out.set("look", real(k->look));
+        if (const int id = int(k->hunt)) {
+            Slots slots(sim);
+            const Entity prey = id == kFish ? Entity::fromPacked(uint64_t(k->fishE)) : (id < kSlotsN ? slots.e[id] : kNullEntity);
             Json h = Json::object();
-            h.set("prey", Json::string(std::to_string(num(id == kFish ? "fishE" : key("e", id).c_str()))));
+            h.set("prey", Json::string(std::to_string(prey.packed())));
             h.set("fish", Json::fromBool(id == kFish));
-            if (id == kFish) h.set("depth", real("huntDepth"));
-            h.set("t", real("huntT"));
-            h.set("side", Json::number(int64_t(num("huntSide"))));
+            if (id == kFish) h.set("depth", real(k->huntDepth));
+            h.set("t", real(k->huntT));
+            h.set("side", Json::number(k->huntSide));
             h.set("deer", Json::fromBool(isDeer(id)));
             h.set("finish", Json::number(Real(id == kFish ? fx(182, 100) : isDeer(id) ? fx(216, 100) : fx(181, 100))));
             out.set("hunt", h);
@@ -327,51 +355,53 @@ private:
         }
         return false;
     }
-    static Mover body(Simulation& sim, Entity e, const NativeState& st, int id) {
+    static Mover body(Simulation& sim, Entity e, int id) {
         Mover b;
         const auto& t = sim.world().get<Transform>(e);
         b.p = {t.pos.x, t.pos.z}; b.y = t.pos.y; b.yaw = t.yaw;
-        b.phase = Fixed::fromRaw(st.values.count(key("phase", id)) ? st.values.at(key("phase", id)) : 0);
+        if (const auto* c = sim.world().tryGetConst<PreyComponent>(e)) b.phase = c->phase;
         b.size = isDeer(id) ? fx(15, 10) : fx(6, 10);
         return b;
     }
-    static void store(Simulation& sim, Entity e, NativeState& st, int id, const Mover& b) {
-        st.values[key("phase", id)] = b.phase.raw;
+    static void store(Simulation& sim, Entity e, const Mover& b) {
+        if (auto* c = sim.world().tryGet<PreyComponent>(e)) c->phase = b.phase;
         taiga::placeUnit(sim, e, b);
     }
 
     // wildlife.js catchAt() + advanceHunt() + huntPose(): grab inside the front cone, pull the prey to the paw on the
     // grab curve, turn it across the muzzle, feed at 0.48 s; the view (viewSnapshot) rolls it over and fades it out.
     // The bear stands still for the whole catch (main.js: no stick input while p.hunt), see unitSpeed().
-    static void hunt(GameCore& game, Simulation& sim, NativeState& st, const taiga::MapGround& ground, const Bear& bear,
+    static void hunt(GameCore& game, Simulation& sim, NativeState&, const taiga::MapGround& ground, const Bear& bear,
                      Fixed now, Fixed dt, bool started, bool scarce) {
-        auto& v = st.values;
+        auto& v = catchOf(sim, bear.e);
+        auto& res = *sim.world().resource<WildResource>();
+        Slots slots(sim);
         const Fixed size = bearSize(game, sim);
-        if (v["hunt"]) {
-            const int id = int(v["hunt"]);
-            const Fixed t = Fixed::fromRaw(v["huntT"]) + dt;
-            v["huntT"] = t.raw;
+        if (v.hunt) {
+            const int id = int(v.hunt);
+            const Fixed t = Fixed::fromRaw(v.huntT) + dt;
+            v.huntT = t.raw;
             const bool deer = isDeer(id), fish = id == kFish;
             const Fixed finish = fish ? fx(182, 100) : deer ? fx(216, 100) : fx(181, 100), wind = fish ? fx(59, 100) : fx(52, 100);
-            const Entity e = taiga::entityAt(st, fish ? "fishE" : key("e", id));
-            const Fixed yaw = Fixed::fromRaw(v["huntYaw"]);
-            if (!v["huntHit"]) {
+            const Entity e = fish ? Entity::fromPacked(uint64_t(v.fishE)) : slots.e[id];
+            const Fixed yaw = Fixed::fromRaw(v.huntYaw);
+            if (!v.huntHit) {
                 // The contact point follows the paw until the strike lands (t >= 0), then stays.
                 const Fixed reach = (deer ? fx(126, 100) : fx(111, 100)) * size;
-                const V2 point = bear.p + taiga::steer::forward(yaw) * reach + taiga::steer::right(yaw) * Fixed::fromRaw(v["huntOffset"]);
-                v["huntPX"] = point.x.raw; v["huntPZ"] = point.y.raw;
+                const V2 point = bear.p + taiga::steer::forward(yaw) * reach + taiga::steer::right(yaw) * Fixed::fromRaw(v.huntOffset);
+                v.huntPX = point.x.raw; v.huntPZ = point.y.raw;
                 if (fish) {
                     const double wx = taiga::toWorldX(point.x.toDouble()), wz = taiga::toWorldZ(point.y.toDouble());
                     auto* rt = taiga::runtime(sim);
-                    v["huntPY"] = taiga::real(taiga::geo::waterY(wx, wz, now.toDouble(), rt ? rt->world.surge : 0)).raw;
+                    v.huntPY = taiga::real(taiga::geo::waterY(wx, wz, now.toDouble(), rt ? rt->world.surge : 0)).raw;
                     // h.depth: how far the muzzle reaches down to the water (bear.js bite / lift)
-                    v["huntDepth"] = aiverse::fxClamp(((bear.y - Fixed::fromRaw(v["huntPY"])) / size + fx(68, 100)) * fx(178, 100), fx(9, 100), fx(1)).raw;
+                    v.huntDepth = aiverse::fxClamp(((bear.y - Fixed::fromRaw(v.huntPY)) / size + fx(68, 100)) * fx(178, 100), fx(9, 100), fx(1)).raw;
                 }
-                if (t >= Fixed{}) v["huntHit"] = 1;
+                if (t >= Fixed{}) v.huntHit = 1;
             }
             // wildlife.js eat(): refused (retried next tick) while a meal runs or the bear climbs
-            if (!v["huntFed"] && t >= fx(48, 100) && !taiga::bus::flag(game, sim, taiga::bus::kMeal) && !taiga::bus::flag(game, sim, taiga::bus::kClimb)) {
-                v["huntFed"] = 1;
+            if (!v.huntFed && t >= fx(48, 100) && !taiga::bus::flag(game, sim, taiga::bus::kMeal) && !taiga::bus::flag(game, sim, taiga::bus::kClimb)) {
+                v.huntFed = 1;
                 const Fixed yield = taiga::bus::get(game, sim, taiga::bus::kYield);
                 const Fixed before = taiga::bus::get(game, sim, taiga::bus::kFood);
                 auto notice = [&](const char* name, Fixed gain) {   // state.notice for 2.55 s: the satiety actually gained
@@ -383,7 +413,7 @@ private:
                     const Fixed gain = (base > Fixed{} ? base : fx(26)) * (yield > Fixed{} ? yield : fx(1));
                     taiga::bus::add(game, sim, taiga::bus::kFoodAdd, gain);
                     notice("Лосось", gain);
-                    game.setVar(sim, taiga::bus::kFishCaught, Fixed::fromInt(v["fishE"] + 1));
+                    game.setVar(sim, taiga::bus::kFishCaught, Fixed::fromInt(v.fishE + 1));
                     sim.emit({kEvNative, 1, bear.e, e, 3, Vec3{bear.p.x, bear.y, bear.p.y}});   // 3 salmon caught
                 } else {
                 const Fixed amount = (deer ? fx(46) : fx(29)) * (yield > Fixed{} ? yield : fx(1)) * (scarce ? fx(72, 100) : fx(1));
@@ -394,16 +424,15 @@ private:
                 }
             }
             if (t >= finish && fish) {   // stage 2 hides the salmon and starts its 17 s cooldown
-                v["hunt"] = 0; v["fishE"] = int64_t(kNullEntity.packed());
+                v.hunt = 0; v.fishE = int64_t(kNullEntity.packed());
                 game.setVar(sim, taiga::bus::kFishHunt, Fixed{});
                 game.setVar(sim, taiga::bus::kHunting, Fixed{});
                 return;
             }
             if (t >= finish) {
                 taiga::removeUnit(sim, e);
-                v[key("e", id)] = int64_t(kNullEntity.packed());
-                v[key("cool", id)] = (now + fx(31)).raw;
-                v["hunt"] = 0;
+                res.cool[id] = (now + fx(31)).raw;
+                v.hunt = 0;
                 game.setVar(sim, taiga::bus::kHunting, Fixed{});
                 return;
             }
@@ -411,23 +440,23 @@ private:
                 // grab = smooth(-wind, 0, t): from where the prey stood to the contact point, turning to
                 // bear yaw - side * (1.36 hare / 1.12 deer) rad.
                 const Fixed grab = taiga::steer::smooth(-wind, Fixed{}, t);
-                const V2 from{Fixed::fromRaw(v["huntSX"]), Fixed::fromRaw(v["huntSZ"])}, to{Fixed::fromRaw(v["huntPX"]), Fixed::fromRaw(v["huntPZ"])};
-                const Fixed rot = Fixed::fromRaw(v["huntRot"]), side = v["huntSide"] < 0 ? fx(-1) : fx(1);
+                const V2 from{Fixed::fromRaw(v.huntSX), Fixed::fromRaw(v.huntSZ)}, to{Fixed::fromRaw(v.huntPX), Fixed::fromRaw(v.huntPZ)};
+                const Fixed rot = Fixed::fromRaw(v.huntRot), side = v.huntSide < 0 ? fx(-1) : fx(1);
                 const Fixed goal = yaw - side * taiga::steer::rad(fish ? 910 : deer ? 1120 : 1360);
                 if (fish) {
                     // the salmon slides from its water line to the contact point (waterY) and sinks .088 m with the grab
                     auto& tr = sim.world().get<Transform>(e);
                     const V2 q = from + (to - from) * grab;
-                    const Fixed y0 = Fixed::fromRaw(v["huntSY"]), y1 = Fixed::fromRaw(v["huntPY"]);
+                    const Fixed y0 = Fixed::fromRaw(v.huntSY), y1 = Fixed::fromRaw(v.huntPY);
                     tr.prevPos = tr.pos;
                     tr.pos = Vec3{q.x, y0 + (y1 - y0) * grab - fx(88, 1000) * grab, q.y};
                     tr.yaw = taiga::steer::wrap(rot + taiga::steer::turn(rot, goal) * grab);
                 } else {
-                Mover b = body(sim, e, st, id);
+                Mover b = body(sim, e, id);
                 b.p = from + (to - from) * grab;
                 b.y = ground.height(b.p);
                 b.yaw = taiga::steer::wrap(rot + taiga::steer::turn(rot, goal) * grab);
-                store(sim, e, st, id, b);
+                store(sim, e, b);
                 }
             }
             return;
@@ -444,7 +473,7 @@ private:
         const Fixed skill = fx(1) + fx(6, 100) * taiga::bus::get(game, sim, taiga::bus::kSkillHunting);
         int best = 0; Fixed bestFront = fx(1000), bestSide{};
         for (int id = 1; id <= kHares + kDeer; ++id) {
-            const Entity e = taiga::entityAt(st, key("e", id));
+            const Entity e = slots.e[id];
             if (!taiga::unitAlive(sim, e)) continue;
             const auto& t = sim.world().get<Transform>(e);
             const V2 d = V2{t.pos.x, t.pos.z} - bear.p;
@@ -488,27 +517,30 @@ private:
             }
         }
         const Fixed k = taiga::steer::blend(fx(8), dt);
-        v["focus"] = taiga::steer::damp(Fixed::fromRaw(v["focus"]), focus, fx(8), dt).raw;
-        v["look"] = (Fixed::fromRaw(v["look"]) + (look - Fixed::fromRaw(v["look"])) * k).raw;
+        v.focus = taiga::steer::damp(Fixed::fromRaw(v.focus), focus, fx(8), dt).raw;
+        v.look = (Fixed::fromRaw(v.look) + (look - Fixed::fromRaw(v.look)) * k).raw;
         if (!best) return;
-        const Entity e = best == kFish ? bestFish : taiga::entityAt(st, key("e", best));
+        const Entity e = best == kFish ? bestFish : slots.e[best];
         const auto& t = sim.world().get<Transform>(e);
-        v["hunt"] = best;
-        v["huntT"] = (best == kFish ? -fx(59, 100) : -fx(52, 100)).raw;   // wind-up before contact
+        v.hunt = best;
+        v.huntT = (best == kFish ? -fx(59, 100) : -fx(52, 100)).raw;   // wind-up before contact
         if (best == kFish) {
-            v["fishE"] = int64_t(e.packed()); v["huntSY"] = t.pos.y.raw; v["huntPY"] = t.pos.y.raw;
+            v.fishE = int64_t(e.packed()); v.huntSY = t.pos.y.raw; v.huntPY = t.pos.y.raw;
             game.setVar(sim, taiga::bus::kFishHunt, Fixed::fromInt(int64_t(e.packed()) + 1));
         }
-        v["huntFed"] = 0; v["huntHit"] = 0;
-        v["huntSide"] = bestSide < Fixed{} ? -1 : 1;
-        v["huntOffset"] = aiverse::fxClamp(bestSide, fx(-31, 100), fx(31, 100)).raw;
-        v["huntSX"] = t.pos.x.raw; v["huntSZ"] = t.pos.z.raw; v["huntRot"] = t.yaw.raw;
-        v["huntYaw"] = bear.yaw.raw;
+        v.huntFed = 0; v.huntHit = 0;
+        v.huntSide = bestSide < Fixed{} ? -1 : 1;
+        v.huntOffset = aiverse::fxClamp(bestSide, fx(-31, 100), fx(31, 100)).raw;
+        v.huntSX = t.pos.x.raw; v.huntSZ = t.pos.z.raw; v.huntRot = t.yaw.raw;
+        v.huntYaw = bear.yaw.raw;
         game.setVar(sim, taiga::bus::kHunting, fx(1));
     }
 
     // wildlife.js state.scent: the nearest visible salmon (stage 2 publishes it) or game animal within the nose.
-    static void scent(GameCore& game, Simulation& sim, NativeState& st, const Bear& bear) {
+    static void scent(GameCore& game, Simulation& sim, NativeState&, const Bear& bear) {
+        Slots slots(sim);
+        const auto* kc = sim.world().tryGetConst<CatchComponent>(bear.e);
+        const int64_t hunting = kc ? kc->hunt : 0;
         Fixed nose = fx(15) + fx(4) * taiga::bus::get(game, sim, taiga::bus::kSkillScent);
         int kind = 0; V2 at{};
         if (taiga::bus::flag(game, sim, taiga::bus::kFishNear)) {
@@ -517,8 +549,8 @@ private:
             if (d < nose) { nose = d; kind = 3; at = q; }
         }
         for (int id = 1; id <= kHares + kDeer; ++id) {
-            const Entity e = taiga::entityAt(st, key("e", id));
-            if (!taiga::unitAlive(sim, e) || st.values["hunt"] == id) continue;
+            const Entity e = slots.e[id];
+            if (!taiga::unitAlive(sim, e) || hunting == id) continue;
             const auto& t = sim.world().get<Transform>(e);
             const V2 q{t.pos.x, t.pos.z};
             const Fixed d = taiga::steer::dist(q, bear.p);
