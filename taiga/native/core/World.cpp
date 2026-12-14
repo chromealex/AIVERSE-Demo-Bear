@@ -288,9 +288,13 @@ const World::Patch& World::patch(int i, int j, bool far) {
     return *slot;
 }
 
+Block World::makeStump(const Block& tree) {
+    Block stump;
+    stump.kind = Kind::Stump; stump.x = tree.x; stump.z = tree.z; stump.y = tree.y; stump.r = tree.r; stump.h = kSplitHeight;
+    return stump;
+}
 void World::breakTree(Flex& f, const Block& tree) {
-    auto stump = std::make_unique<Block>();
-    stump->kind = Kind::Stump; stump->x = tree.x; stump->z = tree.z; stump->y = tree.y; stump->r = tree.r; stump->h = kSplitHeight;
+    auto stump = std::make_unique<Block>(makeStump(tree));
     f.stump = stump.get();
     if (hooks.broken) hooks.broken(tree, *stump);
     broken_[{tree.x, tree.z}] = std::move(stump);
@@ -322,13 +326,16 @@ std::vector<Block> World::fallen() const {
     for (const auto& b : fallen_) out.push_back(*b);
     return out;
 }
-void World::landTree(Flex& f) {
-    const double x = f.x, z = f.z, dx = f.dx, dz = f.dz, r = f.width, h = f.h;
+Block World::makeFallen(double x, double z, double dx, double dz, double r, double h) {
     const double length = h - .23 - kSplitHeight, half = length * .5;
-    auto log = std::make_unique<Block>();
-    log->kind = Kind::Log; log->x = x + dx * (half + .48); log->z = z + dz * (half + .48); log->dx = dx; log->dz = dz; log->half = half;
-    log->r = r; log->y = ground(x, z); log->h = 2 * r; log->fallen = true;
-    log->baseX = x; log->baseZ = z; log->length = length;
+    Block log;
+    log.kind = Kind::Log; log.x = x + dx * (half + .48); log.z = z + dz * (half + .48); log.dx = dx; log.dz = dz; log.half = half;
+    log.r = r; log.y = ground(x, z); log.h = 2 * r; log.fallen = true;
+    log.baseX = x; log.baseZ = z; log.length = length;
+    return log;
+}
+void World::landTree(Flex& f) {
+    auto log = std::make_unique<Block>(makeFallen(f.x, f.z, f.dx, f.dz, f.width, f.h));
     f.log = log.get();
     if (hooks.landed) hooks.landed(*log);
     insertFallen(std::move(log));

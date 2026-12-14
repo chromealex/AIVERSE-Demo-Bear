@@ -7,7 +7,7 @@
 // Objects: the seeded patches are the generator of the forest (like a map file). In the game each generated tree, rock
 // and log becomes an ECS entity (taiga_core, Hooks::spawned) and the entities are the authority: breaking a tree and
 // landing it are entity changes (Hooks::broken / landed), and after a load the obstacle index is rebuilt from the
-// entities (adoptStump / adoptFallen). The obstacle index here (patches, bins) is derived lookup data for the bear's
+// generator and the entities (adoptStump / adoptFallen, makeStump / makeFallen give the exact blocks). The obstacle index here (patches, bins) is derived lookup data for the bear's
 // collision in docs/world.js order, never saved.
 #pragma once
 #include <algorithm>
@@ -145,6 +145,9 @@ public:
         std::function<void(Block& log)> landed;
     } hooks;
     // Rebuild from the entities after a load, in this order: stumps (any order), fallen logs in landing order.
+    // The stump a broken tree leaves and the log a felled trunk becomes (from the tree at x, z falling along dx, dz).
+    static Block makeStump(const Block& tree);
+    Block makeFallen(double x, double z, double dx, double dz, double r, double h);
     void adoptStump(const Block& stump);
     void adoptFallen(const Block& log);
     // Every stump and fallen log, for a rebuild (tests do what a save / load of the entities does).
