@@ -614,6 +614,7 @@ private:
         set(bus::kStarted, v[k::started]);
         set(bus::kLost, v[k::lost]);
         setMilli(bus::kFoodOverflow, v[k::overflow]);
+        c.game.setVar(c.sim, bus::kMeal, ratio(std::max<i64>(0, v[k::mealUntil] - c.tick), c.rate));
         const bool atDen = v[k::home] && hypotMm(v[k::workX] - c.x, v[k::workZ] - c.z) <= 2000;
         set(bus::kShelter, atDen);
         set(bus::kDen, v[k::placed]);
