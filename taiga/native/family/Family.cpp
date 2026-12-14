@@ -12,6 +12,8 @@
 #include "../wildlife/TaigaBus.h"
 #include "../wildlife/TaigaGround.h"
 #include "../core/TaigaWorld.h"
+#include "../core/Components.h"
+#include "engine/game/GameState.h"
 #include "engine/game/Script.h"
 #include "engine/game/Native.h"
 #include <algorithm>
@@ -530,8 +532,8 @@ void progress(Ctx& c) {
         if (together(c) && l.cub[0].b.swim && l.cub[1].b.swim && c.p.swim) l.swim += c.dt;
         if (l.swim > fx(13, 10) && !l.swam) { l.swam = true; say(c, "Медвежата держатся на воде", true); }
         // The bear climbs a thick trunk (not a flexing sapling) with the cubs close: they climb it after her.
-        const auto* rt = taiga::runtime(c.sim);
-        const bool flex = rt && rt->bear.p.hasClimb && rt->bear.p.climb.hasFlex;
+        const auto* motion = c.sim.world().tryGetConst<taiga::BearMotion>(c.p.e);
+        const bool flex = motion && motion->ctl.p.hasClimb && motion->ctl.p.climb.hasFlex;
         if (l.following && var(c, taiga::bus::kClimb) == fx(1) && !flex && var(c, taiga::bus::kClimbRise) > fx(85, 100) && !l.climbed) {
             bool close = false;
             for (auto& a : l.cub) close |= a.active && dist(a, c.p.b.p) < fx(7);
@@ -560,23 +562,27 @@ void progress(Ctx& c) {
 void scanTrees(Ctx& c) {
     auto& v = *c.r;
     v.treeHas = false;
-    auto* rt = taiga::runtime(c.sim);
-    if (!rt) return;
+    const auto* gs = c.sim.world().resourceConst<aiverse::game::GameState>();
+    if (!gs) return;
     const double px = taiga::toWorldX(c.p.b.p.x.toDouble()), pz = taiga::toWorldZ(c.p.b.p.y.toDouble());
     const int i = int(std::floor(px / 16)), j = int(std::floor(pz / 16));
     double best = 1e18;
     const taiga::geo::Block* tree = nullptr;
-    for (int u = i - 1; u <= i + 1; ++u)
-        for (int w = j - 1; w <= j + 1; ++w)
-            for (const taiga::geo::Block* a : rt->world.patch(u, w).trees) {
-                const double d = std::hypot(a->x - px, a->z - pz);
-                if (a->width < .28 || d > best) continue;
-                bool used = false;
-                for (const auto& m : c.l.marks)
-                    used |= std::hypot(taiga::toWorldX(m.p.x.toDouble()) - a->x, taiga::toWorldZ(m.p.y.toDouble()) - a->z) < 4.5;
-                if (used) continue;
-                best = d; tree = a;
-            }
+    // the forest entities of the 3 x 3 patches (within 2 * 16 * sqrt 2 m of the bear)
+    gs->hash.query(Vec3{c.p.b.p.x, {}, c.p.b.p.y}, fx(46), [&](Entity e) {
+        const auto* o = c.sim.world().tryGetConst<taiga::Obstacle>(e);
+        const auto* u = c.sim.world().tryGetConst<aiverse::game::Unit>(e);
+        if (!o || !u || u->hp <= Real{} || o->shape.kind != taiga::geo::Kind::Tree) return;
+        const taiga::geo::Block* a = &o->shape;
+        const int u2 = int(std::floor(a->x / 16)), w2 = int(std::floor(a->z / 16));
+        if (u2 < i - 1 || u2 > i + 1 || w2 < j - 1 || w2 > j + 1) return;
+        const double d = std::hypot(a->x - px, a->z - pz);
+        if (a->width < .28 || d > best) return;
+        for (const auto& m : c.l.marks)
+            if (std::hypot(taiga::toWorldX(m.p.x.toDouble()) - a->x, taiga::toWorldZ(m.p.y.toDouble()) - a->z) < 4.5) return;
+        if (d == best && tree && (a->x > tree->x || (a->x == tree->x && a->z > tree->z))) return;   // stable tie order
+        best = d; tree = a;
+    });
     if (!tree) return;
     v.treeHas = true;
     v.tree = {taiga::real(taiga::toMapX(tree->x)), taiga::real(taiga::toMapZ(tree->z))};

@@ -1,10 +1,12 @@
-// steer::Ground over the Тайга world: the C++ port of docs/world.js that taiga_core owns (taiga::runtime(sim)->world):
-// footing heights, river banks and floods, and the seeded trunks, rocks, logs and stumps around a point. The world
-// works in original world metres; the modules and Transforms use map metres (TaigaWorld.h converts).
+// steer::Ground over the Тайга world: footing heights, river banks and floods from the terrain (taiga::terrain(sim)),
+// and the trunks, rocks, logs and stumps around a point from the forest entities (taiga::Obstacle components, found
+// through the engine's unit hash). Shapes are in original world metres; the modules and Transforms use map metres.
 #pragma once
 #include "Steer.h"
 #include "../core/TaigaWorld.h"
+#include "../core/Components.h"
 #include "engine/game/GameCore.h"
+#include "engine/game/GameState.h"
 #include "engine/game/Native.h"
 #include <string>
 
@@ -20,20 +22,25 @@ inline void buildGround(const aiverse::Json& map, aiverse::game::NativeState& st
 class MapGround final : public steer::Ground {
 public:
     MapGround(aiverse::game::GameCore& game, aiverse::Simulation& sim, const aiverse::game::NativeState& state)
-        : game_(game), sim_(sim), rt_(runtime(sim)), w_(int(state.values.at("gWidth"))), h_(int(state.values.at("gHeight"))) {}
+        : game_(game), sim_(sim), rt_(terrain(sim)), w_(int(state.values.at("gWidth"))), h_(int(state.values.at("gHeight"))) {}
     steer::Fixed height(steer::V2 p) const override {
         if (!rt_) return game_.groundHeight(sim_, aiverse::Vec3{p.x, {}, p.y});
-        return real(rt_->world.footing(wx(p), wz(p)));
+        return real(rt_->footing(wx(p), wz(p)));
     }
     // dynasty.js: water is bankDistance < .5 or a flooded bank; off the map counts as impassable water.
     bool wet(steer::V2 p) const override {
         if (!inside(p, steer::Fixed{})) return true;
         if (!rt_) return false;
-        return geo::bankDistance(wx(p), wz(p)) < .5 || rt_->world.flooded(wx(p), wz(p));
+        return geo::bankDistance(wx(p), wz(p)) < .5 || rt_->flooded(wx(p), wz(p));
     }
     void near(steer::V2 p, std::vector<steer::Circle>& out) const override {
-        if (!rt_) return;
-        for (const geo::Block* b : rt_->world.near(wx(p), wz(p))) {
+        const auto* gs = sim_.world().resourceConst<aiverse::game::GameState>();
+        if (!gs) return;
+        gs->hash.query(aiverse::Vec3{p.x, {}, p.y}, steer::Fixed::fromInt(4), [&](aiverse::Entity e) {
+            const auto* o = sim_.world().tryGetConst<Obstacle>(e);
+            const auto* u = sim_.world().tryGetConst<aiverse::game::Unit>(e);
+            if (!o || !u || u->hp <= aiverse::Real{}) return;
+            const geo::Block* b = &o->shape;
             const steer::V2 at{real(toMapX(b->x)), real(toMapZ(b->z))};
             if (b->kind == geo::Kind::Log) {
                 // a capsule along (dx, dz): circles one radius apart (low: animals step over logs)
@@ -42,12 +49,12 @@ public:
                     const double f = b->half * k / n;
                     out.push_back({{real(toMapX(b->x + b->dx * f)), real(toMapZ(b->z + b->dz * f))}, real(b->r), true});
                 }
-                continue;
+                return;
             }
             steer::Circle c{at, real(b->r), b->kind == geo::Kind::Stump};
             if (b->kind == geo::Kind::Tree) { c.tree = true; c.width = real(b->width); }
             out.push_back(c);
-        }
+        });
     }
     bool inside(steer::V2 p, steer::Fixed margin) const {
         return p.x > margin && p.y > margin && p.x < steer::Fixed::fromInt(w_) - margin && p.y < steer::Fixed::fromInt(h_) - margin;
@@ -58,7 +65,7 @@ private:
     static double wz(steer::V2 p) { return toWorldZ(p.y.toDouble()); }
     aiverse::game::GameCore& game_;
     aiverse::Simulation& sim_;
-    Runtime* rt_;
+    geo::World* rt_;
     int w_, h_;
 };
 

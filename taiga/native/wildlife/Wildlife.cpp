@@ -429,8 +429,8 @@ private:
                 v.huntPX = point.x.raw; v.huntPZ = point.y.raw;
                 if (fish) {
                     const double wx = taiga::toWorldX(point.x.toDouble()), wz = taiga::toWorldZ(point.y.toDouble());
-                    auto* rt = taiga::runtime(sim);
-                    v.huntPY = taiga::real(taiga::geo::waterY(wx, wz, now.toDouble(), rt ? rt->world.surge : 0)).raw;
+                    auto* rt = taiga::terrain(sim);
+                    v.huntPY = taiga::real(taiga::geo::waterY(wx, wz, now.toDouble(), rt ? rt->surge : 0)).raw;
                     // h.depth: how far the muzzle reaches down to the water (bear.js bite / lift)
                     v.huntDepth = aiverse::fxClamp(((bear.y - Fixed::fromRaw(v.huntPY)) / size + fx(68, 100)) * fx(178, 100), fx(9, 100), fx(1)).raw;
                 }
@@ -533,11 +533,12 @@ private:
             const Fixed fishCount = taiga::bus::get(game, sim, taiga::bus::kFish);
             const bool fullFish = !taiga::bus::flag(game, sim, taiga::bus::kSharing) && !taiga::bus::flag(game, sim, taiga::bus::kTripFish) &&
                                   food > fx(85) && fishCount > Fixed{};
-            auto* rt = taiga::runtime(sim);
+            auto* rt = taiga::terrain(sim);
             const double bx = taiga::toWorldX(bear.p.x.toDouble()), bz = taiga::toWorldZ(bear.p.y.toDouble());
-            const bool shore = !rt || taiga::geo::bankDistance(bx, bz) <= .94 || rt->world.flooded(bx, bz);
+            const bool shore = !rt || taiga::geo::bankDistance(bx, bz) <= .94 || rt->flooded(bx, bz);
             for (const Entity e : game.unitsOf(sim, 0, type)) {
                 if (fullFish || !taiga::unitAlive(sim, e)) continue;
+                if (sim.world().get<Unit>(e).flags & kUnitHidden) continue;   // stage 2 hides fish under ice, on cooldown, far away
                 const auto& t = sim.world().get<Transform>(e);
                 const V2 d = V2{t.pos.x, t.pos.z} - bear.p;
                 const Fixed front = d.dot(f), side = d.dot(r);
@@ -548,7 +549,7 @@ private:
                 }
                 if (front < fx(19, 100) || front > fx(183, 100) || aiverse::fxAbs(side) > fx(76, 100) * skill) continue;
                 if (aiverse::fxAbs(t.pos.y - bear.y) > fx(101, 100) || !shore) continue;
-                if (rt && rt->world.ice(bx + d.x.toDouble() * .7, bz + d.y.toDouble() * .7) > .24) continue;
+                if (rt && rt->ice(bx + d.x.toDouble() * .7, bz + d.y.toDouble() * .7) > .24) continue;
                 if (!taiga::steer::lineClear(ground, bear.p, bear.p + d * fx(7, 10), fx(3, 100), 3)) continue;
                 if (front < bestFront) { bestFront = front; best = kFish; bestSide = side; bestFish = e; }
             }
