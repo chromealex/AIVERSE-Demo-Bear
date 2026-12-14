@@ -498,6 +498,92 @@ double boom(World& world, double ax, double ay, double az, double bx, double by,
     return length;
 }
 
+namespace {
+struct Out {
+    std::vector<double> v;
+    template <class T> void operator()(T x) { v.push_back(double(x)); }
+    void ref(const Block* b) { if (!b) v.insert(v.end(), {-1, 0, 0}); else v.insert(v.end(), {double(int(b->kind)), b->x, b->z}); }
+};
+struct In {
+    World& world; const std::vector<double>& v; size_t i = 0; bool ok = true;
+    double next() { if (i >= v.size()) { ok = false; return 0; } return v[i++]; }
+    template <class T> void operator()(T& x) { x = T(next()); }
+    void ref(const Block*& b) {
+        const double k = next(), x = next(), z = next();
+        if (k < 0) { b = nullptr; return; }
+        b = world.find(Kind(int(k)), x, z);
+        if (!b) ok = false;
+    }
+    void ref(Block*& b) { const Block* c = nullptr; ref(c); b = const_cast<Block*>(c); }
+};
+// One field list for both directions.
+template <class A, class P, class C, class B>
+void fields(A& a, P& p, C& c, B&& by) {
+    a(p.x); a(p.z); a(p.y); a(p.yaw); a(p.speed); a(p.turn); a(p.clock); a(p.phase); a(p.impact); a(p.force); a(p.side); a(p.front);
+    auto kind = int(p.kind); a(kind); p.kind = Kind(kind);
+    a(p.hit); a(p.recoil); a(p.gait); a(p.drive); a(p.steer); a(p.travel); a(p.hitCount); a(p.tilt); a(p.run); a(p.stride);
+    a(p.land); a(p.landings); a(p.snaps); a(p.crashes); a(p.assist); a(p.hitX); a(p.hitY); a(p.hitZ); a(p.hasClimb); a(p.endedClimb);
+    if (p.hasClimb) {
+        a(c.tree); a(c.jump); a.ref(c.ob);
+        a(c.x); a(c.z); a(c.dx); a(c.dz); a(c.D); a(c.radius); a(c.exit); a(c.yaw); a(c.startYaw); a(c.stand); a(c.rushing);
+        auto stage = int(c.stage); a(stage); c.stage = Stage(stage);
+        a(c.elapsed); a(c.d); a(c.bodyLift); a(c.direction);
+        auto lanes = int(c.lanes.size()); a(lanes); c.lanes.resize(size_t(std::max(0, std::min(lanes, 16))));
+        for (auto& l : c.lanes) {
+            a(l.front); a(l.side); a(l.off);
+            auto n = int(l.stops.size()); a(n); l.stops.resize(size_t(std::max(0, std::min(n, 64))));
+            for (auto& d : l.stops) a(d);
+        }
+        a(c.load); a(c.start); a(c.end); a(c.origin); a(c.height); a(c.duration); a(c.speed); a(c.phase); a(c.t); a(c.weight); a(c.lift);
+        a(c.hasFlex);
+        auto& f = c.flex;
+        a(f.x); a(f.y); a(f.z); a(f.dx); a(f.dz); a(f.width); a(f.h); a(f.bend); a(f.turn); a(f.settle); a(f.threshold); a(f.time);
+        a(f.initial); a(f.cracked); a(f.down); a(f.done); a.ref(f.tree); a.ref(f.stump); a.ref(f.log);
+        a(c.startX); a(c.startZ); a(c.base); a(c.climbHeight); a(c.grip); a(c.bark); a(c.rise); a(c.progress);
+        a(c.release.x); a(c.release.y); a(c.release.z); a(c.release.angle); a(c.dropTime); a(c.fall); a(c.landed);
+    }
+    by(a);
+}
+}  // namespace
+
+std::vector<double> Controller::save() const {
+    Out o;
+    Pose p = this->p; Climb c = this->p.climb;
+    auto self = *this;
+    fields(o, p, c, [&](Out& a) {
+        a.ref(self.lastTree_); a(self.retreat_); a(self.stalled_); a.ref(self.lastContact_); a(self.contactTime_); a(self.cooldown_);
+        a(self.scanAt_); a(self.impulseX_); a(self.impulseZ_); a(self.hasBypass_);
+        if (self.hasBypass_) {
+            const auto& b = self.bypass_;
+            a(b.heading); a(b.sign); a(int(b.waypoints.size()));
+            for (const auto& w : b.waypoints) { a(w.x); a(w.z); }
+            a.ref(b.block); a(b.escape); a(b.check); a(b.x); a(b.z);
+        }
+    });
+    return std::move(o.v);
+}
+
+bool Controller::load(World& world, const std::vector<double>& data) {
+    In in{world, data};
+    Controller next = *this;
+    Pose& p = next.p; Climb c;
+    fields(in, p, c, [&](In& a) {
+        a.ref(next.lastTree_); a(next.retreat_); a(next.stalled_); a.ref(next.lastContact_); a(next.contactTime_); a(next.cooldown_);
+        a(next.scanAt_); a(next.impulseX_); a(next.impulseZ_); a(next.hasBypass_);
+        if (next.hasBypass_) {
+            auto& b = next.bypass_;
+            a(b.heading); a(b.sign);
+            int n = 0; a(n); b.waypoints.resize(size_t(std::max(0, std::min(n, 4096))));
+            for (auto& w : b.waypoints) { a(w.x); a(w.z); }
+            a.ref(b.block); a(b.escape); a(b.check); a(b.x); a(b.z);
+        }
+    });
+    if (!in.ok || in.i != data.size()) return false;
+    p.climb = p.hasClimb ? std::move(c) : Climb{};
+    *this = std::move(next);
+    return true;
+}
+
 void Controller::step(World& world, double dt, const Input& input) {
     const int n = max(1, int(std::ceil(dt * 90)));
     for (int j = 0; j < n; j++) tick(world, dt / n, input);

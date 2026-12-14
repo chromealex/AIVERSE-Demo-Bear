@@ -41,9 +41,9 @@ inline constexpr const char* kVarSnaps = "taiga_snaps";        // thin trees bro
 // ---- read by taiga_core (written by other modules)
 inline constexpr const char* kVarHunting = "taiga_hunting";    // 1: input frozen (stage 3)
 inline constexpr const char* kVarGesture = "taiga_gesture";    // 1: input frozen (gestures)
-inline constexpr const char* kVarBusy = "taiga_busy";          // 1: input frozen (stage 4: a build job holds the bear)
-inline constexpr const char* kVarPlanning = "taiga_planning";  // 1: the controller is not stepped (stage 4 planning panel)
 inline constexpr const char* kVarMeal = "taiga_meal";          // > 0.32: input frozen (eating, stage 2)
+inline constexpr const char* kVarBusy = "taiga_busy";          // 1: input frozen (a building job runs, stage 4)
+inline constexpr const char* kVarPlanning = "taiga_planning";  // 1: the bear is not updated (planning panel open, stage 4)
 inline constexpr const char* kVarWorking = "taiga_working";    // 1: p.working (digging / building)
 inline constexpr const char* kVarSignal = "taiga_signal";      // 1: p.signal (calling the cubs)
 inline constexpr const char* kVarSurge = "taiga_surge";        // flood surge of the river, metres (stage 2)
@@ -53,11 +53,15 @@ inline constexpr const char* kVarOldAge = "taiga_old_age";     // p.oldAge 0..1:
 inline constexpr const char* kVarSwimming = "taiga_skill_swimming";   // p.swimming: skill level
 
 // The shared world. Held by an ECS resource (copies share it: the game is single-player, no rollback).
+// Other modules may write rt->bear.p (x / z / yaw / phase / aligning: building jobs) and rt->lastX / lastZ directly.
+// Saves: taiga_core keeps the controller and the world edits in its NativeState every tick and rebuilds the
+// Runtime from it after a load (stateTick differs from the state's "tick").
 struct Runtime {
     geo::World world;
     bear::Controller bear;
     bool placed = false;
     double lastX = 0, lastZ = 0;   // the Transform written last tick (map metres): other modules may push the bear
+    int64_t stateTick = -1;        // the tick this runtime last wrote into the NativeState
 };
 struct RuntimeHandle { std::shared_ptr<Runtime> rt; };
 inline Runtime* runtime(aiverse::Simulation& sim) {

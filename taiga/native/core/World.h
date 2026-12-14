@@ -129,6 +129,12 @@ public:
     const DenSite* den() const { return den_ ? &denSite_ : nullptr; }
     template <class F> void eachFallen(F&& f) const { for (auto& b : fallen_) f(*b); }
     template <class F> void eachStump(F&& f) const { for (auto& [k, b] : broken_) f(*b); }
+    // Saves: every breakTree / landTree in order (1, tree x, z | 2, x, z, dx, dz, width, h); replay() rebuilds the
+    // stumps and fallen trees of a fresh world from it.
+    const std::vector<double>& edits() const { return edits_; }
+    void replay(const std::vector<double>& log);
+    // The block of this kind exactly at (x, z) among near(x, z) (stumps, fallen trees, structures included), or null.
+    const Block* find(Kind kind, double x, double z);
 
 private:
     struct Surface { std::vector<float> heights; std::vector<float> snow; bool snowReady = false; };
@@ -144,6 +150,7 @@ private:
     std::vector<std::unique_ptr<Block>> structures_, cliffs_;
     std::unique_ptr<Block> den_;
     DenSite denSite_;
+    std::vector<double> edits_;
 };
 
 double topOf(World& world, const Block& ob, double x, double z);
