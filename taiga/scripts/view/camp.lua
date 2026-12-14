@@ -167,7 +167,7 @@ ui.on("cmd", function(a) view.send(a[1], {[a[2]] = a[3]}) end)
 ui.on("aim_down", function(a) drag = true; aimAt(a[1], a[2]) end)
 ui.on("aim_move", function(a) if drag then aimAt(a[1], a[2]) end end)
 ui.on("aim_up", function() drag = false end)
-ui.on("confirm", function()
+local function confirmPlan()
     local c = view.native_snapshot("taiga_construction")
     local p = c and c.plan
     if not (p and p.open and p.enabled) then return end
@@ -177,7 +177,8 @@ ui.on("confirm", function()
     else
         view.send("plan_confirm", {})
     end
-end)
+end
+ui.on("confirm", confirmPlan)
 
 -- ---------------------------------------------------------------- field book
 local titles = {family = "Медвежий род", trips = "Карта угодий", skills = "Навыки медведя"}
@@ -290,13 +291,13 @@ local function enterTown()
 end
 ui.on("town", enterTown)
 ui.on("town_exit", exitTown)
-ui.on("town_key", function(a)
-    local k = a[1]
+local function townKey(k)
     if k == "left" then townAngle = townAngle + math.pi / 6
     elseif k == "right" then townAngle = townAngle - math.pi / 6
     elseif k == "in" then townZoom = math.max(0.58, townZoom - 0.14)
     elseif k == "out" then townZoom = math.min(1.6, townZoom + 0.14) end
-end)
+end
+ui.on("town_key", function(a) townKey(a[1]) end)
 
 local function townView(c)
     if not townOpen then return end
@@ -312,6 +313,35 @@ local function townView(c)
     view.set_camera({x = c.villageAt.x, z = c.villageAt.z, pitch = math.deg(math.atan(0.77, 0.64)),
                      yaw = math.deg(math.atan(-dx, -dz)), zoom = math.max(14.5, 15 * aspect) * townZoom})
 end
+
+-- ---------------------------------------------------------------- keys (docs/main.js keydown)
+-- The topDown buttons carry G / V / J / N into the match as hero abilities; the keys below are presentation keys
+-- of the original: the planning panel (construction.js key), the camp overview (townKey) and X / M / Space / P.
+local planKinds = {Num1 = 0, Num2 = 1, Num3 = 2, Num4 = 3, Num5 = 4, Num6 = 5, Num7 = 6}
+local nudges = {W = 0, Up = 0, S = 1, Down = 1, A = 2, Left = 2, D = 3, Right = 3}
+local townKeys = {Q = "left", Left = "left", E = "right", Right = "right", Equal = "in", Minus = "out"}
+ui.on("keydown", function(e)
+    local k = e.key
+    if e.ctrl or e.alt or e.super then return false end
+    if townOpen then
+        if k == "M" or k == "V" then exitTown()
+        elseif townKeys[k] then townKey(townKeys[k]) end
+        return k ~= "Tab"
+    end
+    if planOpen then
+        if k == "V" or k == "B" then view.send("plan_close", {})
+        elseif k == "Q" or k == "E" then view.send("plan_turn", {dir = k == "Q" and 1 or -1})
+        elseif k == "Enter" or k == "Space" then confirmPlan()
+        elseif planKinds[k] then view.send("plan_kind", {kind = planKinds[k]})
+        elseif nudges[k] then view.send("plan_nudge", {dir = nudges[k]}) end
+        return k ~= "Tab"
+    end
+    if bookOpen then return false end
+    if k == "X" then bookPage = "trips"; openBook(true) return true end
+    if k == "M" then enterTown() return true end
+    if k == "Space" or k == "P" then view.ui_call("game.pause") return true end
+    return false
+end)
 
 -- ---------------------------------------------------------------- the three.js save (once, into an empty camp)
 local legacyQueue, legacyState = nil, "wait"

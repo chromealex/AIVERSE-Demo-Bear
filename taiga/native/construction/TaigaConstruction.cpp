@@ -86,6 +86,11 @@ public:
             } else if (def.id == "plan_close") b::close(s);
             else if (def.id == "plan_kind") b::choose(q, me, s, d, int(arg("kind", 1)));
             else if (def.id == "plan_turn") b::rotate(s, arg("dir", 1) < 0 ? -1 : 1);
+            else if (def.id == "plan_nudge") {   // construction.js key(): W S A D = forward, back, left, right 0.32 m
+                const int d = int(arg("dir", 0));
+                const Real u = d == 0 ? m::k(.32) : d == 1 ? -m::k(.32) : Real{}, w = d == 2 ? -m::k(.32) : d == 3 ? m::k(.32) : Real{};
+                b::nudge(me, s, u, w);
+            }
             else if (def.id == "plan_aim") {
                 const int at = scriptArgIndex(def, "at");
                 if (at < 0 || size_t(at + 1) >= cmd.args.size()) return false;
@@ -159,7 +164,7 @@ public:
             if (vo.lotsChanged) out.sitesChanged = true;
         }
 
-        // Planning (construction.js): the bear stands still, the stick moves the aim, fire (Space) confirms.
+        // Planning (construction.js): the bear stands still.
         if (planKey) {
             if (s.plan) b::close(s);
             else if (const auto why = b::open(query(game, sim, frame), *bear, s, den(game, sim), busy(game, sim)); !why.empty()) out.messages.push_back(why);
@@ -169,23 +174,22 @@ public:
             if (busy(game, sim)) b::close(s);
         }
         if (s.plan) {
+            // main.js does not update the bear while planning (taiga_core skips its step: taiga_planning).
+            // Keys come from the view script (Q / E, Space / Enter, 1-7, WASD / arrows: plan_* commands); a
+            // gamepad stick moves the aim in the bear's frame (topDown.stick "screen": up = forward).
             const b::Bear me = pinned(state, *bear);
-            taiga::hero::place(game, sim, frame, hero, me.x, me.z, me.yaw, false);
             if (moving) {
-                const m::P dir = taiga::hero::stickDirection(in);
-                const Real step = m::k(2.4) * sim.dt();  // about 0.32 m per held key repeat of the original
-                const m::P to{s.aimX + dir.x * step, s.aimZ + dir.z * step};
-                if (m::range(to, {me.x, me.z}) <= m::k(6.75)) { s.aimX = to.x; s.aimZ = to.z; }
+                const Real a = aiverse::fromQ16(int64_t(in.moveAngle & 0xFFFF));
+                const Real mag = Real::fromRatio(in.moveMag, aiverse::direct_control::kMagMax);
+                const Real forward = -aiverse::fxCosTurns(a) * mag, turn = -aiverse::fxSinTurns(a) * mag;
+                const Real step = m::k(2.4) * sim.dt();
+                b::nudge(me, s, forward * step, -turn * step);
             }
-            const bool fire = in.fire, wasFire = v["fire"] != 0;
-            v["fire"] = fire;
-            if (fire && !wasFire) b::confirm(query(game, sim, frame), me, s, den(game, sim), out);
             bus::set(game, sim, taiga::kVarPlanning, s.plan ? 1_fx : Real{});
             bus::set(game, sim, taiga::kVarBusy, Real{});
             apply(game, sim, state, frame, s, out);
             return;
         }
-        v["fire"] = in.fire;
         // A job holds the bear where the job put it (building.js: p.speed = p.turn = 0).
         const bool held = s.job != b::Job::None;
         if (held) *bear = pinned(state, *bear);
@@ -517,15 +521,17 @@ private:
     // building.js refresh: finished buildings except beds are obstacles of the shared world (the bear collides with
     // them, world.near reports them). The world is derived data of taiga_core: re-sent whenever it or the lots change.
     static void syncStructures(Simulation& sim, const b::Settlement& s) {
-        auto* rt = taiga::runtime(sim);
-        if (!rt) return;
+        auto* handle = sim.world().resource<taiga::RuntimeHandle>();
+        if (!handle || !handle->rt) return;
+        taiga::Runtime* rt = handle->rt.get();
         uint64_t sig = 1469598103934665603ull;
         auto mix = [&](int64_t v) { sig = (sig ^ uint64_t(v)) * 1099511628211ull; };
         for (const auto& a : s.lots)
             if (a.progress >= 1_fx && a.kind != b::kBed) { mix(a.kind); mix(a.x.raw); mix(a.z.raw); mix(a.y.raw); mix(a.yaw.raw); }
-        static const void* sentTo = nullptr;
+        // taiga_core rebuilds its Runtime after a load: a new world without structures (weak_ptr: no address reuse)
+        static std::weak_ptr<taiga::Runtime> sentTo;
         static uint64_t sent = 0;
-        if (sentTo == rt && sent == sig) return;
+        if (sentTo.lock() == handle->rt && sent == sig) return;
         std::vector<taiga::geo::Block> list;
         for (const auto& a : s.lots) {
             if (a.progress < 1_fx || a.kind == b::kBed) continue;
@@ -539,7 +545,7 @@ private:
             list.push_back(std::move(o));
         }
         rt->world.setStructures(std::move(list));
-        sentTo = rt; sent = sig;
+        sentTo = handle->rt; sent = sig;
     }
     static void clear(Simulation& sim, std::vector<int64_t>& units) {
         for (const int64_t packed : units)

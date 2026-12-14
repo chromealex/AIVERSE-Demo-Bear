@@ -23,6 +23,7 @@ inline constexpr const char* kFlooded = "taiga_flooded";          // 0/1: the be
 inline constexpr const char* kShelter = "taiga_shelter";    // 0/1: the bear is at its finished den (bites x0.3)
 inline constexpr const char* kStarted = "taiga_started";    // 0/1: the bear has moved, the calendar runs
 inline constexpr const char* kLost = "taiga_lost";          // 0 playing, 1 starved, 2 winter came without a den
+inline constexpr const char* kMeal = "taiga_meal";                 // seconds of the current meal left (JS state.meal); no new catch while > 0
 inline constexpr const char* kFoodOverflow = "taiga_food_overflow";  // cumulative satiety eaten above 100 (JS s.overflow)
 inline constexpr const char* kDen = "taiga_den";            // 0/1: a den site is placed
 inline constexpr const char* kDenX = "taiga_den_x";         // the burrow, map metres (Transform frame)

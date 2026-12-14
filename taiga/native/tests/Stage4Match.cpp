@@ -2,6 +2,7 @@
 // orders a wall next to the bear, delivers and builds it, starts and cancels an expedition, and checks that a
 // serialized save restores the modules' state bit for bit. Build target taiga_stage4_match (native/CMakeLists.txt);
 // run: taiga_stage4_match <project dir>.
+#include <cmath>
 #include "../construction/Planning.h"
 #include "../journeys/Persist.h"
 #include "../core/TaigaWorld.h"
@@ -13,6 +14,7 @@
 #include "engine/game/DirectControl.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/sim/Simulation.h"
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -152,9 +154,7 @@ int main(int argc, char** argv) {
     CHECK(copy->deserialize(bytes, &why));
     if (!why.empty()) std::printf("restore: %s\n", why.c_str());
     for (int i = 0; i < 100; ++i) { sim.step(); copy->step(); }
-    // The whole-sim checksum also covers the bear, whose controller lives in taiga_core's runtime (not in saves
-    // yet: stage 1). Stage 4's own state must match exactly.
-    if (sim.checksum() != copy->checksum()) std::printf("note: sim checksums differ after restore (taiga_core runtime)\n");
+    CHECK(sim.checksum() == copy->checksum());
     auto& game2 = static_cast<game::GameCore&>(copy->module());
     CHECK(b::read(*moduleState(game2, *copy, "taiga_construction")).lots == b::read(*moduleState(game, sim, "taiga_construction")).lots);
     CHECK(moduleState(game2, *copy, "taiga_journeys")->values == moduleState(game, sim, "taiga_journeys")->values);
@@ -170,13 +170,23 @@ int main(int argc, char** argv) {
     auto plan = b::read(*moduleState(game, sim, "taiga_construction"));
     CHECK(plan.plan);
     const Vec3 still = bearPos();
-    const Real aimBefore = plan.aimX;
-    steer(sim, 16384, 1000);
-    for (int i = 0; i < 10; ++i) sim.step();
+    const double yaw = taiga::runtime(sim)->bear.p.yaw, fx = std::cos(yaw), fz = -std::sin(yaw);
+    auto along = [&](const b::Settlement& a, const b::Settlement& c) {   // aim shift along the bear's forward
+        return (c.aimX - a.aimX).toDouble() * fx + (c.aimZ - a.aimZ).toDouble() * fz;
+    };
+    steer(sim, 32768, 1000);   // screen stick up = forward
+    for (int i = 0; i < 6; ++i) sim.step();
     CHECK(fxAbs(bearPos().x - still.x) < Real::fromRatio(1, 100) && fxAbs(bearPos().z - still.z) < Real::fromRatio(1, 100));
-    plan = b::read(*moduleState(game, sim, "taiga_construction"));
-    CHECK(plan.aimX > aimBefore);   // +X stick moved the aim east
+    auto moved = b::read(*moduleState(game, sim, "taiga_construction"));
+    std::printf("stick moved the aim %.2f m ahead\n", along(plan, moved));
+    CHECK(along(plan, moved) > 0.3 || !moved.plan);
     steer(sim, 0, 0);
+    sim.step(); sim.step();
+    plan = b::read(*moduleState(game, sim, "taiga_construction"));
+    send(game, sim, "plan_nudge", {1});   // S: 0.32 m back
+    sim.step(); sim.step();
+    moved = b::read(*moduleState(game, sim, "taiga_construction"));
+    CHECK(std::abs(along(plan, moved) + 0.32) < 0.01);
     send(game, sim, "plan_kind", {int64_t(b::kPlanBed)});
     sim.step(); sim.step();
     Json view = game.native().viewSnapshot(game, sim, 1, "taiga_construction");

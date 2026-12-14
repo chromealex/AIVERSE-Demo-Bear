@@ -33,6 +33,7 @@
     "village_toggle": {"label": "Работы в лагере", "tip": "Остановить или возобновить работы семьи", "native": "taiga_construction", "card": false},
     "plan_close":   {"label": "Закрыть", "native": "taiga_construction", "card": false},
     "plan_kind":    {"label": "Постройка", "args": [{"name": "kind", "type": "int", "min": 0, "max": 6}], "native": "taiga_construction", "card": false},
+    "plan_nudge":   {"label": "Сдвинуть", "args": [{"name": "dir", "type": "int", "min": 0, "max": 3}], "native": "taiga_construction", "card": false},
     "plan_turn":    {"label": "Повернуть", "args": [{"name": "dir", "type": "int", "min": -1, "max": 1}], "native": "taiga_construction", "card": false},
     "plan_aim":     {"label": "Место", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction", "card": false},
     "plan_confirm": {"label": "В очередь", "native": "taiga_construction", "card": false},
