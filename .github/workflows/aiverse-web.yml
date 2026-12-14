@@ -45,6 +45,10 @@ jobs:
       - name: Smoke console (on failure)
         if: failure()
         run: tail -n 80 build/smoke/console.txt || true; grep -v DEP0169 build/browser-stderr.txt | tail -n 120 || true; nproc; grep -m1 'model name' /proc/cpuinfo || true
+      - name: Stack of the frozen page (on failure)
+        if: failure()
+        # Reloads the build, and once the page stops answering, prints the main thread's call stack (CDP Debugger.pause).
+        run: node tools/aiverse/smoke-hang.mjs build/aiverse-web 150 "map=0" 2>&1 | grep -v DEP0169 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
