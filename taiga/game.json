@@ -22,9 +22,9 @@
     "mouseAim": "off",
     "joystick": {"mode": "floating", "radius": 64, "deadzone": 0.12, "area": [0, 0.3, 0.5, 1], "center": [0.14, 0.78]},
     "aimStick": {"enabled": false},
-    "buttons": [{"ability": "act", "key": "E", "gamepad": 0, "anchor": [1, 1], "offset": [-70, -80], "radius": 34},
-                {"ability": "swat", "key": "Q", "gamepad": 2, "anchor": [1, 1], "offset": [-150, -60], "radius": 30},
-                {"ability": "call", "key": "C", "gamepad": 3, "anchor": [1, 1], "offset": [-60, -165], "radius": 26}],
+    "buttons": [{"ability": "act", "key": "F", "gamepad": 0, "anchor": [1, 1], "offset": [-70, -80], "radius": 34},
+                {"ability": "swat", "key": "E", "gamepad": 2, "anchor": [1, 1], "offset": [-150, -60], "radius": 30},
+                {"ability": "call", "key": "H", "gamepad": 3, "anchor": [1, 1], "offset": [-60, -165], "radius": 26}],
     "gamepad": {"deadzone": 0.15},
     "camera": {"preset": "follow", "pitch": 38, "distance": 11, "minDistance": 6, "maxDistance": 22,
                "smoothing": 5, "lookAhead": 2.0, "lookAheadSmoothing": 3, "bounds": true, "margin": 6}

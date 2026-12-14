@@ -117,6 +117,14 @@ static void hunt(const std::string& dir) {
     };
     for (int i = 0; i < 30 && w.var(taiga::bus::kHunting) == Real{} && w.var(taiga::bus::kGame) == Real{}; ++i) { place(); w.steps(Real::fromRatio(1, 30), [&] { w.survivalStub(); }); }
     CHECK(w.var(taiga::bus::kHunting) > Real{} || w.var(taiga::bus::kGame) > Real{}, "no catch started");
+    {   // the view snapshot names the bear and the prey (handles as decimal strings) while the catch runs
+        const Json snap = w.game->native().viewSnapshot(*w.game, *w.sim, 1, "taiga_wildlife");
+        const std::string bear = snap["bear"].str(), prey = snap["hunt"]["prey"].str();
+        CHECK(bear == std::to_string(w.bear().packed()), "snapshot bear '%s' (%s)", bear.c_str(), snap.dump(-1).c_str());
+        CHECK(prey == std::to_string(h.packed()), "snapshot prey '%s'", prey.c_str());
+        const Json fam = w.game->native().viewSnapshot(*w.game, *w.sim, 1, "taiga_family");
+        CHECK(fam["actors"].size() >= 1 && fam["bear"].str() == bear, "family snapshot %s", fam.dump(-1).c_str());
+    }
     w.steps(fx(3), [&] { w.survivalStub(); });
     CHECK(w.var(taiga::bus::kGame) == fx(1), "game %f", w.var(taiga::bus::kGame).toDouble());
     CHECK(w.var(taiga::bus::kFood) - before >= fx(28), "food %f -> %f", before.toDouble(), w.var(taiga::bus::kFood).toDouble());

@@ -19,6 +19,7 @@ inline constexpr const char* kOutlook = "taiga_outlook";      // (stage 3) year 
 inline constexpr const char* kFish = "taiga_fish";            // salmon caught (total)
 inline constexpr const char* kShelter = "taiga_shelter";      // 1 under a shelter roof (wolf bites x0.3)
 inline constexpr const char* kLost = "taiga_lost";            // 1 after the bear starved
+inline constexpr const char* kMeal = "taiga_meal";            // seconds of the meal still running (wildlife.js state.meal): no new catch
 
 // Mailboxes written by stage 3, consumed (added, then reset to 0) by the survival module.
 inline constexpr const char* kFoodAdd = "taiga_food_add";     // satiety gained from game this tick
@@ -27,6 +28,7 @@ inline constexpr const char* kFoodLoss = "taiga_food_loss";   // satiety lost to
 // Written by stage 3 (also kOutlook: the yearly draw lives in nature()).
 inline constexpr const char* kGame = "taiga_game";            // hares and deer caught (total)
 inline constexpr const char* kHunting = "taiga_hunting";      // 1 while the bear is in a catch (other actions wait)
+inline constexpr const char* kGesture = "taiga_gesture";      // 1 while the bear roars, swats, marks or greets (dynasty.js p.signal)
 inline constexpr const char* kCare = "taiga_cubs_care";       // cubs' care 0..100 (0 when there are no cubs)
 inline constexpr const char* kGeneration = "taiga_generation";
 inline constexpr const char* kWinters = "taiga_winters";      // winters of the current hero
@@ -57,6 +59,29 @@ inline constexpr const char* kSheltered = "taiga_sheltered";           // 1 unde
 inline constexpr const char* kVillage = "taiga_village";               // 1 once a settlement exists
 inline constexpr const char* kVillageX = "taiga_village_x";            // its centre, map metres
 inline constexpr const char* kVillageZ = "taiga_village_z";
+// Village work (stage 4 village.js): worker i = 0 partner, 1..2 cubs. Task 0 none, 1 patrol, 2 forage, 3 rest,
+// 4 carry to camp, 5 help at den, 6 help the bear, 7 build, 8 go to a node, 9 gather. _at written back here:
+// 1 within 1.2 m of the target, 0 on the way, -1 absent (no partner yet, cub grown or gone).
+inline std::string worker(int i, const char* field) { return "taiga_worker" + std::to_string(i) + field; }   // "_task", "_x", "_z", "_at"
+// Hunting pressure (stage 4 journeys.js atlas.areas): count, then per area x / z (map metres), load x100, fish 0/1.
+inline constexpr const char* kAreas = "taiga_areas";
+inline std::string area(int i, const char* field) { return "taiga_area" + std::to_string(i) + field; }   // "_x", "_z", "_load", "_fish"
+
+// Stage 2 (river): nearest visible salmon within 31 m, folded into the scent below.
+inline constexpr const char* kFishNear = "taiga_fish_near";
+inline constexpr const char* kFishNearX = "taiga_fish_near_x";
+inline constexpr const char* kFishNearZ = "taiga_fish_near_z";
+// Written by stage 3 (wildlife.js state.scent): nearest prey within 15 + 4 * scent skill metres.
+inline constexpr const char* kScent = "taiga_scent";          // 1 while something is scented
+inline constexpr const char* kScentX = "taiga_scent_x";
+inline constexpr const char* kScentZ = "taiga_scent_z";
+inline constexpr const char* kScentKind = "taiga_scent_kind"; // 1 hare, 2 deer, 3 fish
+// Bear climbing (world.js p.climb), written by whoever moves the bear on obstacles: 0 none, 1 tree, 2 rock / log, 3 jump.
+inline constexpr const char* kClimb = "taiga_climb";
+inline constexpr const char* kClimbX = "taiga_climb_x";       // trunk centre (map metres) and radius while on a tree
+inline constexpr const char* kClimbZ = "taiga_climb_z";
+inline constexpr const char* kClimbR = "taiga_climb_r";
+inline constexpr const char* kClimbRise = "taiga_climb_rise"; // metres above the start
 
 inline aiverse::Real get(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
     const auto& vars = game.state(sim).trig.vars;
@@ -65,6 +90,12 @@ inline aiverse::Real get(aiverse::game::GameCore& game, aiverse::Simulation& sim
 }
 inline bool flag(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name) {
     return get(game, sim, name) > aiverse::Real{};
+}
+inline aiverse::Real get(aiverse::game::GameCore& game, aiverse::Simulation& sim, const std::string& name) {
+    return get(game, sim, name.c_str());
+}
+inline bool flag(aiverse::game::GameCore& game, aiverse::Simulation& sim, const std::string& name) {
+    return get(game, sim, name.c_str()) > aiverse::Real{};
 }
 inline void add(aiverse::game::GameCore& game, aiverse::Simulation& sim, const char* name, aiverse::Real value) {
     game.setVar(sim, name, get(game, sim, name) + value);

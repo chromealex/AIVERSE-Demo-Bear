@@ -13,6 +13,8 @@
 #include "../wildlife/TaigaGround.h"
 #include "../core/TaigaWorld.h"
 #include "engine/game/Script.h"
+#include "engine/game/Native.h"
+#include <algorithm>
 #include "engine/sim/CommonComponents.h"
 #include <memory>
 #include <span>
@@ -373,8 +375,37 @@ void prepare(Ctx& c) {
         }
     }
 }
+// village.js step() for one helper (stage 4 plans the work, see TaigaBus.h worker vars): walk to the task's target
+// at 2.55 m/s (2.05 carrying), stop at the task's distance, then turn to the work point. False: not on duty now.
+bool work(Ctx& c, Actor& a, int slot, int role) {
+    namespace bus = taiga::bus;
+    auto& l = c.l;
+    c.state.values["worker" + std::to_string(slot)] = role;
+    const bool duty = a.active && !c.sleeping && !c.lost && !l.alert && !l.following && a.treeT < Fixed{} &&
+                      !(role == 4 && l.age >= 2) && !(role == 3) && !(role == 1 && !l.paired);
+    c.game.setVar(c.sim, bus::worker(slot, "_px"), a.b.p.x);
+    c.game.setVar(c.sim, bus::worker(slot, "_pz"), a.b.p.y);
+    c.game.setVar(c.sim, bus::worker(slot, "_role"), Fixed::fromInt(role));
+    const int64_t task = int64_t(var(c, bus::worker(slot, "_task").c_str()).toInt());
+    if (!duty) { c.game.setVar(c.sim, bus::worker(slot, "_at"), fx(-1)); return false; }
+    if (!task) { c.game.setVar(c.sim, bus::worker(slot, "_at"), Fixed{}); return false; }
+    const V2 goal{var(c, bus::worker(slot, "_x").c_str()), var(c, bus::worker(slot, "_z").c_str())};
+    const Fixed stop = task == 7 ? fx(16, 100) : task == 8 || task == 9 ? fx(78, 100) * a.b.size : task == 4 ? fx(103, 100) : fx(34, 100);
+    const Fixed gap = st::dist(a.b.p, goal);
+    st::move(c.ground, a.b, goal, task == 4 ? fx(205, 100) : fx(255, 100), c.dt, stop);
+    const bool at = gap < stop + fx(23, 100);
+    if (at && (task == 7 || task == 9)) {
+        const V2 face{var(c, bus::worker(slot, "_face_x").c_str()), var(c, bus::worker(slot, "_face_z").c_str())};
+        if (face != V2{}) a.b.yaw = st::wrap(a.b.yaw + st::turn(a.b.yaw, st::towards(a.b.p, face)) * aiverse::fxMin(fx(1), c.dt * 7));
+    }
+    a.task = at ? task : 0;
+    c.game.setVar(c.sim, bus::worker(slot, "_at"), at ? fx(1) : Fixed{});
+    return true;
+}
+
 void companions(Ctx& c) {
     auto& l = c.l; auto& p = c.p.b;
+    for (int slot = 0; slot < 3; ++slot) c.state.values["worker" + std::to_string(slot)] = 0;
     auto follow = [&](Actor& a, Fixed forward, Fixed offset, Fixed pace) {
         const V2 goal = p.p + st::forward(p.yaw) * forward + st::right(p.yaw) * offset;
         st::move(c.ground, a.b, c.started ? goal : a.b.p, pace, c.dt);
@@ -382,7 +413,7 @@ void companions(Ctx& c) {
     if (l.mother.active) {
         if (adult(l) && c.now > l.retire) l.mother.active = false;
         else if (adult(l)) follow(l.mother, fx(14), fx(-8), fx(3));
-        else if (!l.following) roam(c, l.mother, 0);
+        else if (!l.following) { if (!work(c, l.mother, 1, 4)) roam(c, l.mother, 0); }
         else follow(l.mother, fx(188, 100), fx(16, 10), dist(l.mother, p.p) > fx(5) ? fx(66, 10) : fx(4));
     }
     for (int i = 0; i < 2; ++i) {
@@ -407,14 +438,14 @@ void companions(Ctx& c) {
             }
             continue;
         }
-        if (!l.following) { roam(c, a, i); continue; }
+        if (!l.following) { if (!work(c, a, i + 1, 2)) roam(c, a, i); continue; }
         follow(a, fx(-143, 100), side * fx(104, 100), dist(a, p.p) > fx(5) ? fx(66, 10) : fx(4));
     }
     // Partner / mate.
     Actor& m = l.partner;
     if (m.active) {
         if (l.paired) {
-            if (!l.following) roam(c, m, 2);
+            if (!l.following) { if (!work(c, m, 0, 1)) roam(c, m, 2); }
             else follow(m, fx(-16, 10), wild(l) ? fx(245, 100) : fx(175, 100), dist(m, p.p) > fx(5) ? fx(7) : fx(4));
         } else if (dist(m, p.p) < fx(8)) {
             if (!l.seen) { l.seen = true; say(c, "Медведь заметил вас. Подойдите на три метра"); }
@@ -423,6 +454,13 @@ void companions(Ctx& c) {
         } else if (dist(m, l.gladeAt) > fx(4)) st::move(c.ground, m.b, l.gladeAt, fx(63, 100), c.dt, fx(35, 100));
         else st::move(c.ground, m.b, m.b.p, Fixed{}, c.dt);
     }
+    // Helpers that are not around this tick (no partner yet, cub grown or gone): stage 4 skips the slot.
+    for (int slot = 0; slot < 3; ++slot) {
+        if (c.state.values["worker" + std::to_string(slot)]) continue;
+        c.game.setVar(c.sim, taiga::bus::worker(slot, "_at"), fx(-1));
+    }
+    c.game.setVar(c.sim, "taiga_paired", l.paired ? fx(1) : Fixed{});
+    c.game.setVar(c.sim, "taiga_following", l.following ? fx(1) : Fixed{});
     // Visitor: the lone wolf after the cubs or the rival at the last mark.
     Actor& a = l.visitor;
     if (!a.active) return;
@@ -509,18 +547,57 @@ Actor* threat(Ctx& c) {
 }
 bool busy(Ctx& c) { return c.l.gesture || c.sleeping || c.lost || taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting); }
 
+// den.js approach(world, p, target, {yaw}): a straight walk to `end` while turning to `yaw`, refused when the swept
+// body (world.js shape: five circles along the spine) would touch a trunk or a rock.
+bool approach(Ctx& c, V2 end, Fixed yaw) {
+    static constexpr int64_t kShape[5][2] = {{993, 270}, {510, 413}, {-40, 454}, {-584, 441}, {-870, 291}};
+    auto& l = c.l;
+    const V2 from = c.p.b.p;
+    const Fixed angle = st::turn(c.p.b.yaw, yaw), length = st::dist(from, end);
+    const int steps = std::max(12, int((length / fx(16, 100)).toInt()) + 1);
+    std::vector<st::Circle> near;
+    for (int i = 0; i <= steps; ++i) {
+        const Fixed t = Fixed::fromRatio(i, steps);
+        const V2 q = from + (end - from) * t;
+        const Fixed a = c.p.b.yaw + angle * t;
+        near.clear(); c.ground.near(q, near);
+        for (const auto& o : near) {
+            if (o.low) continue;
+            for (const auto& [f, r] : kShape)
+                if (st::clearance(o, q + st::forward(a) * fx(f, 1000)) < fx(r, 1000) - fx(5, 1000)) return false;
+        }
+    }
+    l.approaching = true; l.apFrom = from; l.apEnd = end; l.apYaw = c.p.b.yaw; l.apAngle = angle; l.apT = Fixed{};
+    // duration max(.27, |angle| * .39, length / .93): angle in radians there, turns here
+    l.apDur = aiverse::fxMax(fx(27, 100), aiverse::fxMax(aiverse::fxAbs(angle) * fx(6283, 1000) * fx(39, 100), length / fx(93, 100)));
+    return true;
+}
+
+// dynasty.js guide() + act(): F roars at a threat within 6 m, greets an unpaired partner within 3.35 m, otherwise
+// marks the nearest unmarked big tree within r + 2.08 m (adults); a threat out of reach leaves nothing to do.
 void act(Ctx& c) {
     auto& l = c.l;
-    if (busy(c)) return;
-    Actor* who = threat(c);
+    if (busy(c) || taiga::bus::flag(c.game, c.sim, taiga::bus::kClimb)) return;
+    Actor* who = l.alert ? threat(c) : (!l.paired && l.partner.active ? &l.partner : nullptr);
+    const bool reachable = who && dist(*who, c.p.b.p) <= (l.alert ? fx(6) : fx(335, 100));
     V2 tree{}; Fixed r{};
-    if (who && dist(*who, c.p.b.p) <= fx(6)) { l.gesture = gRoar; l.gestureLen = fx(104, 100); l.gestureAt = who->b.p; }
-    else if (!l.paired && adult(l) && l.partner.active && dist(l.partner, c.p.b.p) <= fx(335, 100)) { l.gesture = gPair; l.gestureLen = fx(104, 100); l.gestureAt = l.partner.b.p; }
-    else if (wild(l) && !l.climbed && l.following && markable(c, tree, r)) {
+    if (reachable) {
+        l.gesture = l.alert ? gRoar : gPair; l.gestureLen = fx(104, 100); l.gestureAt = who->b.p;
+        l.gestureYaw = st::towards(c.p.b.p, who->b.p);
+    } else if (l.alert) {
+        return;
+    } else if (wild(l) && !l.climbed && l.following && markable(c, tree, r)) {
+        // Climb lesson (stand-in until taiga_core publishes taiga_climb: see companions()).
         for (auto& a : l.cub) if (a.active && dist(a, c.p.b.p) < fx(7)) { a.tree = tree; a.treeR = r; a.treeT = Fixed{}; }
-        l.gesture = gClimb; l.gestureLen = fx(1); l.gestureAt = tree;
-    } else if (adult(l) && l.marks.size() < 12 && markable(c, tree, r)) { l.gesture = gMark; l.gestureLen = fx(132, 100); l.gestureAt = tree; }
-    else return;
+        l.gesture = gClimb; l.gestureLen = fx(1); l.gestureAt = tree; l.gestureYaw = st::towards(c.p.b.p, tree);
+    } else if (adult(l) && l.marks.size() < 12 && markable(c, tree, r)) {
+        const Fixed yaw = st::towards(c.p.b.p, tree);
+        if (!approach(c, tree - st::forward(yaw) * (r * fx(114, 100) + fx(129, 100)), yaw)) {
+            say(c, "Отступите на шаг и повернитесь к дереву");
+            return;
+        }
+        l.gesture = gMark; l.gestureLen = fx(132, 100); l.gestureAt = tree; l.gestureYaw = yaw;
+    } else return;
     l.gestureT = Fixed{};
 }
 bool inReach(Ctx& c, const Actor& w) {
@@ -590,9 +667,20 @@ void swat(Ctx& c, bool pressed) {
 void gesture(Ctx& c) {
     auto& l = c.l;
     if (!l.gesture || l.gesture == gSwat) return;
+    if (l.approaching) {
+        // den.js approach: position on smooth(0, duration, elapsed), heading start + angle * t
+        l.apT += c.dt;
+        const Fixed t = st::smooth(Fixed{}, l.apDur, l.apT);
+        c.p.b.p = l.apFrom + (l.apEnd - l.apFrom) * t;
+        c.p.b.y = c.ground.height(c.p.b.p);
+        c.p.b.yaw = st::wrap(l.apYaw + l.apAngle * t);
+        if (l.apT >= l.apDur) l.approaching = false;
+        return;
+    }
     const Fixed before = l.gestureT;
     l.gestureT += c.dt;
-    c.p.b.yaw = st::wrap(c.p.b.yaw + st::turn(c.p.b.yaw, st::towards(c.p.b.p, l.gestureAt)) * st::blend(fx(10), c.dt));
+    // p.yaw += turn(p.yaw, angle) * smooth(0, .27, t), t = elapsed / duration
+    c.p.b.yaw = st::wrap(c.p.b.yaw + st::turn(c.p.b.yaw, l.gestureYaw) * st::smooth(Fixed{}, fx(27, 100), l.gestureT / l.gestureLen));
     const Fixed at = l.gestureLen * fx(3, 10);
     if (before < at && l.gestureT >= at) {
         switch (l.gesture) {
@@ -698,8 +786,21 @@ public:
             if (pressAct) act(c);
             swat(c, pressSwat);
             gesture(c);
-            if (c.l.gesture) t->yaw = p.b.yaw;
+            if (c.l.gesture) {
+                // The gesture owns the bear's pose (dynasty.js writes p.x / p.z / p.yaw): Transform and facing.
+                t->prevPos = t->pos;
+                t->pos = Vec3{p.b.p.x, p.b.y, p.b.p.y};
+                t->yaw = p.b.yaw;
+                if (auto* u = sim.world().tryGet<Unit>(p.e)) u->facing = Vec3{st::sinTurns(p.b.yaw), {}, st::cosTurns(p.b.yaw)};
+            }
         }
+        game.setVar(sim, taiga::bus::kGesture, l.gesture ? fx(1) : Fixed{});
+        v["gesture"] = l.gesture;
+        v["gestureT"] = l.gestureT.raw; v["gestureLen"] = l.gestureLen.raw;
+        v["approaching"] = l.approaching ? 1 : 0;
+        v["swatSide"] = l.swatSide;
+        v["swatStart"] = int64_t(l.swat.started);
+        v["bear"] = int64_t(p.e.packed());
 
         for (Actor* a : {&l.mother, &l.cub[0], &l.cub[1], &l.partner, &l.visitor, &l.pack[0], &l.pack[1], &l.pack[2]}) sync(c, *a);
         const Fixed mass = adult(l) ? fx(1) + aiverse::fxMin(fx(1, 10), fx(16, 1000) * l.winters)
@@ -711,6 +812,57 @@ public:
         game.setVar(sim, taiga::bus::kAlert, Fixed::fromInt(l.alert));
         game.setVar(sim, taiga::bus::kGrown, l.grown ? fx(1) : Fixed{});
         lib::runtime::storeBytes(state, "life", taiga::family::saveLife(l));
+    }
+
+    // kHookSpeed: the bear stands still through a gesture (main.js: no stick input while p.signal).
+    uint32_t hooks() const override { return kHookSpeed; }
+    void unitSpeed(GameCore&, Simulation&, const NativeState& st, Entity e, Real&, Real& mul) const override {
+        const auto bear = st.values.find("bear"), g = st.values.find("gesture");
+        if (bear != st.values.end() && g != st.values.end() && g->second && Entity::fromPacked(uint64_t(bear->second)) == e) mul = Real{};
+    }
+
+    // Presentation for scripts/view/taiga.lua: the bear's gesture, the wolves' wind-up / leap / stagger, the cubs' climb.
+    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) const override {
+        const auto* store = sim.world().resourceConst<NativeStore>();
+        const auto ids = game.native().ids();
+        size_t index = 0;
+        while (index < ids.size() && ids[index] != "taiga_family") ++index;
+        if (!store || index >= store->modules.size()) return Json();
+        const NativeState& state = store->modules[index];
+        Life l;
+        if (auto bytes = lib::runtime::loadBytes(state, "life")) taiga::family::loadLife(*bytes, l);
+        const int rate = int(sim.tickRate());
+        auto seconds = [&](Fixed f) { return Json::number(Real(f)); };
+        Json out = Json::object();
+        const auto bear = state.values.find("bear");
+        if (bear != state.values.end()) out.set("bear", Json::string(std::to_string(bear->second)));   // handle 0 is a valid entity
+        Json g = Json::object();
+        static const char* const kNames[] = {"", "mark", "roar", "pair", "swat", "climb"};
+        g.set("type", Json::string(kNames[std::clamp<int64_t>(l.gesture, 0, 5)]));
+        g.set("t", seconds(l.gesture == gSwat ? Fixed::fromRatio(int64_t(sim.tick() - l.swat.started), rate) : l.gestureT));
+        g.set("len", seconds(l.gesture == gSwat ? fx(72, 100) : l.gestureLen));
+        g.set("side", Json::number(int64_t(l.swatSide)));
+        g.set("approaching", Json::fromBool(l.approaching));
+        out.set("gesture", g);
+        Json actors = Json::array();
+        for (const Actor* a : {&l.mother, &l.cub[0], &l.cub[1], &l.partner, &l.visitor, &l.pack[0], &l.pack[1], &l.pack[2]}) {
+            if (!a->active || !a->entity) continue;
+            Json j = Json::object();
+            j.set("h", Json::string(std::to_string(a->entity)));   // handles exceed the Json fixed-point range
+            j.set("role", Json::number(a->role));
+            if (a->leap.attack) {
+                const auto& def = leapDefs(rate).at(a->leap.attack);
+                j.set("attack", seconds(Fixed::fromRatio(int64_t(sim.tick() - a->leap.started), rate)));
+                j.set("wind", seconds(Fixed::fromRatio(int64_t(def.windup), rate)));
+            }
+            if (a->staggerT >= Fixed{}) { j.set("stagger", seconds(a->staggerT)); j.set("side", Json::number(a->staggerSide)); }
+            if (a->onBark) j.set("tree", seconds(a->treeT));
+            if (a->b.swim) j.set("swim", Json::fromBool(true));
+            if (a->task) j.set("task", Json::number(a->task));
+            actors.push(j);
+        }
+        out.set("actors", actors);
+        return out;
     }
 
     // Rules command "heir" (index 0 / 1): the grown cub becomes the hero (dynasty.js succeed).

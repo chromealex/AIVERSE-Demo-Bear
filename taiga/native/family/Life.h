@@ -22,7 +22,7 @@ using steer::Body;
 using steer::Fixed;
 using steer::V2;
 
-inline constexpr uint32_t kLifeVersion = 1;
+inline constexpr uint32_t kLifeVersion = 2;
 
 // Names of the heirs (dynasty.js: odd generations get Искра and Кедр, even ones Роса and Гром).
 inline const char* const kNames[] = {"Бурый", "Искра", "Кедр", "Роса", "Гром"};
@@ -48,6 +48,7 @@ struct Actor {
     V2 patch{};                           // roaming spot near the family base
     int64_t cycle = -1;
     V2 tree{}; Fixed treeR{}, treeT = Fixed::fromInt(-1);   // climbing lesson
+    int64_t task = 0;                     // village work task while at its target (stage 4 worker enum), 0 otherwise
 };
 
 // nature(): the year's outlook and the incident schedule. Kinds: 1 flood, 2 fire, 3 pack, 4 salmon.
@@ -81,6 +82,11 @@ struct Life {
     int64_t gesture = 0;
     Fixed gestureT{}, gestureLen{};
     V2 gestureAt{};
+    Fixed gestureYaw{};                   // the heading the gesture turns to (dynasty.js signal.angle)
+    // den.js approach() before a mark: walk from apFrom to apEnd while turning by apAngle over apDur seconds
+    bool approaching = false;
+    V2 apFrom{}, apEnd{};
+    Fixed apYaw{}, apAngle{}, apDur{}, apT{};
     int64_t swatSide = -1, swatTarget = -1;   // -1 visitor, 0..2 pack index
     aiverse::lib::mechanics::MeleeState swat{};
 };
@@ -90,7 +96,7 @@ inline void io(aiverse::Archive& a, Ancestor& x) { a(x.name, x.winters, x.marks,
 inline void io(aiverse::Archive& a, Actor& x) {
     a(x.role, x.active, x.onBark, x.b, x.entity, x.flee, x.rest, x.roar, x.staggerT, x.staggerDir, x.staggerSide, x.attackAt, x.attackCub);
     aiverse::lib::mechanics::io(a, x.leap);
-    a(x.mob, x.patch, x.cycle, x.tree, x.treeR, x.treeT);
+    a(x.mob, x.patch, x.cycle, x.tree, x.treeR, x.treeT, x.task);
 }
 inline void io(aiverse::Archive& a, Nature& n) { a(n.seed, n.draw, n.year, n.outlook, n.last, n.bag, n.years, n.wait, n.kind, n.season, n.elapsed, n.duration, n.fire); }
 inline void io(aiverse::Archive& a, Life& l) {
@@ -98,7 +104,8 @@ inline void io(aiverse::Archive& a, Life& l) {
     a(l.paired, l.fished, l.swam, l.climbed, l.guarded, l.grown, l.contested, l.following, l.care, l.pressure, l.alert);
     a(l.cubs[0], l.cubs[1], l.marks, l.history, l.searching, l.glade, l.seen, l.origin, l.gladeAt, l.base, l.retry, l.swim, l.retire);
     a(l.lastYear, l.hits, l.fish, l.mother, l.cub[0], l.cub[1], l.partner, l.visitor, l.pack[0], l.pack[1], l.pack[2], l.nature);
-    a(l.gesture, l.gestureT, l.gestureLen, l.gestureAt, l.swatSide, l.swatTarget);
+    a(l.gesture, l.gestureT, l.gestureLen, l.gestureAt, l.gestureYaw, l.swatSide, l.swatTarget);
+    a(l.approaching, l.apFrom, l.apEnd, l.apYaw, l.apAngle, l.apDur, l.apT);
     aiverse::lib::mechanics::io(a, l.swat);
 }
 

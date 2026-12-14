@@ -20,6 +20,7 @@
 #include "aiverselib/mechanics/SurvivalPersistence.h"
 #include "engine/mechanics/Persistence.h"
 #include "engine/sim/CommonComponents.h"
+#include "engine/game/Native.h"
 #include <memory>
 #include <stdexcept>
 
@@ -39,6 +40,8 @@ std::string key(const char* what, int id) { return std::string(what) + std::to_s
 bool isDeer(int id) { return id > kHares; }          // animal ids: 1..9 hares, 10..13 deer
 // wildlife.js hides ids 5..8 and 11, 12 (0-based) in a scarce year: hares 6..9 and the last two deer here.
 bool scarceHidden(int id) { return (id >= 6 && id <= 9) || id >= 12; }
+// wildlife.js: an animal avoids (and leaves) land whose hunting pressure exceeds 1.65 + .17 * its 0-based id.
+aiverse::Real threshold(int id) { return taiga::steer::fx(165, 100) + taiga::steer::fx(17, 100) * (id - 1); }
 
 mech::EcologyAnimalDefs hareDefs(int tickRate) {
     mech::EcologyAnimalDefs d;
@@ -137,7 +140,7 @@ public:
             }
             if (Fixed::fromRaw(v[key("retry", id)]) > now) continue;
             V2 at{};
-            if (!place(ground, bear.p, uint32_t(v["seed"]), id, uint32_t(v[key("draw", id)]++), at)) {
+            if (!place(game, sim, ground, bear.p, uint32_t(v["seed"]), id, uint32_t(v[key("draw", id)]++), at)) {
                 v[key("retry", id)] = (now + fx(2) + fx(17, 100) * id).raw;
                 continue;
             }
@@ -196,7 +199,15 @@ public:
                     if (!taiga::unitAlive(sim, e)) continue;
                     Mover b = body(sim, e, st, int(id));
                     const bool flee = a.behavior == mech::EcologyBehavior::Flee;
-                    const Fixed pace = flee ? fx(241, 100) : (a.position == b.p ? Fixed{} : fx(46, 100));
+                    Fixed pace = flee ? fx(241, 100) : (a.position == b.p ? Fixed{} : fx(46, 100));
+                    V2 centre{};
+                    if (!flee && pressure(game, sim, b.p, false, &centre, threshold(int(id))) > Fixed{}) {
+                        // Hunted-out land: walk away from the area's centre at 1.37 m/s (wildlife.js "disturbed").
+                        const V2 away = b.p - centre;
+                        const Fixed len = away.length();
+                        a.goal = b.p + (len > Fixed{} ? away * (fx(3) / len) : taiga::steer::forward(b.yaw) * fx(3));
+                        pace = fx(137, 100);
+                    }
                     taiga::steer::move(ground, b, a.goal, pace, dt, fx(3, 10), fx(4));
                     if (b.swim || !ground.inside(b.p, fx(2))) { b.p = sim.world().get<Transform>(e).pos.xz(); b.yaw = taiga::steer::wrap(b.yaw + fx(22, 100)); a.goal = b.p; }
                     a.position = b.p;
@@ -238,8 +249,14 @@ public:
                     const int id = int(s.animal);
                     const Entity e = taiga::entityAt(st, key("e", id));
                     Mover b = body(sim, e, st, id);
-                    const V2 dir{s.direction.x, s.direction.z};
-                    const Fixed pace = s.fleeing ? fx(413, 100) * (migration ? fx(112, 100) : fx(1)) : s.speed * fx(274, 100);
+                    V2 dir{s.direction.x, s.direction.z};
+                    Fixed pace = s.fleeing ? fx(413, 100) * (migration ? fx(112, 100) : fx(1)) : s.speed * fx(274, 100);
+                    V2 centre{};
+                    if (!s.fleeing && pressure(game, sim, b.p, false, &centre, threshold(id)) > Fixed{}) {
+                        const V2 away = b.p - centre;
+                        const Fixed len = away.length();
+                        if (len > Fixed{}) { dir = away * (fx(1) / len); pace = fx(137, 100); }
+                    }
                     if (pace > Fixed{} && dir.lengthSq() > Fixed{}) taiga::steer::move(ground, b, b.p + dir * fx(3), pace, dt, Fixed{}, fx(4));
                     else taiga::steer::move(ground, b, b.p, Fixed{}, dt);
                     if (b.swim || !ground.inside(b.p, fx(2))) { b.p = sim.world().get<Transform>(e).pos.xz(); b.yaw = taiga::steer::wrap(b.yaw + fx(22, 100)); }
@@ -249,12 +266,47 @@ public:
             }
         }
 
+        scent(game, sim, st, bear);
         hunt(game, sim, st, ground, bear, now, dt, started, scarce);
+        v["bear"] = int64_t(bear.e.packed());
+    }
+
+    // kHookSpeed: the bear stands still through the whole catch (main.js zeroes the stick while p.hunt).
+    uint32_t hooks() const override { return kHookSpeed; }
+    void unitSpeed(GameCore&, Simulation&, const NativeState& st, Entity e, Real&, Real& mul) const override {
+        const auto bear = st.values.find("bear"), hunt = st.values.find("hunt");
+        if (bear != st.values.end() && hunt != st.values.end() && hunt->second && Entity::fromPacked(uint64_t(bear->second)) == e) mul = Real{};
+    }
+
+    // Presentation for scripts/view/taiga.lua: the catch in progress and where the bear looks.
+    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) const override {
+        const auto* store = sim.world().resourceConst<NativeStore>();
+        const auto ids = game.native().ids();
+        size_t index = 0;
+        while (index < ids.size() && ids[index] != "taiga_wildlife") ++index;
+        if (!store || index >= store->modules.size()) return Json();
+        const auto& v = store->modules[index].values;
+        auto num = [&](const char* k) { const auto it = v.find(k); return it == v.end() ? int64_t(0) : it->second; };
+        auto real = [&](const char* k) { return Json::number(Real(Fixed::fromRaw(num(k)))); };
+        Json out = Json::object();
+        if (v.count("bear")) out.set("bear", Json::string(std::to_string(num("bear"))));   // handle 0 is a valid entity
+        out.set("focus", real("focus"));
+        out.set("look", real("look"));
+        if (const int id = int(num("hunt"))) {
+            Json h = Json::object();
+            h.set("prey", Json::string(std::to_string(num(key("e", id).c_str()))));
+            h.set("t", real("huntT"));
+            h.set("side", Json::number(int64_t(num("huntSide"))));
+            h.set("deer", Json::fromBool(isDeer(id)));
+            h.set("finish", Json::number(Real(isDeer(id) ? fx(216, 100) : fx(181, 100))));
+            out.set("hunt", h);
+        }
+        return out;
     }
 
 private:
     // wildlife.js place(): 45 tries on a ring of 11..30 m around the bear, dry, off the bank, clear of trunks.
-    static bool place(const taiga::MapGround& ground, V2 bear, uint32_t seed, int id, uint32_t draw, V2& out) {
+    static bool place(GameCore& game, Simulation& sim, const taiga::MapGround& ground, V2 bear, uint32_t seed, int id, uint32_t draw, V2& out) {
         std::vector<taiga::steer::Circle> near;
         for (int n = 0; n < 45; ++n) {
             const auto h1 = taiga::steer::hash(seed, uint64_t(id) * 977 + draw, uint64_t(n) * 2);
@@ -262,6 +314,7 @@ private:
             const Fixed angle = taiga::steer::unit(h1), r = fx(11) + taiga::steer::unit(h2) * 19;
             const V2 q = bear + taiga::steer::forward(angle) * r;
             if (!ground.inside(q, fx(3)) || ground.wet(q)) continue;
+            if (pressure(game, sim, q, false) > threshold(id)) continue;   // hunted-out land stays empty
             near.clear(); ground.near(q, near);
             bool clear = true;
             for (const auto& o : near) if (taiga::steer::clearance(o, q) < fx(71, 100)) { clear = false; break; }
@@ -284,17 +337,28 @@ private:
         taiga::placeUnit(sim, e, b);
     }
 
-    // wildlife.js catchAt() + advanceHunt(): grab inside the front cone, feed at 0.48 s, the catch fades at the finish.
+    // wildlife.js catchAt() + advanceHunt() + huntPose(): grab inside the front cone, pull the prey to the paw on the
+    // grab curve, turn it across the muzzle, feed at 0.48 s; the view (viewSnapshot) rolls it over and fades it out.
+    // The bear stands still for the whole catch (main.js: no stick input while p.hunt), see unitSpeed().
     static void hunt(GameCore& game, Simulation& sim, NativeState& st, const taiga::MapGround& ground, const Bear& bear,
                      Fixed now, Fixed dt, bool started, bool scarce) {
         auto& v = st.values;
+        const Fixed size = bearSize(game, sim);
         if (v["hunt"]) {
             const int id = int(v["hunt"]);
             const Fixed t = Fixed::fromRaw(v["huntT"]) + dt;
             v["huntT"] = t.raw;
             const bool deer = isDeer(id);
-            const Fixed finish = deer ? fx(216, 100) : fx(181, 100);
+            const Fixed finish = deer ? fx(216, 100) : fx(181, 100), wind = fx(52, 100);
             const Entity e = taiga::entityAt(st, key("e", id));
+            const Fixed yaw = Fixed::fromRaw(v["huntYaw"]);
+            if (!v["huntHit"]) {
+                // The contact point follows the paw until the strike lands (t >= 0), then stays.
+                const Fixed reach = (deer ? fx(126, 100) : fx(111, 100)) * size;
+                const V2 point = bear.p + taiga::steer::forward(yaw) * reach + taiga::steer::right(yaw) * Fixed::fromRaw(v["huntOffset"]);
+                v["huntPX"] = point.x.raw; v["huntPZ"] = point.y.raw;
+                if (t >= Fixed{}) v["huntHit"] = 1;
+            }
             if (!v["huntFed"] && t >= fx(48, 100)) {
                 v["huntFed"] = 1;
                 const Fixed yield = taiga::bus::get(game, sim, taiga::bus::kYield);
@@ -303,46 +367,116 @@ private:
                 taiga::bus::add(game, sim, taiga::bus::kGame, fx(1));
                 sim.emit({kEvNative, 1, bear.e, e, deer ? 2 : 1, Vec3{bear.p.x, bear.y, bear.p.y}});   // value: 1 hare, 2 deer caught
             }
-            if (taiga::unitAlive(sim, e) && t < fx(0)) {
-                // Wind-up: the prey is pulled to the point in front of the paw (huntPose grab curve).
-                Mover b = body(sim, e, st, id);
-                const V2 paw = bear.p + taiga::steer::forward(bear.yaw) * (deer ? fx(126, 100) : fx(111, 100));
-                b.p = b.p + (paw - b.p) * taiga::steer::blend(fx(12), dt);
-                b.y = ground.height(b.p);
-                store(sim, e, st, id, b);
-            }
             if (t >= finish) {
                 taiga::removeUnit(sim, e);
                 v[key("e", id)] = int64_t(kNullEntity.packed());
                 v[key("cool", id)] = (now + fx(31)).raw;
                 v["hunt"] = 0;
                 game.setVar(sim, taiga::bus::kHunting, Fixed{});
+                return;
+            }
+            if (taiga::unitAlive(sim, e)) {
+                // grab = smooth(-wind, 0, t): from where the prey stood to the contact point, turning to
+                // bear yaw - side * (1.36 hare / 1.12 deer) rad.
+                const Fixed grab = taiga::steer::smooth(-wind, Fixed{}, t);
+                const V2 from{Fixed::fromRaw(v["huntSX"]), Fixed::fromRaw(v["huntSZ"])}, to{Fixed::fromRaw(v["huntPX"]), Fixed::fromRaw(v["huntPZ"])};
+                const Fixed rot = Fixed::fromRaw(v["huntRot"]), side = v["huntSide"] < 0 ? fx(-1) : fx(1);
+                const Fixed goal = yaw - side * taiga::steer::rad(deer ? 1120 : 1360);
+                Mover b = body(sim, e, st, id);
+                b.p = from + (to - from) * grab;
+                b.y = ground.height(b.p);
+                b.yaw = taiga::steer::wrap(rot + taiga::steer::turn(rot, goal) * grab);
+                store(sim, e, st, id, b);
             }
             return;
         }
-        if (!started || taiga::bus::flag(game, sim, taiga::bus::kSleeping) || taiga::bus::flag(game, sim, taiga::bus::kLost)) return;
+        // Where the bear looks (wildlife.js focus / look): the nearest animal in a wide cone ahead turns the head.
+        Fixed focus{}, look{}, nearest = fx(1000);
+        const V2 f = taiga::steer::forward(bear.yaw), r = taiga::steer::right(bear.yaw);
+        const bool blocked = !started || taiga::bus::flag(game, sim, taiga::bus::kSleeping) || taiga::bus::flag(game, sim, taiga::bus::kLost) ||
+                             taiga::bus::flag(game, sim, taiga::bus::kGesture) || taiga::bus::flag(game, sim, taiga::bus::kClimb) ||
+                             taiga::bus::flag(game, sim, taiga::bus::kMeal);
         const Fixed food = taiga::bus::get(game, sim, taiga::bus::kFood);
         const Fixed caught = taiga::bus::get(game, sim, taiga::bus::kGame);
-        if (!taiga::bus::flag(game, sim, taiga::bus::kSharing) && food > fx(85) && caught > Fixed{}) return;
+        const bool full = !taiga::bus::flag(game, sim, taiga::bus::kSharing) && food > fx(85) && caught > Fixed{};
         const Fixed skill = fx(1) + fx(6, 100) * taiga::bus::get(game, sim, taiga::bus::kSkillHunting);
-        const V2 f = taiga::steer::forward(bear.yaw), r = taiga::steer::right(bear.yaw);
-        int best = 0; Fixed bestFront = fx(1000);
+        int best = 0; Fixed bestFront = fx(1000), bestSide{};
         for (int id = 1; id <= kHares + kDeer; ++id) {
             const Entity e = taiga::entityAt(st, key("e", id));
             if (!taiga::unitAlive(sim, e)) continue;
             const auto& t = sim.world().get<Transform>(e);
             const V2 d = V2{t.pos.x, t.pos.z} - bear.p;
-            const Fixed front = d.dot(f), side = aiverse::fxAbs(d.dot(r));
-            if (front < fx(19, 100) || front > fx(155, 100) || side > fx(58, 100) * skill) continue;
+            const Fixed front = d.dot(f), side = d.dot(r);
+            if (blocked || full) continue;
+            if (front > fx(35, 100) && front < fx(5) && aiverse::fxAbs(side) < fx(77, 100) * front + fx(23, 100) && front < nearest) {
+                nearest = front;
+                focus = fx(1) - taiga::steer::smooth(fx(16, 10), fx(5), front);
+                const Fixed a = aiverse::fxAtan2Turns(side, front);
+                look = aiverse::fxClamp(a, -taiga::steer::rad(570), taiga::steer::rad(570)) * focus;
+            }
+            if (front < fx(19, 100) || front > fx(155, 100) || aiverse::fxAbs(side) > fx(58, 100) * skill) continue;
             if (aiverse::fxAbs(t.pos.y - bear.y) > fx(101, 100)) continue;
             if (!taiga::steer::lineClear(ground, bear.p, bear.p + d * fx(7, 10), fx(3, 100), 3)) continue;
-            if (front < bestFront) { bestFront = front; best = id; }
+            if (front < bestFront) { bestFront = front; best = id; bestSide = side; }
         }
+        const Fixed k = taiga::steer::blend(fx(8), dt);
+        v["focus"] = taiga::steer::damp(Fixed::fromRaw(v["focus"]), focus, fx(8), dt).raw;
+        v["look"] = (Fixed::fromRaw(v["look"]) + (look - Fixed::fromRaw(v["look"])) * k).raw;
         if (!best) return;
+        const Entity e = taiga::entityAt(st, key("e", best));
+        const auto& t = sim.world().get<Transform>(e);
         v["hunt"] = best;
         v["huntT"] = (-fx(52, 100)).raw;   // wind-up before contact
-        v["huntFed"] = 0;
+        v["huntFed"] = 0; v["huntHit"] = 0;
+        v["huntSide"] = bestSide < Fixed{} ? -1 : 1;
+        v["huntOffset"] = aiverse::fxClamp(bestSide, fx(-31, 100), fx(31, 100)).raw;
+        v["huntSX"] = t.pos.x.raw; v["huntSZ"] = t.pos.z.raw; v["huntRot"] = t.yaw.raw;
+        v["huntYaw"] = bear.yaw.raw;
         game.setVar(sim, taiga::bus::kHunting, fx(1));
+    }
+
+    // wildlife.js state.scent: the nearest visible salmon (stage 2 publishes it) or game animal within the nose.
+    static void scent(GameCore& game, Simulation& sim, NativeState& st, const Bear& bear) {
+        Fixed nose = fx(15) + fx(4) * taiga::bus::get(game, sim, taiga::bus::kSkillScent);
+        int kind = 0; V2 at{};
+        if (taiga::bus::flag(game, sim, taiga::bus::kFishNear)) {
+            const V2 q{taiga::bus::get(game, sim, taiga::bus::kFishNearX), taiga::bus::get(game, sim, taiga::bus::kFishNearZ)};
+            const Fixed d = taiga::steer::dist(q, bear.p);
+            if (d < nose) { nose = d; kind = 3; at = q; }
+        }
+        for (int id = 1; id <= kHares + kDeer; ++id) {
+            const Entity e = taiga::entityAt(st, key("e", id));
+            if (!taiga::unitAlive(sim, e) || st.values["hunt"] == id) continue;
+            const auto& t = sim.world().get<Transform>(e);
+            const V2 q{t.pos.x, t.pos.z};
+            const Fixed d = taiga::steer::dist(q, bear.p);
+            if (d < nose) { nose = d; kind = isDeer(id) ? 2 : 1; at = q; }
+        }
+        game.setVar(sim, taiga::bus::kScent, kind ? fx(1) : Fixed{});
+        game.setVar(sim, taiga::bus::kScentKind, Fixed::fromInt(kind));
+        game.setVar(sim, taiga::bus::kScentX, at.x);
+        game.setVar(sim, taiga::bus::kScentZ, at.y);
+    }
+
+    static Fixed bearSize(GameCore& game, Simulation& sim) {
+        const Fixed s = taiga::bus::get(game, sim, taiga::bus::kBearSize);
+        return s > Fixed{} ? s : fx(1);
+    }
+
+    // journeys.js pressure(): the strongest catch load of the kind (fish or game) around a point, fading 27..46 m.
+    static Fixed pressure(GameCore& game, Simulation& sim, V2 at, bool fish, V2* centre = nullptr, Fixed above = fx(1000)) {
+        Fixed peak{};
+        const int n = int(taiga::bus::get(game, sim, taiga::bus::kAreas).toInt());
+        for (int i = 0; i < n && i < 32; ++i) {
+            if (taiga::bus::flag(game, sim, taiga::bus::area(i, "_fish")) != fish) continue;
+            const V2 q{taiga::bus::get(game, sim, taiga::bus::area(i, "_x")), taiga::bus::get(game, sim, taiga::bus::area(i, "_z"))};
+            const Fixed load = taiga::bus::get(game, sim, taiga::bus::area(i, "_load")) / 100;
+            const Fixed d = taiga::steer::dist(q, at);
+            // wildlife.js "disturbed": the first area over the animal's threshold within 42 m.
+            if (centre && load > above && d < fx(42)) { *centre = q; return load; }
+            if (d < fx(46)) peak = aiverse::fxMax(peak, load * aiverse::fxMin(fx(1), (fx(46) - d) / 19));
+        }
+        return centre ? Fixed{} : peak;
     }
 };
 }  // namespace
