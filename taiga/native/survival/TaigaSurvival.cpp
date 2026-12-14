@@ -10,6 +10,8 @@
 #include "TaigaWater.h"
 #include "../core/TaigaWorld.h"
 #include "engine/game/Components.h"
+#include "engine/physis/Physis.h"
+#include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/game/Script.h"
 #include "engine/sim/CommonComponents.h"
 #include <memory>
@@ -161,8 +163,13 @@ public:
         if (const auto s = v.find(k::sleepTicks); s != v.end() && s->second > 0) mul = Real{};
     }
 
-    // "den": the den action (also the bear's "den" ability, topDown button B). "build_den" {at}: stage 4's planning
-    // HUD confirmed a den lot at that point; the site search runs there instead of at the bear.
+    static bool loaded(GameCore& game, const char* id) {
+        for (const auto& m : game.native().ids()) if (m == id) return true;
+        return false;
+    }
+
+    // "build_den" {at}: stage 4's planning HUD confirmed a den lot at that point; the site search runs there
+    // instead of at the bear. ("den": the same action as B, for scripts.)
     bool scriptCommand(GameCore&, Simulation&, NativeState& state, const ScriptCommandDef& def, const Command& cmd) const override {
         if (def.id != "den" && def.id != "build_den") return false;
         auto& v = state.values;
@@ -189,13 +196,12 @@ public:
         }
         const auto* tr = sim.world().tryGet<Transform>(bear);
         if (!tr) return;
-        // the bear's "den" ability (game.json topDown.buttons, key B): kEvAbility of this tick
-        if (const auto* type = sim.world().tryGet<Unit>(bear); type && size_t(type->type) < game.rules().types.size()) {
-            const auto& abilities = game.rules().types[type->type].abilities;
-            for (size_t i = 0; i < abilities.size(); ++i)
-                if (abilities[i].id == "den")
-                    for (const SimEvent& e : sim.events())
-                        if (e.type == kEvAbility && e.a == bear && e.value == int64_t(i)) v[k::request] = 1;
+        // B (taiga_key_build, set by taiga_core): the den action once a site exists (seasons.js input.build). Before
+        // that B opens stage 4's plan (main.js openPlan), which answers with build_den; without stage 4 it digs here.
+        static const std::string buildKey = taiga::keyVar("build");
+        if (taiga::bus::flag(game, sim, buildKey.c_str()) && (v[k::placed] || !loaded(game, "taiga_construction"))) {
+            v[k::request] = 1;
+            game.setVar(sim, buildKey, Real{});
         }
         Ctx c{game, sim, state, bear, tick, rate};
         c.x = mm(tr->pos.x) + v[k::originX];
@@ -746,6 +752,15 @@ private:
         set(bus::kDenActivity, working ? (stage == DenStage::Dig ? 1 : 2) : 0);
         setMilli(bus::kDenProgress, (stage == DenStage::Dig ? v[k::dig] : stage == DenStage::Line ? v[k::lining] : 0) / 1000);
         if (auto* rt = taiga::runtime(c.sim); rt) rt->world.setFrost(double(cl.ice) / 1000.0, double(cl.snowpack) / 1000.0);
+        // Snow and ice are PHYSIS state (map physis.snowIce "external": this module is their one writer); the
+        // flood surge is the NEREID map water rise. The terrain cover and the water draw from them.
+        if (physis::externalSnowIce(c.sim.world())) {
+            if (cl.snowpack != v["physisSnow"] || cl.ice != v["physisIce"]) {   // milli, written on change
+                physis::writeSnowIce(c.sim.world(), ratio(cl.snowpack, 1000), ratio(cl.ice, 1000));
+                v["physisSnow"] = cl.snowpack; v["physisIce"] = cl.ice;
+            }
+        }
+        lib::nereid::setMapWaterRise(c.sim.world(), ratio(v["surge"], 1000));
         shareDen(c);
     }
     // The den in stage 1's world (collision, the earthwork the bear walks on): world.setDen as in den.js, only on change.
