@@ -9,6 +9,7 @@
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/data/JsonCompose.h"
+#include "engine/game/ColliderShape.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
 #include "engine/game/Tiles.h"
@@ -89,6 +90,9 @@ int main(int argc, char** argv) {
             CHECK(stageOf() == 2, "dug in 12 s (stage %lld, dig %lld)", (long long)stageOf(),
                   (long long)(denOf() ? denOf()->dig : -1));
             CHECK(maxDig > .9, "dig pose published (max %.3f)", maxDig);
+            bool collider = false;
+            w.each<sv::Den>([&](Entity e, sv::Den&) { collider = w.has<ColliderShape>(e); });
+            CHECK(collider, "den mound has its ColliderShape");
         }
         // salmon: shown (kUnitHidden cleared) near the bear on open water, hidden again beyond 31 m
         {

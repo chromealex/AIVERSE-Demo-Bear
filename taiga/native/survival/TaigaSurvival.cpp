@@ -14,6 +14,7 @@
 #include "TaigaWater.h"
 #include "../core/Components.h"
 #include "../core/TaigaWorld.h"
+#include "engine/game/ColliderShape.h"
 #include "engine/game/Components.h"
 #include "engine/game/DirectControl.h"
 #include "engine/physis/Physis.h"
@@ -87,6 +88,7 @@ public:
         component<Salmon>(sim, "taiga.survival.salmon");
         component<mech::EcologyResourceNode>(sim, "survival_ecology.resource_node");
         resource<Year>(sim, "taiga.survival.year");
+        registerColliderShape(sim);   // the den mound's collision shape
         sim.world().setResource<Year>();
     }
 
@@ -264,6 +266,10 @@ private:
             u->facing.x = ratio(-i64(std::llround(site.dx * 1000)), 1000); u->facing.z = ratio(-i64(std::llround(site.dz * 1000)), 1000);
             u->facing.y = Real{};
         }
+        // world.js setDen: the mound is a circle of 1.09 m, .91 m high (engine ColliderShape, found through the unit hash)
+        ColliderShape shape;
+        shape.radius = ratio(109, 100); shape.height = ratio(91, 100);
+        c.sim.world().add<ColliderShape>(mound, shape);
         c.den = &c.sim.world().add<Den>(mound, d);
     }
 
