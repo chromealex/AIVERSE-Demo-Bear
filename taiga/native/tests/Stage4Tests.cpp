@@ -317,7 +317,7 @@ static void legacy() {
     CHECK(imported.has_value());
     if (!imported) return;
     const auto s = build::read(imported->construction);
-    CHECK(s.lots.size() == 2);                       // the village worker's roof stays with stage 3
+    CHECK(s.lots.size() == 3 && s.lots[2].shared);   // the shared village roof is kept, as in JS
     CHECK(s.lots[0].paid && s.lots[1].paid);         // v0 -> v1: costs were deducted at placement
     CHECK(near(s.lots[1].food, 40));                 // clamped to the cache size
     CHECK(s.stock[0] == 4 && s.stock[2] == 6 && s.used.size() == 1 && s.village);

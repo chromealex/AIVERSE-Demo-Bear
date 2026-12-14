@@ -20,4 +20,17 @@ cmake -S "$engine" --preset web -B "$build" \
   -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF
 cmake --build "$build" --target aiverse_client
 python3 "$engine/tools/web/stage_static.py" "$build" "$site"
+# Game-side web plugin (old three.js save import): copy it next to index.html and load it at the engine's marker.
+mkdir -p "$site/plugins"
+cp "$here/tools/aiverse/web/taiga-legacy.js" "$site/plugins/"
+python3 - "$site/index.html" <<'PY'
+import re, sys
+p = sys.argv[1]
+html = open(p, encoding="utf-8").read()
+tag = '<script src="plugins/taiga-legacy.js"></script>'
+if tag not in html:
+    html, n = re.subn(r'(<meta[^>]*aiverse-plugin-scripts[^>]*>)', lambda m: m.group(1) + tag, html, count=1)
+    if n != 1: sys.exit("index.html has no aiverse-plugin-scripts marker")
+    open(p, "w", encoding="utf-8").write(html)
+PY
 echo "staged: $site  (test: python3 $engine/tools/web/serve.py $site --no-isolation)"

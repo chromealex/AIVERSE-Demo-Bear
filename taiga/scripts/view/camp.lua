@@ -300,6 +300,38 @@ local function townView(c)
                      yaw = math.deg(math.atan(-dx, -dz)), zoom = math.max(14.5, 15 * aspect) * townZoom})
 end
 
+-- ---------------------------------------------------------------- the three.js save (once, into an empty camp)
+local legacyQueue, legacyState = nil, "wait"
+local function legacyStep(c)
+    if legacyState == "done" or not c then return end
+    if legacyQueue == nil then
+        if not c.legacyOpen then legacyState = "done" return end
+        local ok, status, text = view.ui_call("taiga_legacy")
+        if not ok or status == "none" then legacyState = "done" return end
+        if status ~= "ready" then return end
+        -- 3 bytes per word, 16 words per command; FNV-1a (31 bits) checks the whole text in the simulation
+        legacyQueue = {}
+        local words, fnv = {}, 2166136261
+        for i = 1, #text, 3 do
+            local a, b, d = text:byte(i, i + 2)
+            words[#words + 1] = (a << 16) | ((b or 0) << 8) | (d or 0)
+        end
+        for i = 1, #text do fnv = ((fnv ~ text:byte(i)) * 16777619) & 0xffffffff end
+        for seq = 0, (#words - 1) // 16 do
+            local args = {seq = seq}
+            for k = 0, 15 do args["w" .. k] = words[seq * 16 + k + 1] or 0 end
+            legacyQueue[#legacyQueue + 1] = {"legacy_chunk", args}
+        end
+        legacyQueue[#legacyQueue + 1] = {"legacy_end", {bytes = #text, hash = fnv & 0x7fffffff}}
+    end
+    for _ = 1, 8 do
+        local cmd = table.remove(legacyQueue, 1)
+        if not cmd then break end
+        view.send(cmd[1], cmd[2])
+        if cmd[1] == "legacy_end" then view.ui_call("taiga_legacy_done"); legacyState = "done" end
+    end
+end
+
 -- ---------------------------------------------------------------- frame
 for k, v in pairs({camp_hidden = true, camp_menu = false, camp_message = "", camp_arrow = false, camp_arrow_style = "",
                    camp_action = "", guide_shown = false, guide_title = "", guide_task = "", guide_arrow = false,
@@ -318,6 +350,7 @@ view.on_frame(function(dt)
         if lastBook ~= nil and j.book ~= lastBook then openBook(not bookOpen) end
         lastBook = j.book
     end
+    legacyStep(c)
     campHud(c, j)
     planPanel(c)
     townView(c)

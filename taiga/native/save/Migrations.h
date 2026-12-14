@@ -9,7 +9,7 @@
 //    (life.practice) into the two NativeStates, through numbered legacy versions:
 //      v0  saves from before staged deliveries (lots without "paid": costs were deducted at placement)
 //      v1  docs/ as published (the format dynasty.js writes today)
-//      v2  normalized for AIVERSE: village worker lots and dens dropped (stages 2 and 3 own them), values clamped
+//      v2  normalized for AIVERSE: dens and unknown kinds dropped (the den is taiga_survival's), values clamped
 #pragma once
 #include "../construction/Settlement.h"
 #include "../journeys/Persist.h"
@@ -70,7 +70,7 @@ inline const std::vector<g::Migration<Legacy>>& legacySteps() {
              if (!l.settlement.isObject()) return true;
              Json lots = Json::array();
              for (const auto& lot : l.settlement["lots"].items()) {
-                 if (!lot.isObject() || lot.getBool("shared")) continue;  // village workers' lots: stage 3
+                 if (!lot.isObject()) continue;
                  if (!build::kindOf(lot.getStr("kind"))) continue;        // den, unknown kinds
                  lots.push(lot);
              }
@@ -109,6 +109,7 @@ inline std::optional<Imported> importLegacy(const Json& life) {
             for (size_t i = 0; i < 3; ++i) a.delivered[i] = lot["delivered"][i].integer(0);
             a.workX = num(lot["work"]["x"], a.x); a.workZ = num(lot["work"]["z"], a.z); a.workYaw = num(lot["work"]["yaw"], a.yaw);
             a.food = m::clamp(num(lot["food"]), Real{}, m::num(40));
+            a.shared = lot.getBool("shared");
             s.lots.push_back(a);
         }
         for (const auto& [id, used] : l.settlement["used"].members()) {
@@ -117,8 +118,12 @@ inline std::optional<Imported> importLegacy(const Json& life) {
             if (comma == std::string::npos) continue;
             s.used.push_back(build::cellId(std::stoll(id.substr(0, comma)), std::stoll(id.substr(comma + 1))));
         }
-        if (l.settlement["village"].isObject()) {
-            s.village = true; s.villageX = num(l.settlement["village"]["x"]); s.villageZ = num(l.settlement["village"]["z"]);
+        if (const Json& v = l.settlement["village"]; v.isObject()) {   // village.js data.village
+            s.village = true; s.villageX = num(v["x"]); s.villageZ = num(v["z"]);
+            s.camp.yaw = num(v["yaw"]);
+            for (size_t i = 0; i < 3 && i < v["stock"].size(); ++i) s.camp.stock[i] = std::max<int64_t>(0, v["stock"][i].integer(0));
+            s.camp.next = int(std::clamp<int64_t>(v.getInt("next", 0), 0, int64_t(build::kVillagePlan.size())));
+            s.camp.enabled = v.getBool("enabled", true);
         }
     }
     trips::Journeys j;

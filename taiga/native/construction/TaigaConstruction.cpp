@@ -66,6 +66,7 @@ public:
             const int i = scriptArgIndex(def, name);
             return i < 0 || size_t(i) >= cmd.args.size() ? d : cmd.args[size_t(i)];
         };
+        if (def.id == "legacy_chunk" || def.id == "legacy_end") return legacy(game, sim, state, def, cmd);
         if (def.id == "village_toggle") {   // village.js toggle(): pause / resume the camp's work
             if (!s.village) return false;
             s.camp.enabled = !s.camp.enabled;
@@ -274,6 +275,7 @@ public:
         j.set("seek", Json::number(int64_t(s.seek)));
         j.set("buildMenu", Json::fromBool(d.placed));
         j.set("working", Json::fromBool(s.job != b::Job::None));
+        j.set("legacyOpen", Json::fromBool(!st->values.count("legacyDone") && s.lots.empty() && !s.village));
         // Hint, action and arrow of this tick (update()): the same step on a copy, without input.
         {
             b::Settlement copy = s;
@@ -370,6 +372,52 @@ private:
         f.strength = int(bus::get(game, sim, bus::kSkillStrength).floorInt());
         f.den = den(game, sim);
         return f;
+    }
+    // The three.js save (localStorage "taiga.dynasty.1", read by the web shell's taiga-legacy plugin) arrives through the
+    // command stream: legacy_chunk {seq, w0..w15} carries 3 bytes per word, legacy_end {bytes, hash} checks and imports
+    // it (save/Migrations.h importLegacy) into both stage 4 modules. Once per match, and only into an empty camp.
+    static bool legacy(GameCore& game, Simulation& sim, NativeState& state, const ScriptCommandDef& def, const Command& cmd) {
+        auto& v = state.values;
+        if (v["legacyDone"]) return false;
+        auto& words = state.arrays["legacy"];
+        auto arg = [&](const std::string& name) {
+            const int i = scriptArgIndex(def, name);
+            return i < 0 || size_t(i) >= cmd.args.size() ? int64_t(-1) : cmd.args[size_t(i)];
+        };
+        if (def.id == "legacy_chunk") {
+            if (arg("seq") != int64_t(words.size()) / 16 || words.size() > 16 * 4096) return false;
+            for (int k = 0; k < 16; ++k) words.push_back(arg("w" + std::to_string(k)));
+            return true;
+        }
+        const int64_t bytes = arg("bytes"), hash = arg("hash");
+        std::string text;
+        for (const int64_t w : words)
+            for (int k = 2; k >= 0; --k) if (int64_t(text.size()) < bytes) text.push_back(char((w >> (8 * k)) & 0xff));
+        words.clear();
+        uint32_t fnv = 2166136261u;
+        for (const unsigned char c : text) fnv = (fnv ^ c) * 16777619u;
+        if (int64_t(text.size()) != bytes || int64_t(fnv & 0x7fffffff) != hash) {
+            game.postMessage(sim, 1, "Старое сохранение повреждено", {}, 4.f);
+            return false;
+        }
+        b::Settlement current = b::read(state);
+        if (!current.lots.empty() || current.village) { v["legacyDone"] = 1; return false; }
+        std::optional<taiga::save::Imported> imported;
+        try { imported = taiga::save::importLegacy(Json::parse(text)); } catch (const std::exception&) { imported.reset(); }
+        if (!imported) { game.postMessage(sim, 1, "Старое сохранение не удалось перенести", {}, 4.f); v["legacyDone"] = 1; return false; }
+        auto lotUnits = state.arrays["lotUnits"], nodeUnits = state.arrays["nodeUnits"];
+        state = imported->construction;
+        state.arrays["lotUnits"] = lotUnits; state.arrays["nodeUnits"] = nodeUnits;
+        state.values["legacyDone"] = 1;
+        const auto ids = game.native().ids();
+        if (auto* store = sim.world().resource<NativeStore>())
+            for (size_t i = 0; i < ids.size() && i < store->modules.size(); ++i)
+                if (ids[i] == "taiga_journeys") store->modules[i] = imported->journeys;
+        b::Outcome out;
+        out.story = "Род продолжается: постройки, походы и навыки перенесены из прежней версии";
+        out.storySeconds = 5;
+        apply(game, sim, state, taiga::site::Frame::of(game), b::read(state), out);
+        return true;
     }
     static b::VillageFacts villageFacts(GameCore& game, Simulation& sim, const b::Settlement& s) {
         namespace bus = taiga::bus;
