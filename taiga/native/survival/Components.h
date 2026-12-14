@@ -79,10 +79,9 @@ struct DenJob {
     i64 elapsed = 0, last = 0;      // micro-seconds, micro
     bool working = false;           // last p.working written
     i64 dig = 0, rake = 0, nose = 0;   // p.dig, p.rake, p.noseDown, milli
-    i64 openPlanAt = -1;            // tick B asked for stage 4's plan (main.js openPlan: no den site yet); read when == sim.tick()
 };
 inline void io(Archive& a, DenJob& x) {
-    a(x.request, x.state, x.a, x.b, x.hasNext, x.arrived, x.elapsed, x.last, x.working, x.dig, x.rake, x.nose, x.openPlanAt);
+    a(x.request, x.state, x.a, x.b, x.hasNext, x.arrived, x.elapsed, x.last, x.working, x.dig, x.rake, x.nose);
 }
 
 // On the den mound (rules type "den"): den.js site and the progress of its stages.

@@ -114,8 +114,8 @@ public:
     }
 
     // B (game.json topDown.moduleActions TaigaBuild -> this module's command, param 0): the den action once a site
-    // exists (seasons.js input.build). Before that B opens stage 4's plan (main.js openPlan: DenJob.openPlanAt = this
-    // tick, read by taiga_construction), which answers with build_den; without stage 4 it digs here. main.js routes
+    // exists (seasons.js input.build). Before that B opens stage 4's plan (main.js openPlan; taiga_construction gets
+    // the same key on its own command), which answers with build_den; without stage 4 it digs here. main.js routes
     // keys to the plan while it is open and ignores the bear's keys under the field book / camp overview: dropped.
     void command(GameCore& game, Simulation& sim, NativeState&, const Command& cmd) const override {
         if (cmd.param != 0) return;
@@ -128,7 +128,6 @@ public:
         bool den = false;
         w.each<Den>([&](Entity, Den&) { den = true; });
         if (den || !loaded(game, "taiga_construction")) job->request = true;
-        else job->openPlanAt = i64(sim.tick());
     }
 
     void tick(GameCore& game, Simulation& sim, NativeState&) const override {
