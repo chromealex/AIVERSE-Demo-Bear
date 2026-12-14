@@ -539,7 +539,7 @@ private:
         Entity bestFish = kNullEntity;
         if (const int type = game.rules().findType("salmon"); type >= 0 && !blocked) {
             const int64_t fishCount = taiga::s2::fish(sim, bear.e);
-            const bool fullFish = !sharing && !tripFish(sim, bear.p) &&
+            const bool fullFish = !sharing && !tripFish(sim, bear.e, bear.p) &&
                                   food > fx(85) && fishCount > 0;
             auto* rt = taiga::terrain(sim);
             const double bx = taiga::toWorldX(bear.p.x.toDouble()), bz = taiga::toWorldZ(bear.p.y.toDouble());
@@ -626,8 +626,8 @@ private:
         const auto* s = sim.world().tryGetConst<taiga::stage4::Skills>(bear);
         return s ? s->level[id] : 0;
     }
-    static bool tripFish(Simulation& sim, V2 at) {
-        const auto* t = sim.world().resourceConst<taiga::stage4::Trip>();
+    static bool tripFish(Simulation& sim, Entity bear, V2 at) {
+        const auto* t = sim.world().tryGetConst<taiga::stage4::Trip>(bear);
         return t && t->trail == 0 && taiga::steer::dist(V2{t->goalX, t->goalZ}, at) < fx(9);
     }
     static taiga::stage3::Hunter& hunter(Simulation& sim, Entity bear) {

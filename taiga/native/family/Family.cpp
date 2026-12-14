@@ -101,9 +101,14 @@ void start(Ctx& c, Actor& a, int64_t role, V2 at, Fixed size) {
     a.b.yaw = st::towards(at, c.p.b.p);
 }
 // Stage 4's camp (construction/Components.h, journeys/Components.h): read with defaults when stage 4 is absent.
-const taiga::stage4::Village* village(Ctx& c) {
-    const auto* v = c.sim.world().resourceConst<taiga::stage4::Village>();
-    return v && v->founded ? v : nullptr;
+// The camp: the entity carrying Village (exists once founded), its centre = that entity's Transform (map metres).
+bool village(Ctx& c, V2* at = nullptr) {
+    bool found = false;
+    c.sim.world().eachExistingConst<taiga::stage4::Village>([&](Entity e, const taiga::stage4::Village&) {
+        if (found) return;
+        if (const auto* t = c.sim.world().tryGetConst<Transform>(e)) { found = true; if (at) *at = {t->pos.x, t->pos.z}; }
+    });
+    return found;
 }
 taiga::stage4::CampEffect camp(Ctx& c) {
     const auto* e = c.sim.world().tryGetConst<taiga::stage4::CampEffect>(c.p.e);
@@ -114,7 +119,7 @@ int skill(Ctx& c, int id) {
     return s ? s->level[id] : 0;
 }
 V2 base(Ctx& c) {
-    if (const auto* v = village(c)) return {v->x, v->z};
+    if (V2 at; village(c, &at)) return at;
     return c.l.base;
 }
 
