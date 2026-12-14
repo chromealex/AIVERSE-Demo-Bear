@@ -8,6 +8,7 @@
 #include "engine/game/Components.h"
 #include "engine/game/DirectControl.h"
 #include "engine/game/GameCore.h"
+#include <cmath>
 #include <string>
 
 namespace taiga::hero {
@@ -49,6 +50,17 @@ inline void place(aiverse::game::GameCore& game, aiverse::Simulation& sim, const
     const Vec3 before = t->pos;
     Vec3 at = f.toMap(x, z);
     at.y = game.groundHeight(sim, at);
+    if (auto* rt = taiga::runtime(sim)) {
+        // building.js writes p.x / p.z / p.yaw of the controller (p.aligning: the feet shuffle in place)
+        auto& p = rt->bear.p;
+        const double nx = x.toDouble(), nz = z.toDouble();
+        p.phase += std::hypot(nx - p.x, nz - p.z) / 1.247;
+        p.x = nx; p.z = nz; p.yaw = yaw.toDouble(); p.aligning = true;
+        p.y = rt->world.footing(nx, nz);
+        at.y = taiga::real(p.y);
+        rt->lastX = at.x.toDouble(); rt->lastZ = at.z.toDouble();
+        if (auto* pose = sim.world().tryGet<aiverse::game::AuthoredPose>(bear)) { pose->hasY = true; pose->y = at.y; }
+    }
     t->pos = at;
     t->prevPos = glide ? before : at;
     const Real turns = m::engineYawFromRadians(yaw);

@@ -78,7 +78,7 @@ inline const q::QuestDefs& questDefs() {
 
 // ---- world access
 struct World {
-    std::function<Real(Real, Real)> bank;       // shore distance (taiga_survival TaigaWater), negative in water
+    std::function<Real(Real, Real)> bank;       // shore distance (world.js bankDistance), negative in water
     std::function<Real(Real, Real)> ground;     // ground height (engine heightfield; the original used elevation())
     std::function<Real(Real, Real)> clearance;  // distance to the nearest obstacle edge
 };

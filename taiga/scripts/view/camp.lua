@@ -189,12 +189,23 @@ local function bookData(j)
                       questTitle = f.questTitle or "", story = f.story or "", tasks = f.tasks or {}, inherit = f.inherit or {},
                       tales = f.tales or {}, has_tales = f.tales ~= nil and #f.tales > 0})
     if not j then return end
-    -- map: the baked atlas.png (north up, east right), 572 dp wide, 300 dp tall, scrolled to keep the bear in view
-    local size = j.mapSize or 192
-    local k = 572 / size
-    local function v(p) return (size - p.x) * k end
-    local top = math.max(300 - 572, math.min(0, 150 - v(j.bear)))
-    local function at(p) return fmt("left:%.0fdp;top:%.0fdp;", p.z * k, v(p) + top) end
+    -- map: atlas.js drawMap framing. The 800 x 406 canvas of the original, shown 572 dp wide: centre and scale from
+    -- the bear, home and goals (at most 3 px per metre), north (+X) up, the baked atlas.png (1 m per pixel) under it.
+    local size = j.mapSize or 800
+    local k = 572 / 800
+    local all = {j.bear, j.home}
+    for _, g in ipairs(j.goals or {}) do all[#all + 1] = g end
+    local x0, x1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge
+    for _, a in ipairs(all) do
+        x0 = math.min(x0, a.x); x1 = math.max(x1, a.x); z0 = math.min(z0, a.z); z1 = math.max(z1, a.z)
+    end
+    local cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    local scale = math.min(3, 330 / math.max(1e-6, x1 - x0), 702 / math.max(1e-6, z1 - z0))
+    local function u(a) return 400 + (a.z - cz) * scale end
+    local function v(a) return 203 - (a.x - cx) * scale end
+    local function at(p) return fmt("left:%.1fdp;top:%.1fdp;", u(p) * k, v(p) * k) end
+    local mapStyle = fmt("left:%.1fdp;top:%.1fdp;width:%.1fdp;height:%.1fdp;", (400 - cz * scale) * k,
+                         (203 - (size - cx) * scale) * k, size * scale * k, size * scale * k)
     local goals = {}
     for i, g in ipairs(j.goals or {}) do
         goals[i] = {index = i, id = g.id or "", label = tostring(i), title = g.title, detail = g.detail, reward = g.reward or "",
@@ -204,7 +215,7 @@ local function bookData(j)
     for i, h in ipairs(j.huts or {}) do huts[i] = {index = i - 1, title = h.title, detail = h.detail, style = at(h)} end
     local hot = {}
     for i, a in ipairs(j.areas or {}) do hot[i] = {style = at(a)} end
-    ui.set("trips", {stats = j.tripStats, mapStyle = fmt("top:%.0fdp;", top), homeStyle = at(j.home), meStyle = at(j.bear),
+    ui.set("trips", {stats = j.tripStats, mapStyle = mapStyle, homeStyle = at(j.home), meStyle = at(j.bear),
                      goals = goals, huts = huts, areas = hot, alert = j.alert, active = j.trip})
     local list = {}
     for i, s in ipairs(j.skills or {}) do

@@ -24,8 +24,10 @@
     .stats span { flex:1; text-align:center; font-size:12dp; color:#6e5d3d; }
     .stats strong { display:block; font-size:22dp; color:#2b2419; }
     li { display:block; margin:3dp 0; }
-    #map { position:relative; width:572dp; height:300dp; overflow:hidden; border-radius:10dp; border:1dp #7e6a45; }
+    #map { position:relative; width:572dp; height:290dp; overflow:hidden; border-radius:10dp; border:1dp #7e6a45; }
     #map img.terrain { position:absolute; left:0; top:0; width:572dp; height:572dp; }
+    #map .gv { position:absolute; top:0; width:1dp; height:290dp; background-color:#ffedbd26; }
+    #map .gh { position:absolute; left:0; width:572dp; height:1dp; background-color:#ffedbd26; }
     .pin { position:absolute; width:30dp; height:30dp; margin-left:-15dp; margin-top:-15dp; border-radius:15dp; text-align:center; line-height:30dp;
            font-weight:bold; background-color:#ffe2a4; border:2dp #273025; color:#212516; pointer-events:auto; }
     .hut { position:absolute; width:14dp; height:14dp; margin-left:-7dp; margin-top:-7dp; border-radius:7dp; background-color:#b3e8cb; border:1dp #17372f; }
@@ -76,6 +78,7 @@
       <p>{{trips.stats}}</p>
       <div id="map">
         <img class="terrain" src="../atlas.png" data-attr-style="trips.mapStyle"/>
+        <div class="gv" style="left:0.0dp;"></div><div class="gv" style="left:57.2dp;"></div><div class="gv" style="left:114.4dp;"></div><div class="gv" style="left:171.6dp;"></div><div class="gv" style="left:228.8dp;"></div><div class="gv" style="left:286.0dp;"></div><div class="gv" style="left:343.2dp;"></div><div class="gv" style="left:400.4dp;"></div><div class="gv" style="left:457.6dp;"></div><div class="gv" style="left:514.8dp;"></div><div class="gh" style="top:0.0dp;"></div><div class="gh" style="top:57.2dp;"></div><div class="gh" style="top:114.4dp;"></div><div class="gh" style="top:171.6dp;"></div><div class="gh" style="top:228.8dp;"></div><div class="gh" style="top:286.0dp;"></div>
         <div class="hot" data-for="a : trips.areas" data-attr-style="a.style"></div>
         <div class="hut" data-for="h : trips.huts" data-attr-style="h.style"></div>
         <div class="home" data-attr-style="trips.homeStyle"></div>

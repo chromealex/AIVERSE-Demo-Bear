@@ -2,20 +2,21 @@
 """Map image of the field book's expedition page (docs/atlas.js drawMap), baked from the generated map.
 
 The original draws the terrain into a canvas every time the book opens: water in teal, land toned by elevation with
-a little hash noise and contour steps, a faint 80 px grid. The AIVERSE HUD shows a picture, so this bakes the same
-palette for the whole map (taiga/maps/taiga.json + .r16) into taiga/ui/atlas.png, north (+X) up and east (+Z) right
-as in the original. The view script puts the markers over it in map metres. Run after make_map.mjs.
+a little hash noise and contour steps. The AIVERSE HUD shows a picture, so this bakes the same palette for the whole
+map (taiga/maps/taiga.json + .r16) into taiga/ui/atlas.png at 1 m per pixel, north (+X) up and east (+Z) right as in
+the original. The view script frames it like drawMap (centre and scale from the bear, home and goals), and the book
+document draws the canvas-fixed 80 px grid and the markers on top. Run after make_map.mjs.
 """
 import json
 import struct
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 TAIGA = ROOT / "taiga"
-SCALE = 2  # metres per pixel
+SCALE = 1  # metres per pixel
 
 
 def imul(a, b):
@@ -62,16 +63,10 @@ def main():
                 rgb = tuple(max(0, min(255, int(v))) for v in (43 + tone * 1.17, 70 + tone * .95, 57 + tone * .62))
             px[col, row] = rgb
             last = h
-    big = img.resize((w * 2, w * 2), Image.NEAREST)
-    draw = ImageDraw.Draw(big, "RGBA")
-    step = max(1, (40 // SCALE) * 2)  # the original's 80 px grid at its 2 px per metre: one line per 40 m
-    for k in range(0, w * 2, step):
-        draw.line([(k, 0), (k, w * 2)], fill=(255, 237, 189, 38))
-        draw.line([(0, k), (w * 2, k)], fill=(255, 237, 189, 38))
     out = TAIGA / "ui" / "atlas.png"
     out.parent.mkdir(parents=True, exist_ok=True)
-    big.save(out, optimize=True)
-    print(f"{out.relative_to(ROOT)}: {w * 2} px, {SCALE / 2:g} m per pixel")
+    img.save(out, optimize=True)
+    print(f"{out.relative_to(ROOT)}: {w} px, {SCALE:g} m per pixel")
 
 
 if __name__ == "__main__":

@@ -118,7 +118,11 @@ inline bool blocksWork(const Lot& a, P at, Real yaw) {
 struct SiteQuery {
     std::function<Real(Real, Real)> bank;       // shore distance in metres, negative in water (taiga_survival)
     std::function<Real(Real, Real)> ground;     // ground height
-    std::function<Real(Real, Real)> clearance;  // distance to the nearest tree, rock or log edge (large when none)
+    std::function<Real(Real, Real)> clearance;  // distance to the nearest obstacle edge of world.near (large when none)
+    std::function<Real(Real, Real)> unbuilt;    // the same without finished structures (building.js obstacles)
+    std::function<Real(Real, Real)> unstumped;  // the same without stumps (village.js dry)
+    Real natural(Real x, Real z) const { return unbuilt ? unbuilt(x, z) : clearance(x, z); }
+    Real open(Real x, Real z) const { return unstumped ? unstumped(x, z) : clearance(x, z); }
 };
 struct Bear { Real x{}, z{}, yaw{}; };
 struct Den { bool placed = false; Real x{}, z{}, yaw{}; };  // entrance in world metres (bus taiga_den_x/z are map metres), yaw in radians
@@ -195,7 +199,7 @@ inline Check blueprint(const SiteQuery& q, Bear bear, const std::vector<Lot>& lo
         if (q.bank(p.x, p.z) < m::k(.16)) return fail("Край постройки попадает в воду");
         const Real y = q.ground(p.x, p.z);
         lo = m::min(lo, y); hi = m::max(hi, y);
-        if (q.clearance(p.x, p.z) < m::k(.21)) return fail("Мешает дерево, камень или валежник");
+        if (q.natural(p.x, p.z) < m::k(.21)) return fail("Мешает дерево, камень или валежник");
         for (const auto& [f, r] : bodyShape())
             if (m::range(point(me, bear.yaw, m::k(f)), p) < m::k(r) + m::k(.17)) return fail("Отодвиньте постройку от медведя");
     }

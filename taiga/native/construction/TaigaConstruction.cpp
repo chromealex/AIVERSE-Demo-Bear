@@ -180,6 +180,8 @@ public:
             const bool fire = in.fire, wasFire = v["fire"] != 0;
             v["fire"] = fire;
             if (fire && !wasFire) b::confirm(query(game, sim, frame), me, s, den(game, sim), out);
+            bus::set(game, sim, taiga::kVarPlanning, s.plan ? 1_fx : Real{});
+            bus::set(game, sim, taiga::kVarBusy, Real{});
             apply(game, sim, state, frame, s, out);
             return;
         }
@@ -207,7 +209,10 @@ public:
         if (out.pose) pin(state, {(*out.pose)[0], (*out.pose)[1], (*out.pose)[2]});
         else if (!held || s.job == b::Job::None) pin(state, *bear);
 
-        // Bus outputs.
+        // Bus outputs. taiga_core reads busy / planning: main.js steps the controller with no input while a job
+        // runs (build.update returned busy) and not at all while the planning panel is open.
+        bus::set(game, sim, taiga::kVarBusy, s.job != b::Job::None ? 1_fx : Real{});
+        bus::set(game, sim, taiga::kVarPlanning, s.plan ? 1_fx : Real{});
         bus::set(game, sim, bus::kInsulation, m::num(out.insulation));
         bus::set(game, sim, bus::kResting, out.resting ? 1_fx : Real{});
         bus::set(game, sim, bus::kSheltered, out.sheltered ? 1_fx : Real{});
@@ -488,6 +493,8 @@ private:
         q.bank = [&game, &sim, f](Real x, Real z) { return taiga::site::bank(game, sim, f, x, z); };
         q.ground = [&game, &sim, f](Real x, Real z) { return taiga::site::ground(game, sim, f, x, z); };
         q.clearance = [&game, &sim, f](Real x, Real z) { return taiga::site::clearance(game, sim, f, x, z); };
+        q.unbuilt = [&game, &sim, f](Real x, Real z) { return taiga::site::clearance(game, sim, f, x, z, 4_fx, taiga::site::Blocks::NoStructures); };
+        q.unstumped = [&game, &sim, f](Real x, Real z) { return taiga::site::clearance(game, sim, f, x, z, 4_fx, taiga::site::Blocks::NoStumps); };
         return q;
     }
 
@@ -505,6 +512,34 @@ private:
         auto& v = state.values;
         if (out.structuresChanged || out.sitesChanged || v["unitsDirty"]) { rebuildLots(game, sim, state, f, s); v["unitsDirty"] = 0; }
         if (v["nodesDirty"]) { rebuildNodes(game, sim, state, f, s); v["nodesDirty"] = 0; }
+        syncStructures(sim, s);
+    }
+    // building.js refresh: finished buildings except beds are obstacles of the shared world (the bear collides with
+    // them, world.near reports them). The world is derived data of taiga_core: re-sent whenever it or the lots change.
+    static void syncStructures(Simulation& sim, const b::Settlement& s) {
+        auto* rt = taiga::runtime(sim);
+        if (!rt) return;
+        uint64_t sig = 1469598103934665603ull;
+        auto mix = [&](int64_t v) { sig = (sig ^ uint64_t(v)) * 1099511628211ull; };
+        for (const auto& a : s.lots)
+            if (a.progress >= 1_fx && a.kind != b::kBed) { mix(a.kind); mix(a.x.raw); mix(a.z.raw); mix(a.y.raw); mix(a.yaw.raw); }
+        static const void* sentTo = nullptr;
+        static uint64_t sent = 0;
+        if (sentTo == rt && sent == sig) return;
+        std::vector<taiga::geo::Block> list;
+        for (const auto& a : s.lots) {
+            if (a.progress < 1_fx || a.kind == b::kBed) continue;
+            const auto& d = b::types()[size_t(a.kind)];
+            taiga::geo::Block o;
+            o.kind = taiga::geo::Kind::Structure;
+            o.x = a.x.toDouble(); o.z = a.z.toDouble(); o.y = a.y.toDouble();
+            o.r = d.depth; o.h = d.height; o.half = std::max(0.0, d.width - d.depth);
+            o.dx = std::sin(a.yaw.toDouble()); o.dz = std::cos(a.yaw.toDouble());
+            o.tag = a.kind;
+            list.push_back(std::move(o));
+        }
+        rt->world.setStructures(std::move(list));
+        sentTo = rt; sent = sig;
     }
     static void clear(Simulation& sim, std::vector<int64_t>& units) {
         for (const int64_t packed : units)

@@ -64,7 +64,7 @@ inline void help(Settlement& s, int index, Real amount, Bear bear, Outcome& out)
 }
 
 // village.js dry(): on land and clear of trunks.
-inline bool dry(const SiteQuery& q, P p) { return q.bank(p.x, p.z) > m::k(.1) && q.clearance(p.x, p.z) > m::k(.45); }
+inline bool dry(const SiteQuery& q, P p) { return q.bank(p.x, p.z) > m::k(.1) && q.open(p.x, p.z) > m::k(.45); }
 inline Real direction(P a, P b) { return m::atan2r(a.z - b.z, b.x - a.x); }
 
 // village.js workPlaces(): the entrance, then up to four spots around the sides.

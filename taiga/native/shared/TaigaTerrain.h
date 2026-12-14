@@ -1,7 +1,7 @@
 // Pure formulas of docs/world.js that stage 4 needs (hash, the seeded random, value noise, river and lake centres,
 // meadows), on the simulation scalar. hash and Random are bit-exact ports of the original integer code; the rest
 // follows the original to Q16 precision. Water and shore distances are NOT computed here: the shore of the
-// simulation is taiga_survival's TaigaWater (baked from the same map), passed in as `bank`.
+// simulation is world.js bankDistance (taiga_core geo), passed in as `bank`.
 #pragma once
 #include "TaigaMath.h"
 #include <cstdint>
