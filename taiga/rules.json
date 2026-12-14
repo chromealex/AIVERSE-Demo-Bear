@@ -23,9 +23,9 @@
   "viewScripts": ["scripts/view/taiga.lua"],
 
   "nativeModules": [
-    {"id": "taiga_core", "command": 32768, "config": {"bear": "bear", "stickYaw": 0}},
+    {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
     {"id": "taiga_wildlife", "config": {"hare": "hare", "deer": "deer", "seed": 82}},
-    {"id": "taiga_family", "config": {"cub": "bear_cub", "adult": "bear_adult", "wolf": "wolf", "bear": "bear", "seed": 4242}}
+    {"id": "taiga_family", "command": 32771, "config": {"cub": "bear_cub", "adult": "bear_adult", "wolf": "wolf", "bear": "bear", "seed": 4242}}
   ],
 
   "commands": {

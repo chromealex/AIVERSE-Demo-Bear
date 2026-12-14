@@ -149,6 +149,10 @@ inline void io(aiverse::Archive& a, ActorComponent& c) {
 }
 struct MarkComponent { int64_t order = 0; Fixed yaw{}; };
 inline void io(aiverse::Archive& a, MarkComponent& m) { a(m.order, m.yaw); }
+// On the bear: the keys of this module's command (game.json topDown.moduleActions, command 32771: param 0 swat E,
+// 1 interact F, 2 call H) pressed since the last tick; the tick reads and clears them.
+struct KeysComponent { bool swat = false, interact = false, call = false; };
+inline void io(aiverse::Archive& a, KeysComponent& k) { a(k.swat, k.interact, k.call); }
 struct GestureComponent {
     int64_t gesture = 0;
     uint64_t markTree = 0;        // the tree entity a mark gesture scratches
@@ -182,6 +186,7 @@ inline void registerTypes(aiverse::Simulation& sim) {
     sim.registerPersistentComponent<ActorComponent>("taiga.family.actor", 1);
     sim.registerPersistentComponent<GestureComponent>("taiga.family.gesture", 1);
     sim.registerPersistentComponent<MarkComponent>("taiga.family.mark", 1);
+    sim.registerPersistentComponent<KeysComponent>("taiga.family.keys", 1);
 }
 // The tick's working view from the World: the lineage resource, every unit with an ActorComponent in its slot
 // (position and heading from its Transform) and the bear's gesture.

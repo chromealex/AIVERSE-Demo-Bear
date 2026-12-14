@@ -3,6 +3,8 @@
 //   taiga_stage3_check <taiga project dir>
 // Built only with -DTAIGA_STAGE3_CHECK=ON (see native/CMakeLists.txt); exit code 0 = every check passed.
 #include "../family/Life.h"
+#include "../family/Components.h"
+#include "../core/Components.h"
 #include "../wildlife/TaigaBus.h"
 #include "../core/TaigaWorld.h"
 #include "engine/core/NativeBytes.h"
@@ -58,6 +60,11 @@ struct Match {
     Real var(const char* n) { return taiga::bus::get(*game, *sim, n); }
     void set(const char* n, Real v) { game->setVar(*sim, n, v); }
     Entity bear() { return taiga::findBear(*game, *sim); }
+    // stage 3's public state (family/Components.h) and stage 1's hold flags
+    int64_t caught() { return taiga::stage3::hunter(sim->world(), bear()).game; }
+    void caught(int64_t n) { auto* h = sim->world().tryGet<taiga::stage3::Hunter>(bear()); (h ? *h : sim->world().add<taiga::stage3::Hunter>(bear())).game = n; }
+    bool hunting() { const auto* h = sim->world().tryGetConst<taiga::BearHold>(bear()); return h && h->hunting; }
+    int incident() { return taiga::stage3::nature(sim->world()).incident; }
     Transform& bearT() { return sim->world().get<Transform>(bear()); }
     std::vector<Entity> units(const char* type) { return game->unitsOf(*sim, -1, game->rules().findType(type)); }
     void steps(Real seconds, const std::function<void()>& each = {}) {
@@ -70,6 +77,11 @@ struct Match {
             Command c; c.player = 1; c.type = kCmdDirectControlAbility; c.param = int64_t(i); c.tick = sim->tick();
             sim->submit(c);
         }
+    }
+    // a game key as game.json topDown.moduleActions sends it: taiga_family's command 32771 (0 swat, 1 interact, 2 call)
+    void key(int param) {
+        Command c; c.player = 1; c.type = 32771; c.param = param; c.tick = sim->tick();
+        sim->submit(c);
     }
     // the family as the module sees it: lineage resource, actor components, the bear's gesture (ECS)
     taiga::family::Life life() { return taiga::family::gatherLife(*sim, bear()); }
@@ -110,10 +122,10 @@ static void hunt(const std::string& dir) {
         auto& b = w.bearT();
         auto& t = w.sim->world().get<Transform>(h);
         const st::V2 at = st::V2{b.pos.x, b.pos.z} + st::forward(b.yaw) * fx(1);
-        if (w.var(taiga::bus::kHunting) == Real{}) { t.pos = {at.x, w.game->groundHeight(*w.sim, {at.x, {}, at.y}), at.y}; }
+        if (!w.hunting()) { t.pos = {at.x, w.game->groundHeight(*w.sim, {at.x, {}, at.y}), at.y}; }
     };
-    for (int i = 0; i < 30 && w.var(taiga::bus::kHunting) == Real{} && w.var(taiga::bus::kGame) == Real{}; ++i) { place(); w.steps(Real::fromRatio(1, 30), [&] { w.survivalStub(); }); }
-    CHECK(w.var(taiga::bus::kHunting) > Real{} || w.var(taiga::bus::kGame) > Real{}, "no catch started");
+    for (int i = 0; i < 30 && !w.hunting() && w.caught() == 0; ++i) { place(); w.steps(Real::fromRatio(1, 30), [&] { w.survivalStub(); }); }
+    CHECK(w.hunting() || w.caught() > 0, "no catch started");
     {   // the view snapshot names the bear and the prey (handles as decimal strings) while the catch runs
         const Json snap = w.game->native().viewSnapshot(*w.game, *w.sim, 1, "taiga_wildlife");
         const std::string bear = snap["bear"].str(), prey = snap["hunt"]["prey"].str();
@@ -123,9 +135,9 @@ static void hunt(const std::string& dir) {
         CHECK(fam["actors"].size() >= 1 && fam["bear"].str() == bear, "family snapshot %s", fam.dump(-1).c_str());
     }
     w.steps(fx(3), [&] { w.survivalStub(); });
-    CHECK(w.var(taiga::bus::kGame) == fx(1), "game %f", w.var(taiga::bus::kGame).toDouble());
+    CHECK(w.caught() == 1, "game %lld", (long long)w.caught());
     CHECK(w.var(taiga::bus::kFood) - before >= fx(28), "food %f -> %f", before.toDouble(), w.var(taiga::bus::kFood).toDouble());
-    CHECK(w.var(taiga::bus::kHunting) == Real{}, "still hunting");
+    CHECK(!w.hunting(), "still hunting");
     std::printf("hunt: food %.1f -> %.1f\n", before.toDouble(), w.var(taiga::bus::kFood).toDouble());
 }
 
@@ -134,7 +146,7 @@ static void growUp(const std::string& dir) {
     w.steps(fx(1), [&] { w.survivalStub(); });
     CHECK(w.life().age == 0, "starts as a cub");
     CHECK(w.units("bear_adult").size() == 1, "mother %zu", w.units("bear_adult").size());
-    w.set(taiga::bus::kFish, fx(1)); w.set(taiga::bus::kGame, fx(1));
+    w.set(taiga::bus::kFish, fx(1)); w.caught(1);
     w.steps(fx(1), [&] { w.survivalStub(); });
     CHECK(w.life().age == 2, "grown after fish and game: %lld", (long long)w.life().age);
     w.steps(fx(8), [&] { w.survivalStub(); });
@@ -152,7 +164,7 @@ static void packFight(const std::string& dir) {
     w.life(l);
     w.set(taiga::bus::kSeason, fx(1));   // winter: the pack is the only choice
     w.steps(Real::fromRatio(1, 10), [&] { w.survivalStub(); });
-    CHECK(w.var(taiga::bus::kIncident) == fx(3), "incident %f", w.var(taiga::bus::kIncident).toDouble());
+    CHECK(w.incident() == 3, "incident %d", w.incident());
     CHECK(w.units("wolf").size() == 3, "wolves %zu", w.units("wolf").size());
     const Real food = w.var(taiga::bus::kFood);
     w.steps(fx(8), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); });
@@ -174,7 +186,7 @@ static void packFight(const std::string& dir) {
     CHECK(repelled >= 1, "no swat landed");
     w.steps(fx(8), [&] { w.survivalStub(); w.set(taiga::bus::kSeason, fx(1)); });
     CHECK(w.life().alert == 0, "pack still there: alert %lld repelled %lld", (long long)w.life().alert, (long long)w.life().repelled);
-    CHECK(w.var(taiga::bus::kIncident) == Real{}, "incident not over");
+    CHECK(w.incident() == 0, "incident not over");
     std::printf("pack: repelled %lld, food %.1f -> %.1f\n", (long long)w.life().repelled, food.toDouble(), w.var(taiga::bus::kFood).toDouble());
 }
 
@@ -191,9 +203,9 @@ static void lineage(const std::string& dir) {
     l = w.life();
     CHECK(l.born == 1 && l.winters == 1, "born %lld winters %lld", (long long)l.born, (long long)l.winters);
     CHECK(w.units("bear_cub").size() == 2, "cubs %zu", w.units("bear_cub").size());
-    w.ability("call");
+    w.key(2);   // H
     w.steps(fx(4), [&] { w.survivalStub(); });
-    CHECK(w.life().following, "family follows");
+    CHECK(w.life().following, "family follows the H key");
     for (auto e : w.units("bear_cub")) CHECK(dist2(w.sim->world().get<Transform>(e), w.bearT()) < fx(8), "cub not near");
     l = w.life(); l.feeds = 1; w.life(l);
     w.steps(fx(1, 2), [&] { w.survivalStub(); });
