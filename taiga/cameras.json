@@ -27,8 +27,8 @@
         "pitch": 9.85,
         "minPitch": -4.6,
         "maxPitch": 49.8,
-        "minDistance": 0.6,
-        "radius": 0.2,
+        "minDistance": 0.16,
+        "radius": 0.28,
         "pullIn": 40,
         "pushOut": 5.6,
         "pitchSensitivity": 0.229

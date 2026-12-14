@@ -40,10 +40,11 @@ jobs:
         run: |
           # Playwright 1.63 (headless shell 1243): under 1.66 (Chrome 160) the page stopped producing frames after the first two
           npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
-          node third_party/aiverse/platform/web/smoke.mjs build/aiverse-web build/smoke 40 "map=0"
+          # Browser stderr (GPU process, watchdog) goes to a file for the failure step below.
+          DEBUG=pw:browser node third_party/aiverse/platform/web/smoke.mjs build/aiverse-web build/smoke 40 "map=0" 2> >(tee build/browser-stderr.txt >&2)
       - name: Smoke console (on failure)
         if: failure()
-        run: tail -n 80 build/smoke/console.txt || true; nproc; grep -m1 'model name' /proc/cpuinfo || true
+        run: tail -n 80 build/smoke/console.txt || true; grep -v DEP0169 build/browser-stderr.txt | tail -n 120 || true; nproc; grep -m1 'model name' /proc/cpuinfo || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
