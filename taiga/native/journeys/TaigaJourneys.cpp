@@ -5,8 +5,10 @@
 // Bus (TaigaBus.h): reads taiga_fish, taiga_game, taiga_marks, taiga_alert, taiga_sleeping, taiga_lost, taiga_hunting,
 // taiga_den*, taiga_village*; writes taiga_skill_*, taiga_trip, taiga_trip_x/z (the guide arrow), taiga_trip_count;
 // consumes its mailbox taiga_scoops; sends rewards to taiga_construction's taiga_stock_add_*.
+// State (Ecs.h): JourneyData on the bear entity, hunting areas as "hunt_area" entities with HuntArea.
+#include "Ecs.h"
 #include "Guide.h"
-#include "../construction/Settlement.h"
+#include "../construction/Ecs.h"
 #include "../shared/TaigaHero.h"
 #include "../save/Migrations.h"
 #include "../shared/TaigaSite.h"
@@ -31,16 +33,18 @@ constexpr const char* kStockAdd[3] = {"taiga_stock_add_logs", "taiga_stock_add_b
 
 class TaigaJourneys final : public NativeModule {
 public:
-    void setup(GameCore&, Simulation&, NativeState& state, const Json&) const override {
-        t::write(t::Journeys{}, state);
+    void setup(GameCore& game, Simulation& sim, NativeState&, const Json&) const override {
+        if (game.rules().findType("hunt_area") < 0) throw std::runtime_error("native module 'taiga_journeys': rules type 'hunt_area' is missing");
+        t::registerComponents(sim);
     }
 
-    bool scriptCommand(GameCore& game, Simulation& sim, NativeState& state, const ScriptCommandDef& def, const Command& cmd) const override {
+    bool scriptCommand(GameCore& game, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) const override {
         if (cmd.player != 1) return false;
         const auto frame = taiga::site::Frame::of(game);
         const auto me = bear(game, sim, frame);
         if (!me) return false;
-        t::Journeys j = t::read(state);
+        const Entity hero = taiga::findBear(game, sim);
+        t::Journeys j = t::load(sim, hero);
         t::Notes notes;
         bool ok = false;
         if (def.id == "trip_cancel") ok = t::cancel(j.atlas, sim.tick(), notes);
@@ -65,21 +69,25 @@ public:
             }
         }
         for (const auto& msg : notes.messages) game.postMessage(sim, 1, msg, {}, 4.4f);
-        t::write(j, state);
+        t::store(game, sim, frame, hero, j);
         publish(game, sim, j, *me, guideOf(game, sim, j, {me->x, me->z, Real{}, false, false}));
         return ok;
     }
 
-    void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
+    void tick(GameCore& game, Simulation& sim, NativeState&) const override {
         const auto frame = taiga::site::Frame::of(game);
         const auto me = bear(game, sim, frame);
         if (!me) return;
-        t::Journeys j = t::read(state);
-        auto& v = state.values;
+        const Entity hero = taiga::findBear(game, sim);
+        t::Journeys j = t::load(sim, hero);
         const Real dt = sim.dt();
-        const Real lastX = fromQ16(v["bearX"]), lastZ = fromQ16(v["bearZ"]);
-        const bool seenBear = v.count("bearSeen") != 0;
-        v["bearX"] = q16(me->x); v["bearZ"] = q16(me->z); v["bearSeen"] = 1;
+        Real lastX{}, lastZ{};
+        bool seenBear = false;
+        {
+            auto& d = t::data(sim, hero);
+            lastX = d.bearX; lastZ = d.bearZ; seenBear = d.bearSeen;
+            d.bearX = me->x; d.bearZ = me->z; d.bearSeen = true;
+        }
         const Real moved = seenBear ? m::min(m::hypot(me->x - lastX, me->z - lastZ), dt * 6_fx) : Real{};
         const Real speed = dt > Real{} ? moved / dt : Real{};
 
@@ -148,7 +156,7 @@ public:
         for (const auto& msg : out.messages) game.postMessage(sim, 1, msg, {}, 4.4f);
         for (const auto& msg : notes) game.postMessage(sim, 1, msg, {}, 4.4f);
         t::checkWaypoint(j, huts(game, sim), *me);
-        t::write(j, state);
+        t::store(game, sim, frame, hero, j);
         publish(game, sim, j, *me, guideOf(game, sim, j, b));
     }
 
@@ -157,9 +165,9 @@ public:
         if (viewer != 1) return Json();
         const auto frame = taiga::site::Frame::of(game);
         const auto me = bear(game, sim, frame);
-        const NativeState* st = own(game, sim);
-        if (!me || !st) return Json();
-        const t::Journeys j = t::read(*st);
+        const Entity hero = taiga::findBear(game, sim);
+        if (!me || hero == kNullEntity) return Json();
+        const t::Journeys j = t::load(sim, hero);
         auto mapPoint = [&](Real x, Real z) {
             const Vec3 p = frame.toMap(x, z);
             Json o = Json::object();
@@ -250,11 +258,6 @@ public:
         return out;
     }
 
-    // Desktop Debug hot reload keeps NativeState: bring an older schema up to this build's (save/Migrations.h).
-    bool adoptState(GameCore&, Simulation&, NativeState& state) const override {
-        return taiga::save::upgrade(state, t::kSchema, taiga::save::journeysSteps());
-    }
-
 private:
     static std::optional<m::P> bear(GameCore& game, Simulation& sim, const taiga::site::Frame& f) {
         const Entity e = taiga::findBear(game, sim);
@@ -277,23 +280,11 @@ private:
         w.clearance = [&game, &sim, f](Real x, Real z) { return taiga::site::clearance(game, sim, f, x, z); };
         return w;
     }
-    static const NativeState* own(GameCore& game, Simulation& sim) {
-        const auto ids = game.native().ids();
-        const auto* store = sim.world().resourceConst<NativeStore>();
-        for (size_t i = 0; i < ids.size(); ++i)
-            if (ids[i] == "taiga_journeys") return store && i < store->modules.size() ? &store->modules[i] : nullptr;
-        return nullptr;
-    }
-    // Finished huts of the camp (taiga_construction's state, the same stage), work spots in world metres.
+    // Finished huts of the camp: the hut entities' LotData (taiga_construction), in queue order, work spots in world metres.
     static std::vector<t::Hut> huts(GameCore& game, Simulation& sim) {
         std::vector<t::Hut> out;
-        const auto ids = game.native().ids();
-        const auto* store = sim.world().resourceConst<NativeStore>();
-        for (size_t i = 0; i < ids.size(); ++i) {
-            if (ids[i] != "taiga_construction" || !store || i >= store->modules.size()) continue;
-            for (const auto& a : taiga::build::read(store->modules[i]).lots)
-                if (a.kind == taiga::build::kHut && a.progress >= 1_fx) out.push_back({a.workX, a.workZ, a.food});
-        }
+        for (const auto& a : taiga::build::load(game, sim, taiga::findBear(game, sim)).lots)
+            if (a.kind == taiga::build::kHut && a.progress >= 1_fx) out.push_back({a.workX, a.workZ, a.food});
         return out;
     }
     static t::Scent scentOf(GameCore& game, Simulation& sim) {

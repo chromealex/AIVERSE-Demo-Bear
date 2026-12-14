@@ -8,6 +8,7 @@
 // taiga_den*, taiga_skill_strength; writes taiga_insulation, taiga_resting, taiga_sheltered, taiga_village* (map metres),
 // taiga_stock_*, taiga_build_*; sends cache meals to the mailbox taiga_food_add and strokes to taiga_scoops.
 #include "Ecs.h"
+#include "../journeys/Ecs.h"
 #include "Planning.h"
 #include "Village.h"
 #include "../shared/TaigaHero.h"
@@ -471,10 +472,7 @@ private:
         // into the World like any other state of the camp.
         b::Settlement s = b::read(imported->construction);
         b::builder(sim, hero).legacyDone = true;
-        const auto ids = game.native().ids();
-        if (auto* store = sim.world().resource<NativeStore>())
-            for (size_t i = 0; i < ids.size() && i < store->modules.size(); ++i)
-                if (ids[i] == "taiga_journeys") store->modules[i] = imported->journeys;
+        taiga::trips::store(game, sim, taiga::site::Frame::of(game), hero, taiga::trips::read(imported->journeys));
         b::Outcome out;
         out.story = "Род продолжается: постройки, походы и навыки перенесены из прежней версии";
         out.storySeconds = 5;

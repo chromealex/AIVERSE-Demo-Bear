@@ -5,7 +5,7 @@
 #include <cmath>
 #include "../construction/Ecs.h"
 #include "../construction/Planning.h"
-#include "../journeys/Persist.h"
+#include "../journeys/Ecs.h"
 #include "../core/TaigaWorld.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/game/Components.h"
@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
           !game.unitsOf(sim, -1, game.rules().findType("supply_branches")).empty() ||
           !game.unitsOf(sim, -1, game.rules().findType("supply_grass")).empty());
     const Real scoops = var(game, sim, "taiga_scoops");
-    const auto practice = taiga::trips::read(*moduleState(game, sim, "taiga_journeys")).skills.practice[taiga::skills::kStrength];
+    const auto practice = taiga::trips::load(sim, taiga::findBear(game, sim)).skills.practice[taiga::skills::kStrength];
     std::printf("strength practice after the wall: %.2f (scoops left %.0f)\n", practice.toDouble(), scoops.toDouble());
     CHECK(practice >= Real::fromInt(12));  // 8 strokes x 1.5
 
@@ -167,7 +167,12 @@ int main(int argc, char** argv) {
     CHECK(sim.checksum() == copy->checksum());
     auto& game2 = static_cast<game::GameCore&>(copy->module());
     CHECK(camp2(game2, *copy).lots == camp2(game, sim).lots && camp2(game2, *copy).stock == camp2(game, sim).stock);
-    CHECK(moduleState(game2, *copy, "taiga_journeys")->values == moduleState(game, sim, "taiga_journeys")->values);
+    {
+        const auto a = taiga::trips::load(*copy, taiga::findBear(game2, *copy)), c = taiga::trips::load(sim, taiga::findBear(game, sim));
+        CHECK(a.skills.practice == c.skills.practice && a.atlas.counts == c.atlas.counts && a.areas.size() == c.areas.size() &&
+              a.atlas.trip.active == c.atlas.trip.active && a.tracking == c.tracking);
+        CHECK(moduleState(game, sim, "taiga_journeys")->values.empty());
+    }
     send(game, sim, "trip_cancel");
     sim.step(); sim.step();
     CHECK(var(game, sim, "taiga_trip") == Real{});

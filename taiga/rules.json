@@ -105,6 +105,8 @@
                "view": {"model": "models/store.glb", "height": 0.6, "fit": false, "procedural": []}},
     "hut":    {"name": "Стоянка", "structure": {"footprint": [2, 2], "terrain": "any"}, "selectable": false, "health": {"max": 1},
                "view": {"model": "models/hut.glb", "height": 1.95, "fit": false, "procedural": []}},
+    "hunt_area": {"name": "Угодья", "selectable": false, "invulnerable": true, "health": {"max": 1},
+                  "view": {"shape": "rock", "scale": 0.01, "minimap": false, "procedural": []}},
     "camp":   {"name": "Семейный лагерь", "selectable": false, "invulnerable": true, "health": {"max": 1},
                "view": {"shape": "rock", "scale": 0.01, "minimap": false, "procedural": []}},
     "supply_logs":     {"name": "Брёвна", "selectable": false, "resourceNode": {"resource": "logs", "amount": 1}, "health": {"max": 1},
