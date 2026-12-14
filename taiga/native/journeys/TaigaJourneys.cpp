@@ -126,9 +126,10 @@ private:
     }
     // journeys.js home(): the finished den, else the camp, else where the family started (world origin).
     static m::P home(GameCore& game, Simulation& sim, m::P) {
-        if (bus::flag(game, sim, bus::kDenReady)) return {bus::get(game, sim, bus::kDenX), bus::get(game, sim, bus::kDenZ)};  // world metres
-        if (bus::flag(game, sim, "taiga_village"))  // map metres
-            return taiga::site::Frame::of(game).toWorld({bus::get(game, sim, "taiga_village_x"), Real{}, bus::get(game, sim, "taiga_village_z")});
+        const auto frame = taiga::site::Frame::of(game);  // bus positions are map metres
+        if (bus::flag(game, sim, bus::kDenReady)) return frame.toWorld({bus::get(game, sim, bus::kDenX), Real{}, bus::get(game, sim, bus::kDenZ)});
+        if (bus::flag(game, sim, "taiga_village"))
+            return frame.toWorld({bus::get(game, sim, "taiga_village_x"), Real{}, bus::get(game, sim, "taiga_village_z")});
         return {Real{}, Real{}};
     }
     static t::World world(GameCore& game, Simulation& sim, const taiga::site::Frame& f) {

@@ -1,6 +1,7 @@
 // Trigger variables shared by the Тайга native modules: GameState::trig.vars (GameCore::setVar). Deterministic,
 // saved with the match and visible to HUD documents as {var:NAME}. Every variable has one writer; mailboxes are
-// written by any module and consumed (reset to 0) by their owner every tick.
+// written by any module and consumed (reset to 0) by their owner every tick. Positions are map metres (the
+// Transform frame), never original world metres.
 #pragma once
 #include "engine/game/GameCore.h"
 #include <string>
@@ -19,7 +20,7 @@ inline constexpr const char* kStarted = "taiga_started";    // 0/1: the bear has
 inline constexpr const char* kLost = "taiga_lost";          // 0 playing, 1 starved, 2 winter came without a den
 inline constexpr const char* kFoodOverflow = "taiga_food_overflow";  // cumulative satiety eaten above 100 (JS s.overflow)
 inline constexpr const char* kDen = "taiga_den";            // 0/1: a den site is placed
-inline constexpr const char* kDenX = "taiga_den_x";         // den entrance, original world metres
+inline constexpr const char* kDenX = "taiga_den_x";         // the burrow, map metres (Transform frame)
 inline constexpr const char* kDenZ = "taiga_den_z";
 inline constexpr const char* kDenYaw = "taiga_den_yaw";     // turns [0, 1), engine Transform convention
 inline constexpr const char* kDenReady = "taiga_den_ready"; // 0/1: dug and lined (cal.home)
@@ -39,6 +40,15 @@ inline constexpr const char* kOutlook = "taiga_outlook";    // 0 quiet, 1 poor h
 inline constexpr const char* kIncident = "taiga_incident";  // Incident below
 inline constexpr const char* kIncidentTime = "taiga_incident_t";     // seconds since the incident began
 inline constexpr const char* kIncidentLeft = "taiga_incident_left";  // seconds until it ends
+inline constexpr const char* kFireX = "taiga_fire_x";       // fire centre, map metres (while incident 2)
+inline constexpr const char* kFireZ = "taiga_fire_z";
+inline constexpr const char* kFireR = "taiga_fire_r";       // fire radius, metres
+inline constexpr const char* kYield = "taiga_yield";        // multiplier for game food
+inline constexpr const char* kSharing = "taiga_sharing";    // 0/1: the bear feeds cubs and hunts even when full
+inline constexpr const char* kMarks = "taiga_marks";        // tree marks, cumulative
+inline constexpr const char* kGrown = "taiga_grown";        // 0/1: the litter is grown, heir choice available
+inline constexpr const char* kWarningTime = "taiga_warning_t";    // seconds to the next wolf spring (HUD)
+inline constexpr const char* kWarningCub = "taiga_warning_cub";   // 0/1: that spring targets a cub
 
 // ---- written by the construction / journeys module (stage 4), read by taiga_survival
 inline constexpr const char* kInsulation = "taiga_insulation";   // subtracted from the hibernation cost
@@ -49,6 +59,10 @@ inline constexpr const char* kSkillSwimming = "taiga_skill_swimming";
 inline constexpr const char* kSkillStrength = "taiga_skill_strength";
 inline constexpr const char* kSkillScent = "taiga_skill_scent";
 inline constexpr const char* kSkillHunting = "taiga_skill_hunting";
+inline constexpr const char* kVillage = "taiga_village";         // 0/1: founded at the first build (JS village.found)
+inline constexpr const char* kVillageX = "taiga_village_x";      // map metres (Transform frame)
+inline constexpr const char* kVillageZ = "taiga_village_z";
+inline constexpr const char* kTrip = "taiga_trip";               // 0 none, 1 falls, 2 marsh, 3 stag, 4 ice (taiga_journeys)
 
 enum Incident { kIncidentNone = 0, kIncidentFlood = 1, kIncidentFire = 2, kIncidentPack = 3, kIncidentSalmon = 4 };
 

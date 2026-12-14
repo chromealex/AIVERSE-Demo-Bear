@@ -159,7 +159,8 @@ private:
         namespace bus = taiga::bus;
         b::Den d;
         d.placed = bus::flag(game, sim, bus::kDen);
-        d.x = bus::get(game, sim, bus::kDenX); d.z = bus::get(game, sim, bus::kDenZ);
+        const m::P at = taiga::site::Frame::of(game).toWorld({bus::get(game, sim, bus::kDenX), Real{}, bus::get(game, sim, bus::kDenZ)});  // bus: map metres
+        d.x = at.x; d.z = at.z;
         d.yaw = m::radiansFromEngineYaw(bus::get(game, sim, bus::kDenYaw));
         return d;
     }

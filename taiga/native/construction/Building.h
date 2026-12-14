@@ -119,7 +119,7 @@ struct SiteQuery {
     std::function<Real(Real, Real)> clearance;  // distance to the nearest tree, rock or log edge (large when none)
 };
 struct Bear { Real x{}, z{}, yaw{}; };
-struct Den { bool placed = false; Real x{}, z{}, yaw{}; };  // entrance (bus taiga_den_x/z/yaw, yaw in radians here)
+struct Den { bool placed = false; Real x{}, z{}, yaw{}; };  // entrance in world metres (bus taiga_den_x/z are map metres), yaw in radians
 
 struct Check {
     Lot lot;
