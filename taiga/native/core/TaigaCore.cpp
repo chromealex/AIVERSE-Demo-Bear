@@ -62,7 +62,7 @@ taiga::bear::Input controls(const direct_control::Input& in, double stickYaw, do
 
 class TaigaCore final : public NativeModule {
 public:
-    uint32_t hooks() const override { return kHookSpeed | kHookScene; }
+    uint32_t hooks() const override { return kHookSpeed | kHookScene | kHookCamera; }
 
     void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
         const std::string bear = config.getStr("bear", "bear");
@@ -185,20 +185,38 @@ public:
         }
     }
 
+    // world.js boom(): the camera is pulled in front of trunks, boulders, fallen logs and slopes (the obstacle the bear
+    // climbs is skipped)
+    void camera(GameCore&, Simulation& sim, const NativeState&, CameraView& view) const override {
+        taiga::Runtime* rt = taiga::runtime(sim);
+        if (!rt || !rt->placed) return;
+        const auto& p = rt->bear.p;
+        const double length = taiga::bear::boom(rt->world, taiga::toWorldX(view.target[0]), view.target[1], taiga::toWorldZ(view.target[2]),
+                                                taiga::toWorldX(view.eye[0]), view.eye[1], taiga::toWorldZ(view.eye[2]),
+                                                p.hasClimb ? p.climb.ob : nullptr);
+        view.distance = std::min(view.distance, length);
+    }
+
     void sceneBodies(GameCore&, Simulation& sim, const NativeState& state, std::vector<Body>& out) const override {
         taiga::Runtime* rt = taiga::runtime(sim);
         if (!rt || !rt->placed) return;
         auto& w = rt->world;
         uint16_t types[kBodyTypes];
         for (int i = 0; i < kBodyTypes; i++) types[i] = uint16_t(state.values.at(std::string("type_") + kTypes[i]));
-        auto put = [&](uint16_t type, double x, double y, double z, double fx, double fz) {
+        // posed like world.js: base height of the block, size from the block (models are built at the sizes below)
+        auto put = [&](uint16_t type, double x, double y, double z, double fx, double fz, double sx, double sy, double sz, double rotZ = 0) {
             const double mx = taiga::toMapX(x), mz = taiga::toMapZ(z);
             if (mx < 1 || mz < 1 || mx > taiga::kMapSize - 1 || mz > taiga::kMapSize - 1) return;
             Body b; b.type = type;
             b.pos = Vec3{taiga::real(mx), taiga::real(y), taiga::real(mz)};
             b.facing = Vec3{taiga::real(fx), Real{}, taiga::real(fz)};
+            b.posed = true; b.hasY = true; b.rotZ = float(rotZ);
+            b.scale[0] = float(sx); b.scale[1] = float(sy); b.scale[2] = float(sz);
             out.push_back(b);
         };
+        // model sizes of tools/aiverse/make_models.py
+        constexpr double kTreeH[] = {7, 14, 22, 13}, kRockR = .55, kRockH = .57, kBoulderR = 1.3, kBoulderH = 1.45, kLogHalf = 1.6, kLogR = .24;
+        constexpr double kDeg = 180 / taiga::geo::kPi;
         const auto& p = rt->bear.p;
         const int pi = int(std::floor(p.x / taiga::geo::kSpan)), pj = int(std::floor(p.z / taiga::geo::kSpan));
         for (int i = pi - kDrawPatches; i <= pi + kDrawPatches; i++)
@@ -207,21 +225,33 @@ public:
                     // a fixed per-object turn so identical models don't line up
                     const double a = std::fmod(std::abs(ob->x * 12.9898 + ob->z * 78.233), 6.2831853);
                     switch (ob->kind) {
-                    case Kind::Tree:
+                    case Kind::Tree: {
                         if (w.broken(*ob)) continue;   // drawn as its stump
-                        put(types[ob->birch ? kBirch : ob->h > 17 ? kPineTall : ob->h > 11 ? kPine : kPineYoung], ob->x, ob->y, ob->z, std::cos(a), std::sin(a));
+                        const int t = ob->birch ? kBirch : ob->h > 17 ? kPineTall : ob->h > 11 ? kPine : kPineYoung;
+                        const double k = ob->h / kTreeH[t == kBirch ? 3 : t == kPineTall ? 2 : t == kPine ? 1 : 0];
+                        put(types[t], ob->x, ob->y, ob->z, std::cos(a), std::sin(a), k, k, k);
                         break;
-                    case Kind::Rock: put(types[ob->r > .9 ? kBoulder : kRock], ob->x, ob->y, ob->z, std::cos(a), std::sin(a)); break;
-                    case Kind::Log: put(types[kLog], ob->x, ob->y, ob->z, -ob->dz, ob->dx); break;   // the model lies along its +x
+                    }
+                    case Kind::Rock: {
+                        const bool big = ob->r > .9;
+                        const double r = ob->r / (big ? kBoulderR : kRockR), h = ob->h / (big ? kBoulderH : kRockH);
+                        put(types[big ? kBoulder : kRock], ob->x, ob->y, ob->z, std::cos(a), std::sin(a), r, h, r);
+                        break;
+                    }
+                    case Kind::Log:   // the model lies along its +x, centred on its axis
+                        put(types[kLog], ob->x, (ob->y1 + ob->y2) * .5 + ob->r * .83, ob->z, -ob->dz, ob->dx,
+                            ob->half / kLogHalf, ob->r / kLogR, ob->r / kLogR, std::atan2(ob->y2 - ob->y1, 2 * ob->half) * kDeg);
+                        break;
                     default: break;
                     }
                 }
         const double reach = (kDrawPatches + 1) * taiga::geo::kSpan;
         w.eachStump([&](const taiga::geo::Block& s) {
-            if (std::abs(s.x - p.x) < reach && std::abs(s.z - p.z) < reach) put(types[kStump], s.x, s.y, s.z, 1, 0);
+            if (std::abs(s.x - p.x) < reach && std::abs(s.z - p.z) < reach) put(types[kStump], s.x, s.y, s.z, 1, 0, s.r / .2, 1, s.r / .2);
         });
         w.eachFallen([&](const taiga::geo::Block& l) {
-            if (std::abs(l.x - p.x) < reach && std::abs(l.z - p.z) < reach) put(types[kLog], l.x, l.y, l.z, -l.dz, l.dx);
+            if (std::abs(l.x - p.x) < reach && std::abs(l.z - p.z) < reach)
+                put(types[kLog], l.x, w.ground(l.x, l.z) + l.r * .83, l.z, -l.dz, l.dx, l.half / kLogHalf, l.r / kLogR, l.r / kLogR);
         });
     }
 };
