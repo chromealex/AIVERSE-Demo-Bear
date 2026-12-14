@@ -18,6 +18,11 @@ inline constexpr const char* kFish = "taiga_fish";          // salmon caught in 
 inline constexpr const char* kFishNear = "taiga_fish_near";       // 0/1: a visible salmon within 31 m (JS scent rule)
 inline constexpr const char* kFishNearX = "taiga_fish_near_x";    // the nearest one, map metres
 inline constexpr const char* kFishNearZ = "taiga_fish_near_z";
+inline constexpr const char* kFishFood = "taiga_fish_food";       // % satiety a salmon gives now (26, 34 in a salmon run)
+// salmon caught by taiga_wildlife's hunt (stage 3). Salmon are rules units of type "salmon"; a hidden one is
+// killed (hp 0), so a catchable salmon is alive with hp > 0.
+inline constexpr const char* kFishHunt = "taiga_fish_hunt";       // stage 3: packed id + 1 of the salmon held (0 none); survival leaves it alone
+inline constexpr const char* kFishCaught = "taiga_fish_caught";   // mailbox, stage 3 writes packed id + 1 at the bite, survival counts and resets
 inline constexpr const char* kSurge = "taiga_surge";              // flood surge of the water level, metres
 inline constexpr const char* kFlooded = "taiga_flooded";          // 0/1: the bear stands on a flooded bank
 inline constexpr const char* kShelter = "taiga_shelter";    // 0/1: the bear is at its finished den (bites x0.3)

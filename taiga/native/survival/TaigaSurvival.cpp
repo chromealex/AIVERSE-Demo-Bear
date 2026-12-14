@@ -711,13 +711,34 @@ private:
                              && (v[k::food] <= kFullMilli || v[k::fish] == 0 || taiga::bus::flag(c.game, c.sim, taiga::bus::kSharing))
                              && (bankMm(c.x, c.z) <= 940 || v["flooded"]);
         const i64 second = c.tick / c.rate;
+        // Stage 3's hunt (wildlife.js catchAt/advanceHunt for fish) catches them when taiga_wildlife is loaded:
+        // it holds one (taiga_fish_hunt), bites at .48 s (taiga_fish_caught, counted here), and on release
+        // after a bite the salmon hides and starts its cooldown. Without it the simplified catch below runs.
+        const bool shared = loaded(c.game, "taiga_wildlife");
+        const i64 held = shared ? taiga::bus::get(c.game, c.sim, taiga::bus::kFishHunt).floorInt() : 0;
+        if (const i64 bit = shared ? taiga::bus::take(c.game, c.sim, taiga::bus::kFishCaught).floorInt() : 0; bit > 0) {
+            v[k::fish] += 1;
+            v["fishBitten"] = bit;
+        }
+        int released = -1;
+        if (v["fishHeld"] > 0 && held != v["fishHeld"]) {
+            if (v["fishBitten"] == v["fishHeld"])
+                for (size_t i = 0; i < ent.size(); ++i)
+                    if (ent[i] + 1 == v["fishHeld"]) { released = int(i); input.harvests.push_back({i64(i) + 1, 1, 1}); }
+            v["fishBitten"] = 0;
+        }
+        v["fishHeld"] = held;
         int caught = -1;
         i64 nearest = 31000, nearX = 0, nearZ = 0;
         for (size_t i = 0; i < xs.size(); ++i) {
-            const i64 iceHere = iceMilli(cl.ice, bankMm(xs[i], zs[i]), fr[i]);
-            const bool visible = amount[i] > 0 && fishVisible(iceHere) && groundMm(c, xs[i], zs[i]) < kWaterLevelMm + surge - 180;
             Entity e = Entity::fromPacked(uint64_t(ent[i]));
             const bool alive = e != kNullEntity && c.sim.world().alive(e);
+            if (alive && held > 0 && ent[i] + 1 == held) continue;   // in the bear's jaws: stage 3 moves it
+            i64 px = xs[i], pz = zs[i];   // wildlife.js: hidden beyond 31 m of the bear
+            if (alive) if (const auto* t = c.sim.world().tryGet<Transform>(e)) { px = mm(t->pos.x) + v[k::originX]; pz = mm(t->pos.z) + v[k::originZ]; }
+            const i64 iceHere = iceMilli(cl.ice, bankMm(xs[i], zs[i]), fr[i]);
+            const bool visible = amount[i] > 0 && i != size_t(released) && fishVisible(iceHere)
+                                 && groundMm(c, xs[i], zs[i]) < kWaterLevelMm + surge - 180 && hypotMm(px - c.x, pz - c.z) < 31000;
             if (visible && !alive && type >= 0) {
                 Vec3 p; p.x = metres(xs[i] - v[k::originX]); p.z = metres(zs[i] - v[k::originZ]);
                 p.y = c.game.groundHeight(c.sim, p);
@@ -738,7 +759,7 @@ private:
             }
             const i64 d = hypotMm(fishX - c.x, fishZ - c.z);
             if (d < nearest) { nearest = d; nearX = fishX; nearZ = fishZ; }
-            if (caught >= 0 || !canFish) continue;
+            if (caught >= 0 || !canFish || shared) continue;
             if (!inSwipe(c.x, c.z, hx, hz, fishX, fishZ, skill(c, taiga::bus::kSkillHunting))) continue;
             const i64 midX = (c.x * 3 + fishX * 7) / 10, midZ = (c.z * 3 + fishZ * 7) / 10;
             if (iceMilli(cl.ice, bankMm(midX, midZ), freezePointMilli(-bankMm(midX, midZ), 0)) > 240) continue;
@@ -791,6 +812,7 @@ private:
         set(bus::kSleeping, sleeping(c));
         set(bus::kWinter, v[k::season] == kWinter);
         set(bus::kFish, v[k::fish]);
+        set(bus::kFishFood, bus::get(c.game, c.sim, bus::kIncident).floorInt() == bus::kIncidentSalmon ? kSalmonRunFood / 1000 : kFishFood / 1000);
         set(bus::kFishNear, v["fishNear"]);
         setMilli(bus::kFishNearX, v["fishNearX"] - v[k::originX]); setMilli(bus::kFishNearZ, v["fishNearZ"] - v[k::originZ]);
         setMilli(bus::kSurge, v["surge"]);
