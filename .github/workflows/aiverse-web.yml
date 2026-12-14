@@ -40,6 +40,9 @@ jobs:
         run: |
           npm install --no-save playwright && npx playwright install --with-deps chromium
           node third_party/aiverse/platform/web/smoke.mjs build/aiverse-web build/smoke 40 "map=0"
+      - name: Smoke console (on failure)
+        if: failure()
+        run: tail -n 80 build/smoke/console.txt || true; nproc; grep -m1 'model name' /proc/cpuinfo || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
