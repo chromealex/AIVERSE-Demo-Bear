@@ -5,6 +5,7 @@
 
 local fmt = string.format
 local planOpen, bookOpen, bookPage = false, false, "trips"
+local bookScroll = 0
 local lastBook = nil
 local drag, lastAimSend, pendingAim = false, -1, nil
 local clock = 0
@@ -240,7 +241,12 @@ local function openBook(on)
     end
 end
 ui.on("book_close", function() openBook(false) end)
-ui.on("book_page", function(a) bookPage = a[1]; bookData(view.native_snapshot("taiga_journeys")) end)
+ui.on("book_page", function(a) bookPage = a[1]; bookScroll = 0; ui.set("book_scroll", "margin-top:0dp;"); bookData(view.native_snapshot("taiga_journeys")) end)
+-- The dialog scrolls with the wheel (about 40 dp a notch), down to 900 dp of content.
+ui.on("book_scroll", function(a)
+    bookScroll = math.max(0, math.min(900, bookScroll + (tonumber(a[1]) or 0) * 40))
+    ui.set("book_scroll", string.format("margin-top:%ddp;", -bookScroll))
+end)
 ui.on("trip_pick", function(a)
     local j = view.native_snapshot("taiga_journeys")
     if not j then return end
@@ -381,7 +387,7 @@ for k, v in pairs({camp_hidden = true, camp_menu = false, camp_message = "", cam
                    guide_arrow_style = "", village_shown = false, village_arrow = false, village_arrow_style = "", village_job = "",
                    plan_stock = {}, plan_stock_hint = "", plan_buttons = {}, plan_cost = "", plan_info = "", plan_reason = "",
                    plan_bad = false, plan_ok = "", plan_enabled = false, plan_turns = false, plan_orders_shown = false,
-                   plan_orders = {}, plan_finish = "", book_page = bookPage, book_title = "", book_generation = "",
+                   plan_orders = {}, plan_finish = "", book_page = bookPage, book_scroll = "margin-top:0dp;", book_title = "", book_generation = "",
                    family = {tasks = {}, inherit = {}, tales = {}}, trips = {goals = {}, huts = {}, areas = {}},
                    skills = {list = {}}, town = {team = {}}, town_goal = "", town_clock = ""}) do ui.set(k, v) end
 ui.open("camp")
