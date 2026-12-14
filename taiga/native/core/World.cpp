@@ -280,6 +280,11 @@ const World::Patch& World::patch(int i, int j, bool far) {
         }
     }
     slot = std::move(out);
+    if (!far && hooks.spawned) {
+        std::vector<Block*> list;
+        for (auto& b : slot->blocks) list.push_back(b.get());
+        hooks.spawned(i, j, list);
+    }
     return *slot;
 }
 
@@ -287,9 +292,35 @@ void World::breakTree(Flex& f, const Block& tree) {
     auto stump = std::make_unique<Block>();
     stump->kind = Kind::Stump; stump->x = tree.x; stump->z = tree.z; stump->y = tree.y; stump->r = tree.r; stump->h = kSplitHeight;
     f.stump = stump.get();
+    if (hooks.broken) hooks.broken(tree, *stump);
     broken_[{tree.x, tree.z}] = std::move(stump);
     bins_.clear();
-    edits_.insert(edits_.end(), {1, tree.x, tree.z});
+}
+void World::adoptStump(const Block& stump) {
+    broken_[{stump.x, stump.z}] = std::make_unique<Block>(stump);
+    bins_.clear();
+}
+void World::insertFallen(std::unique_ptr<Block> log) {
+    Block* L = log.get();
+    const double x = L->baseX, z = L->baseZ, dx = L->dx, dz = L->dz, length = L->length;
+    for (int a = int(floor((min(x, x + dx * length) - 7) / 4)); a <= int(floor((max(x, x + dx * length) + 7) / 4)); a++)
+        for (int b = int(floor((min(z, z + dz * length) - 7) / 4)); b <= int(floor((max(z, z + dz * length) + 7) / 4)); b++) {
+            if (distance(*L, a * 4 + 2, b * 4 + 2) > 7.1) continue;
+            fallenBins_[{a, b}].push_back(L);
+        }
+    fallen_.push_back(std::move(log));
+    bins_.clear();
+}
+void World::adoptFallen(const Block& log) { insertFallen(std::make_unique<Block>(log)); }
+std::vector<Block> World::stumps() const {
+    std::vector<Block> out;
+    for (const auto& [k, b] : broken_) out.push_back(*b);
+    return out;
+}
+std::vector<Block> World::fallen() const {
+    std::vector<Block> out;
+    for (const auto& b : fallen_) out.push_back(*b);
+    return out;
 }
 void World::landTree(Flex& f) {
     const double x = f.x, z = f.z, dx = f.dx, dz = f.dz, r = f.width, h = f.h;
@@ -297,16 +328,10 @@ void World::landTree(Flex& f) {
     auto log = std::make_unique<Block>();
     log->kind = Kind::Log; log->x = x + dx * (half + .48); log->z = z + dz * (half + .48); log->dx = dx; log->dz = dz; log->half = half;
     log->r = r; log->y = ground(x, z); log->h = 2 * r; log->fallen = true;
-    Block* L = log.get();
-    for (int a = int(floor((min(x, x + dx * length) - 7) / 4)); a <= int(floor((max(x, x + dx * length) + 7) / 4)); a++)
-        for (int b = int(floor((min(z, z + dz * length) - 7) / 4)); b <= int(floor((max(z, z + dz * length) + 7) / 4)); b++) {
-            if (distance(*L, a * 4 + 2, b * 4 + 2) > 7.1) continue;
-            fallenBins_[{a, b}].push_back(L);
-        }
-    f.log = L;
-    fallen_.push_back(std::move(log));
-    bins_.clear();
-    edits_.insert(edits_.end(), {2, x, z, dx, dz, r, h});
+    log->baseX = x; log->baseZ = z; log->length = length;
+    f.log = log.get();
+    if (hooks.landed) hooks.landed(*log);
+    insertFallen(std::move(log));
 }
 const Block* World::find(Kind kind, double x, double z) {
     for (const Block* b : near(x, z))
@@ -317,20 +342,6 @@ const Block* World::find(Kind kind, double x, double z) {
                 for (const auto& b : patch(i, j).blocks)
                     if (b->kind == kind && b->x == x && b->z == z) return b.get();
     return nullptr;
-}
-void World::replay(const std::vector<double>& log) {
-    for (size_t i = 0; i < log.size();) {
-        if (log[i] == 1 && i + 3 <= log.size()) {
-            Flex f;
-            if (const Block* tree = find(Kind::Tree, log[i + 1], log[i + 2])) breakTree(f, *tree);
-            i += 3;
-        } else if (log[i] == 2 && i + 7 <= log.size()) {
-            Flex f;
-            f.x = log[i + 1]; f.z = log[i + 2]; f.dx = log[i + 3]; f.dz = log[i + 4]; f.width = log[i + 5]; f.h = log[i + 6];
-            landTree(f);
-            i += 7;
-        } else break;
-    }
 }
 void World::setDen(const DenSite* site) {
     if (!site) den_.reset();

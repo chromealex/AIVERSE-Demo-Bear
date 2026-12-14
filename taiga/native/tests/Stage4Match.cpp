@@ -7,6 +7,7 @@
 #include "../construction/Planning.h"
 #include "../journeys/Ecs.h"
 #include "../core/TaigaWorld.h"
+#include "../core/Components.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/game/Components.h"
 #include "engine/game/GameCore.h"
@@ -113,7 +114,7 @@ int main(int argc, char** argv) {
     {   // ECS: the site is a wall entity under construction carrying LotData; the camp is an entity; no module state
         const Entity site = Entity::fromPacked(camp.lots[0].entity);
         auto& w = sim.world();
-        CHECK(w.alive(site) && w.has<b::LotData>(site) && w.has<game::Construction>(site) && w.has<game::Footprint>(site));
+        CHECK(w.alive(site) && w.has<b::LotData>(site) && w.has<game::Construction>(site));
         CHECK(w.get<game::Unit>(site).type == game.rules().findType("wall") && (w.get<game::Unit>(site).flags & game::kUnitUnderConstruction));
         CHECK(game.unitsOf(sim, -1, game.rules().findType("camp")).size() == 1);
         CHECK(moduleState(game, sim, "taiga_construction")->values.empty() && moduleState(game, sim, "taiga_construction")->arrays.empty());
@@ -184,7 +185,7 @@ int main(int argc, char** argv) {
     auto plan = camp2(game, sim);
     CHECK(plan.plan);
     const Vec3 still = bearPos();
-    const double yaw = taiga::runtime(sim)->bear.p.yaw, fx = std::cos(yaw), fz = -std::sin(yaw);
+    const double yaw = sim.world().get<taiga::BearMotion>(taiga::findBear(game, sim)).ctl.p.yaw, fx = std::cos(yaw), fz = -std::sin(yaw);
     auto along = [&](const b::Settlement& a, const b::Settlement& c) {   // aim shift along the bear's forward
         return (c.aimX - a.aimX).toDouble() * fx + (c.aimZ - a.aimZ).toDouble() * fz;
     };

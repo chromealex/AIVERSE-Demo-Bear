@@ -277,7 +277,7 @@ inline std::vector<Node> supplies(const SiteQuery& q, P bear, const std::vector<
     for (int64_t x = i0 - radius; x <= i0 + radius; ++x)
         for (int64_t z = j0 - radius; z <= j0 + radius; ++z) {
             if (std::find(used.begin(), used.end(), cellId(x, z)) != used.end()) continue;
-            terrain::Random rand(terrain::hash(x, z, 359));
+            noise::Random rand(noise::hash(x, z, 359));
             const int kind = int(((x + 2 * z) % 3 + 3) % 3);
             for (int k = 0; k < 14; ++k) {
                 Node n{x, z, kind, 7_fx * (m::num(x) + m::k(.08) + m::k(.84) * rand.next()), 7_fx * (m::num(z) + m::k(.08) + m::k(.84) * rand.next()), {}};

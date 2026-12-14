@@ -25,8 +25,7 @@ struct Frame {
 
 // The shared C++ world of taiga_core (port of docs/world.js); null before taiga_core set it up.
 inline taiga::geo::World* world(aiverse::Simulation& sim) {
-    auto* rt = taiga::runtime(sim);
-    return rt ? &rt->world : nullptr;
+    return taiga::terrain(sim);
 }
 
 // Shore distance in metres (docs/world.js bankDistance): positive on land, negative in water.

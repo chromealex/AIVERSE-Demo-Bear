@@ -1,7 +1,8 @@
 // Where the camp lives in the simulation (ECS). The queue logic (Settlement.h, Village.h, Planning.h) works on a plain
 // Settlement value for one tick; load() builds it from the World and store() writes it back:
-//   - every lot (site or finished building) is an entity of its rules type: Unit, Transform, Owner (player 1), Footprint
-//     (structures block the map grid), the engine's Construction {progress} while unfinished, and taiga::build::LotData;
+//   - every lot (site or finished building) is an entity of its rules type: Unit, Transform, Owner (player 1), the
+//     engine's Construction {progress} while unfinished, and taiga::build::LotData (the exact capsule of the original:
+//     finished non-bed lots are the bear's obstacles through taiga_core's derived index, TaigaConstruction syncStructures);
 //   - the player's stock is the engine's player economy (rules "resources": logs, branches, grass);
 //   - the family camp is an entity of type "camp": Transform, engine Inventory (the communal stock), CampData;
 //   - the bear's work (job, planning panel, gathered cells) is taiga::build::BuilderData on the bear entity;

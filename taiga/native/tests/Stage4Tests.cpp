@@ -26,16 +26,16 @@ static build::SiteQuery meadow(double waterBelowZ = -1e9) {
 }
 
 static void parity() {
-    CHECK(terrain::hash(3, 5, 359) == 1356344575u);
-    CHECK(terrain::hash(-7, 2, 359) == 3557548641u);
-    CHECK(terrain::hash(0, 0, 233) == 3240048782u);
-    CHECK(terrain::hash(123, -45, 8729) == 230550359u);
-    terrain::Random r(terrain::hash(3, 5, 359));
+    CHECK(noise::hash(3, 5, 359) == 1356344575u);
+    CHECK(noise::hash(-7, 2, 359) == 3557548641u);
+    CHECK(noise::hash(0, 0, 233) == 3240048782u);
+    CHECK(noise::hash(123, -45, 8729) == 230550359u);
+    noise::Random r(noise::hash(3, 5, 359));
     const double want[4] = {0.8681310606189072, 0.0897446593735367, 0.46521170902997255, 0.7560410879086703};
     for (double w : want) CHECK(near(r.next(), w, 1e-4));
-    const auto p = terrain::pool(1, 2);
+    const auto p = noise::pool(1, 2);
     CHECK(near(p.x, 147.16398604907585, 0.02) && near(p.z, 168));
-    const auto l = terrain::pond(-1, 3);
+    const auto l = noise::pond(-1, 3);
     CHECK(near(l.x, -35.00044069946367, 0.01) && near(l.z, 275.83569709865253, 0.01));
     trips::World w;
     w.bank = [](Real, Real) { return 20_fx; };

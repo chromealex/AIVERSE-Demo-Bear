@@ -6,7 +6,7 @@
 #include "TaigaMath.h"
 #include <cstdint>
 
-namespace taiga::terrain {
+namespace taiga::noise {
 
 using aiverse::Real;
 using aiverse::operator""_fx;
@@ -60,4 +60,4 @@ inline Real meadow(Real x, Real z, Real bank) {
     return m::max(m::max(first, clearing * m::smooth(8_fx, 21_fx, m::hypot(x, z))), 1_fx - m::smooth(2_fx, 9_fx, bank));
 }
 
-}  // namespace taiga::terrain
+}  // namespace taiga::noise

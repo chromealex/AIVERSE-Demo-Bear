@@ -551,6 +551,7 @@ private:
     // Write the camp back into the World (Ecs.h), post the notes and publish the bus values of the other stages.
     static void apply(GameCore& game, Simulation& sim, Entity hero, const taiga::site::Frame& f, b::Settlement s, const b::Outcome& out) {
         b::store(game, sim, f, hero, s);
+        syncStructures(sim, s);
         for (const auto& msg : out.messages) game.postMessage(sim, 1, msg, {}, 3.3f);
         if (!out.story.empty()) game.postMessage(sim, 1, out.story, {}, float(out.storySeconds));
         for (int i = 0; i < 3; ++i) taiga::bus::set(game, sim, kStock[i], m::num(s.stock[size_t(i)]));
@@ -560,6 +561,34 @@ private:
         taiga::bus::set(game, sim, kVillageX, village.x);
         taiga::bus::set(game, sim, kVillageZ, village.z);
         if (hero != kNullEntity && b::builder(sim, hero).nodesDirty) { syncNodes(game, sim, hero, f, s); b::builder(sim, hero).nodesDirty = false; }
+    }
+    // building.js refresh: finished buildings except beds are obstacles of the bear (exact capsules of the original).
+    // taiga_core's obstacle index is derived data (never saved, rebuilt after a load): it gets the lot entities'
+    // shapes whenever they or the index change.
+    static void syncStructures(Simulation& sim, const b::Settlement& s) {
+        auto* handle = sim.world().resource<taiga::TerrainHandle>();
+        if (!handle || !handle->t) return;
+        uint64_t sig = 1469598103934665603ull;
+        auto mix = [&](int64_t v) { sig = (sig ^ uint64_t(v)) * 1099511628211ull; };
+        for (const auto& a : s.lots)
+            if (a.progress >= 1_fx && a.kind != b::kBed) { mix(a.kind); mix(a.x.raw); mix(a.z.raw); mix(a.y.raw); mix(a.yaw.raw); }
+        static std::weak_ptr<taiga::Terrain> sentTo;   // derived-cache bookkeeping only (not game state)
+        static uint64_t sent = 0;
+        if (sentTo.lock() == handle->t && sent == sig) return;
+        std::vector<taiga::geo::Block> list;
+        for (const auto& a : s.lots) {
+            if (a.progress < 1_fx || a.kind == b::kBed) continue;
+            const auto& d = b::types()[size_t(a.kind)];
+            taiga::geo::Block o;
+            o.kind = taiga::geo::Kind::Structure;
+            o.x = a.x.toDouble(); o.z = a.z.toDouble(); o.y = a.y.toDouble();
+            o.r = d.depth; o.h = d.height; o.half = std::max(0.0, d.width - d.depth);
+            o.dx = std::sin(a.yaw.toDouble()); o.dz = std::cos(a.yaw.toDouble());
+            o.tag = a.kind;
+            list.push_back(std::move(o));
+        }
+        handle->t->world.setStructures(std::move(list));
+        sentTo = handle->t; sent = sig;
     }
     // building.js supplies(): the supply nodes around the bear are entities of the supply_* types with the engine's
     // ResourceStock; the ones of cells the bear left or gathered go, the new ones come.

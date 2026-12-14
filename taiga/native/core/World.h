@@ -4,11 +4,17 @@
 // frame (+X is the bear's forward at yaw 0, +Z its right); TaigaWorld.h converts to map cells.
 // Float32 storage where the JS uses Float32Array, so heights match the three.js game value for value.
 // Presentation-independent: the simulation (taiga_core, later stages) and the view read the same functions.
+// Objects: the seeded patches are the generator of the forest (like a map file). In the game each generated tree, rock
+// and log becomes an ECS entity (taiga_core, Hooks::spawned) and the entities are the authority: breaking a tree and
+// landing it are entity changes (Hooks::broken / landed), and after a load the obstacle index is rebuilt from the
+// entities (adoptStump / adoptFallen). The obstacle index here (patches, bins) is derived lookup data for the bear's
+// collision in docs/world.js order, never saved.
 #pragma once
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <utility>
@@ -72,8 +78,10 @@ struct Block {
     std::vector<Root> roots;          // near patches only (trees with width >= .22)
     // log (also fallen trees)
     double dx = 0, dz = 0, half = 0, y1 = 0, y2 = 0; bool fallen = false;
+    double baseX = 0, baseZ = 0, length = 0;   // fallen trees: where the trunk lies from and its length (its bins)
     // structures, cliffs, den: free tag for the module that owns them
     int tag = 0;
+    uint64_t id = 0;                  // the ECS entity of this object (Entity::packed()), 0 outside the game
 };
 
 struct DenSite { double x = 0, y = 0, z = 0, workX = 0, workZ = 0, dx = 1, dz = 0, progress = 0; };
@@ -129,10 +137,19 @@ public:
     const DenSite* den() const { return den_ ? &denSite_ : nullptr; }
     template <class F> void eachFallen(F&& f) const { for (auto& b : fallen_) f(*b); }
     template <class F> void eachStump(F&& f) const { for (auto& [k, b] : broken_) f(*b); }
-    // Saves: every breakTree / landTree in order (1, tree x, z | 2, x, z, dx, dz, width, h); replay() rebuilds the
-    // stumps and fallen trees of a fresh world from it.
-    const std::vector<double>& edits() const { return edits_; }
-    void replay(const std::vector<double>& log);
+    // Entities (taiga_core): called when a patch is generated (give its blocks ids), when a trunk breaks (the stump
+    // replaces the tree) and when it lands (a fallen log). Unset outside the game.
+    struct Hooks {
+        std::function<void(int i, int j, std::vector<Block*>& blocks)> spawned;
+        std::function<void(const Block& tree, Block& stump)> broken;
+        std::function<void(Block& log)> landed;
+    } hooks;
+    // Rebuild from the entities after a load, in this order: stumps (any order), fallen logs in landing order.
+    void adoptStump(const Block& stump);
+    void adoptFallen(const Block& log);
+    // Every stump and fallen log, for a rebuild (tests do what a save / load of the entities does).
+    std::vector<Block> stumps() const;
+    std::vector<Block> fallen() const;
     // The block of this kind exactly at (x, z) among near(x, z) (stumps, fallen trees, structures included), or null.
     const Block* find(Kind kind, double x, double z);
 
@@ -140,6 +157,7 @@ private:
     struct Surface { std::vector<float> heights; std::vector<float> snow; bool snowReady = false; };
     Surface& surface(int i, int j);
     std::vector<float> snowField(int i, int j);
+    void insertFallen(std::unique_ptr<Block> log);
     using Key = std::pair<int, int>;
     std::map<Key, std::unique_ptr<Patch>> layouts_, patches_;
     std::map<Key, std::unique_ptr<Surface>> surfaces_;
@@ -150,7 +168,6 @@ private:
     std::vector<std::unique_ptr<Block>> structures_, cliffs_;
     std::unique_ptr<Block> den_;
     DenSite denSite_;
-    std::vector<double> edits_;
 };
 
 double topOf(World& world, const Block& ob, double x, double z);

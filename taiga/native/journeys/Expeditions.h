@@ -88,7 +88,7 @@ struct Destination { int trail = 0; Real x{}, z{}; int64_t n = 0; };
 // journeys.js destination(base, kind, n): the n-th site of a trail around home.
 inline Destination destination(const World& w, P base, int trail, int64_t n) {
     const Real radius = m::num(trails()[size_t(trail)].radius + std::min<int64_t>(5, n) * 36);
-    const Real bearing = Real::fromRatio(int64_t(terrain::hash(n, int64_t(trails()[size_t(trail)].id[0]), 233)), int64_t(1) << 32) * m::tau();
+    const Real bearing = Real::fromRatio(int64_t(noise::hash(n, int64_t(trails()[size_t(trail)].id[0]), 233)), int64_t(1) << 32) * m::tau();
     bool have = false;
     Real bestScore{};
     P best = base;
@@ -102,14 +102,14 @@ inline Destination destination(const World& w, P base, int trail, int64_t n) {
     if (trail == kFalls || trail == kMarsh) {
         const int64_t ci = m::round(base.x / 108_fx), cj = m::round(base.z / 82_fx);
         for (int64_t i = ci - 6; i <= ci + 6; ++i)
-            for (int64_t j = cj - 7; j <= cj + 7; ++j) candidate(trail == kFalls ? terrain::pool(i, j) : terrain::pond(i, j), Real{});
+            for (int64_t j = cj - 7; j <= cj + 7; ++j) candidate(trail == kFalls ? noise::pool(i, j) : noise::pond(i, j), Real{});
     } else {
         for (int i = 0; i < 240; ++i) {
             const Real angle = bearing + m::num(i) * m::k(2.4), r = radius * (m::k(.82) + m::k(.36) * m::ratio(i % 13, 12));
             const Real x = base.x + m::cosr(angle) * r, z = base.z + m::sinr(angle) * r;
             const Real bank = w.bank(x, z);
             if (bank < m::num(trail == kIce ? 14 : 6)) continue;
-            candidate({x, z}, trail == kIce ? w.ground(x, z) * 3_fx + terrain::meadow(x, z, bank) * 5_fx : terrain::meadow(x, z, bank) * 16_fx);
+            candidate({x, z}, trail == kIce ? w.ground(x, z) * 3_fx + noise::meadow(x, z, bank) * 5_fx : noise::meadow(x, z, bank) * 16_fx);
         }
     }
     return {trail, best.x, best.z, n};
