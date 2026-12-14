@@ -199,8 +199,8 @@ public:
         static const std::string buildKey = taiga::keyVar("build");
         // main.js routes keys to the plan while it is open and ignores the bear's keys under the field book / camp overview.
         const bool keysFree = !taiga::bus::flag(game, sim, taiga::bus::kPlanning) && !taiga::bus::flag(game, sim, taiga::bus::kModal);
-        if (keysFree && taiga::bus::flag(game, sim, buildKey.c_str()) && (v[k::placed] || !loaded(game, "taiga_construction"))) {
-            v[k::request] = 1;
+        if (taiga::bus::flag(game, sim, buildKey.c_str()) && (v[k::placed] || !loaded(game, "taiga_construction"))) {
+            if (keysFree) v[k::request] = 1;   // a press under the plan / a modal view is dropped, as in main.js
             game.setVar(sim, buildKey, Real{});
         }
         Ctx c{game, sim, state, bear, tick, rate};
