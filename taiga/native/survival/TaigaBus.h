@@ -23,6 +23,11 @@ inline constexpr const char* kFlooded = "taiga_flooded";          // 0/1: the be
 inline constexpr const char* kShelter = "taiga_shelter";    // 0/1: the bear is at its finished den (bites x0.3)
 inline constexpr const char* kStarted = "taiga_started";    // 0/1: the bear has moved, the calendar runs
 inline constexpr const char* kLost = "taiga_lost";          // 0 playing, 1 starved, 2 winter came without a den
+inline constexpr const char* kCold = "taiga_cold";                 // frost 0..1 driving the river ice (seasons.js frost.y, world.setFrost)
+inline constexpr const char* kSnow = "taiga_snow";                 // ground snow pack 0..1 (weather.snowpack)
+inline constexpr const char* kSnowfall = "taiga_snowfall";         // falling snow density 0..1 (frost.x)
+inline constexpr const char* kDenActivity = "taiga_den_activity";  // 0 none, 1 digging, 2 lining (camp.activity())
+inline constexpr const char* kDenProgress = "taiga_den_progress";  // progress of that activity 0..1
 inline constexpr const char* kMeal = "taiga_meal";                 // seconds of the current meal left (JS state.meal); no new catch while > 0
 inline constexpr const char* kFoodOverflow = "taiga_food_overflow";  // cumulative satiety eaten above 100 (JS s.overflow)
 inline constexpr const char* kDen = "taiga_den";            // 0/1: a den site is placed
@@ -58,6 +63,7 @@ inline constexpr const char* kWarningCub = "taiga_warning_cub";   // 0/1: that s
 
 // ---- written by the construction / journeys module (stage 4), read by taiga_survival
 inline constexpr const char* kInsulation = "taiga_insulation";   // subtracted from the hibernation cost
+inline constexpr const char* kDenHelp = "taiga_den_help";          // family helpers at the den (camp.help, .52 each, x.46 for a young cub), every tick
 inline constexpr const char* kResting = "taiga_resting";         // 0/1: halves the satiety drain
 inline constexpr const char* kSheltered = "taiga_sheltered";     // 0/1: under a built shelter (JS s.protected)
 inline constexpr const char* kSkillStamina = "taiga_skill_stamina";    // skill levels 0..5

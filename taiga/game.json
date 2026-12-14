@@ -34,7 +34,42 @@
         0.33,
         0.82
       ],
-      "renderer": "nereid"
+      "renderer": "nereid",
+      "levelVar": "taiga_surge",
+      "levelMax": 0.45
+    },
+    "cover": {
+      "field": "snow_line",
+      "var": "taiga_snow",
+      "range": 1,
+      "band": [
+        -0.04,
+        0.91
+      ],
+      "lift": 0.15,
+      "slope": 0.75,
+      "color": [
+        0.73,
+        0.79,
+        0.87
+      ],
+      "specular": 0.06,
+      "ice": {
+        "field": "ice_edge",
+        "var": "taiga_cold",
+        "range": 1.27,
+        "band": [
+          -0.059,
+          0.059
+        ],
+        "top": 0.514,
+        "color": [
+          0.6,
+          0.79,
+          0.84
+        ],
+        "specular": 0.5
+      }
     }
   },
   "topDown": {
@@ -74,6 +109,21 @@
       "margin": 6,
       "velocityLookAhead": 0.35,
       "maxLookAhead": 2.0
-    }
+    },
+    "buttons": [
+      {
+        "ability": "den",
+        "key": "B",
+        "anchor": [
+          1,
+          1
+        ],
+        "offset": [
+          -150,
+          -80
+        ],
+        "radius": 30
+      }
+    ]
   }
 }

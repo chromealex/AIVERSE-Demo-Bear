@@ -25,6 +25,9 @@ i64 mm(Real r) { return (r * Real::fromInt(1000)).floorInt(); }
 Real metres(i64 v) { return Real::fromRatio(v, 1000); }
 Real ratio(i64 v, i64 den) { return Real::fromRatio(v, den); }
 
+// The shore distance of docs/world.js (geo::bankDistance, stage 1's 1:1 port; positive on land), world mm.
+i64 bankMm(i64 x, i64 z) { return i64(std::llround(taiga::geo::bankDistance(double(x) / 1000.0, double(z) / 1000.0) * 1000.0)); }
+
 // The shore: derived, immutable data of the map (its water cells), rebuilt only when the map's rows change. Keyed
 // by the content of the rows, so it can never answer for another map; it holds no simulation state.
 const taiga::TaigaWater& waterOf(GameCore& game, i64 originX, i64 originZ) {
@@ -96,9 +99,6 @@ constexpr const char* denStage = "taiga_den_stage";    // 0 none, 1 dig, 2 gathe
 constexpr const char* denDist = "taiga_den_dist";      // metres to the current den target (whole)
 constexpr const char* denPct = "taiga_den_pct";        // progress of the current den stage
 constexpr const char* denJob = "taiga_den_job";        // 0 none, 1 walking, 2 working
-constexpr const char* snow = "taiga_snow";             // climate in milli
-constexpr const char* ice = "taiga_ice";
-constexpr const char* snowpack = "taiga_snowpack";
 }  // namespace hud
 
 // Reads a value of the module's state; a key that was never written reads as 0 (no exceptions on the web build).
@@ -143,7 +143,7 @@ public:
             const auto [x, z] = picked[i];
             const i64 grain = i64((uint64_t(x) * 2654435761u ^ uint64_t(z) * 40503u) % 48);
             xs.push_back(x); zs.push_back(z);
-            fr.push_back(freezePointMilli(-water.bankMm(x, z), grain));
+            fr.push_back(freezePointMilli(-bankMm(x, z), grain));
         }
         state.arrays[k::fent].assign(xs.size(), int64_t(kNullEntity.packed()));
         state.arrays[k::famount].assign(xs.size(), 1);
@@ -161,9 +161,16 @@ public:
         if (const auto s = v.find(k::sleepTicks); s != v.end() && s->second > 0) mul = Real{};
     }
 
-    bool scriptCommand(GameCore&, Simulation&, NativeState& state, const ScriptCommandDef& def, const Command&) const override {
-        if (def.id != "den") return false;
-        state.values[k::request] = 1;
+    // "den": the den action (also the bear's "den" ability, topDown button B). "build_den" {at}: stage 4's planning
+    // HUD confirmed a den lot at that point; the site search runs there instead of at the bear.
+    bool scriptCommand(GameCore&, Simulation&, NativeState& state, const ScriptCommandDef& def, const Command& cmd) const override {
+        if (def.id != "den" && def.id != "build_den") return false;
+        auto& v = state.values;
+        v[k::request] = 1;
+        if (def.id == "build_den") {
+            v["plan"] = 1;
+            v["planX"] = mm(cmd.point.x) + get(v, k::originX); v["planZ"] = mm(cmd.point.z) + get(v, k::originZ);
+        }
         return true;
     }
 
@@ -182,7 +189,15 @@ public:
         }
         const auto* tr = sim.world().tryGet<Transform>(bear);
         if (!tr) return;
-        Ctx c{game, sim, state, bear, tick, rate, waterOf(game, v[k::originX], v[k::originZ])};
+        // the bear's "den" ability (game.json topDown.buttons, key B): kEvAbility of this tick
+        if (const auto* type = sim.world().tryGet<Unit>(bear); type && size_t(type->type) < game.rules().types.size()) {
+            const auto& abilities = game.rules().types[type->type].abilities;
+            for (size_t i = 0; i < abilities.size(); ++i)
+                if (abilities[i].id == "den")
+                    for (const SimEvent& e : sim.events())
+                        if (e.type == kEvAbility && e.a == bear && e.value == int64_t(i)) v[k::request] = 1;
+        }
+        Ctx c{game, sim, state, bear, tick, rate};
         c.x = mm(tr->pos.x) + v[k::originX];
         c.z = mm(tr->pos.z) + v[k::originZ];
         const i64 stepX = c.x - v[k::lastX], stepZ = c.z - v[k::lastZ];
@@ -191,6 +206,7 @@ public:
         v[k::lastX] = c.x; v[k::lastZ] = c.z;
         if (c.moving && !v[k::lost]) v[k::started] = 1;
 
+        cover(c);
         river(c);
         feed(c);
         year(c);
@@ -203,7 +219,6 @@ public:
 private:
     struct Ctx {
         GameCore& game; Simulation& sim; NativeState& state; Entity bear; i64 tick, rate;
-        const taiga::TaigaWater& water;
         i64 x = 0, z = 0; bool moving = false;
     };
     static void tell(Ctx& c, const std::string& text, float seconds = 3.f) {
@@ -302,17 +317,31 @@ private:
             for (const char* t : {"rock", "boulder", "log", "den"}) collect(t, stones);
         }
         i64 heightMm(i64 x, i64 z) const override {
+            if (auto* rt = taiga::runtime(c.sim)) return i64(std::llround(rt->world.ground(double(x) / 1000.0, double(z) / 1000.0) * 1000.0));
             const auto& v = c.state.values;
             Vec3 p; p.x = metres(x - get(v, k::originX)); p.z = metres(z - get(v, k::originZ));
             return mm(c.game.groundHeight(c.sim, p));
         }
-        i64 bankMm(i64 x, i64 z) const override { return c.water.bankMm(x, z); }
+        i64 bankMm(i64 x, i64 z) const override { return ::bankMm(x, z); }
+        // den.js: obstacles from stage 1's world (world.near / distance, exact trunks, rocks, logs, stumps)
         bool blocked(i64 x, i64 z, i64 r) const override {
+            if (auto* rt = taiga::runtime(c.sim)) {
+                const double wx = double(x) / 1000.0, wz = double(z) / 1000.0;
+                for (const taiga::geo::Block* o : rt->world.near(wx, wz))
+                    if (taiga::geo::distance(*o, wx, wz) < double(r) / 1000.0) return true;
+                return false;
+            }
             for (const auto* list : {&trees, &stones})
                 for (auto [ox, oz] : *list) if (hypotMm(ox - x, oz - z) < r + 300) return true;
             return false;
         }
         bool roots(i64 x, i64 z, i64 r) const override {
+            if (auto* rt = taiga::runtime(c.sim)) {
+                const double wx = double(x) / 1000.0, wz = double(z) / 1000.0;
+                for (const taiga::geo::Block* o : rt->world.near(wx, wz))
+                    if (o->kind == taiga::geo::Kind::Tree && o->width > .21 && taiga::geo::distance(*o, wx, wz) < double(r) / 1000.0) return true;
+                return false;
+            }
             for (auto [ox, oz] : mature) if (hypotMm(ox - x, oz - z) < r) return true;
             return false;
         }
@@ -363,7 +392,7 @@ private:
         if (request) {
             if (v[k::job]) { v[k::job] = 0; tell(c, "Работа приостановлена", 1.8f); }
             else if (!sleeping(c)) {
-                if (c.water.bankMm(c.x, c.z) < 200) tell(c, "Сначала выйдите на сухую землю");
+                if (bankMm(c.x, c.z) < 200) tell(c, "Сначала выйдите на сухую землю");
                 else if (v[k::mealUntil] > c.tick || taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting)) tell(c, "Дождитесь окончания действия");
                 else if (!ready)
                     tell(c, stage == DenStage::Gather ? "Подойдите к траве на 2 м" : v[k::home] ? "Подойдите к берлоге на 1,9 м"
@@ -382,7 +411,10 @@ private:
                         int facing = 0;
                         if (hx || hz) facing = directionIndex(hx, hz);
                         else if (const auto* u = c.sim.world().tryGet<Unit>(c.bear)) facing = directionIndex(mm(u->facing.x), mm(u->facing.z));
-                        if (const auto site = findDenSite(terrain, c.x, c.z, facing)) { placeDen(c, *site); v[k::started] = 1; }
+                        const bool planned = v["plan"] != 0;
+                        const i64 sx = planned ? v["planX"] : c.x, sz = planned ? v["planZ"] : c.z;
+                        v["plan"] = 0;
+                        if (const auto site = findDenSite(terrain, sx, sz, facing)) { placeDen(c, *site); v[k::started] = 1; }
                         else tell(c, "Поищите сухой склон или корни большого дерева", 4.f);
                     }
                     if (v[k::placed]) {
@@ -403,9 +435,10 @@ private:
                 v[k::job] = 0; tell(c, "Остановились. Нажмите ещё раз, чтобы продолжить", 2.f);
                 return;
             }
-            const i64 help = 0;   // cubs help from stage 3 can raise this (update.help)
+            // family helpers (stage 4, village.js camp.help): dig and lining go (1 + help) times faster
+            const i64 help = stage == DenStage::Gather ? 0 : std::max<i64>(0, mm(taiga::bus::get(c.game, c.sim, taiga::bus::kDenHelp)));
             auto progress = [&](const char* key, i64 s10) {
-                v[key] = std::min<i64>(1000000, v[key] + 1000000 * 10 * (1 + help) / (s10 * c.rate));
+                v[key] = std::min<i64>(1000000, v[key] + 1000000 * 10 * (1000 + help) / (s10 * c.rate * 1000));
                 return v[key] >= 1000000;
             };
             if (stage == DenStage::Dig && progress(k::dig, 72)) {
@@ -421,6 +454,74 @@ private:
         }
     }
 
+    // ---- season cover for the terrain (engine terrain.cover, threshold mode): static per-cell thresholds written
+    // once, one row of 16 m tiles a tick. The view draws snow = smooth(-.04, .91, taiga_snow - line) and ice =
+    // smooth(-.059, .059, taiga_cold - edge) like the JS shaders; nothing here changes with the season. Bands of 4 rows,
+    // from the middle of the map (where the bear starts) outwards: the whole 800 m map in 200 ticks.
+    //   snow_line: world.js snowField() at the cell centre (wind noise, the trail, tree shade); the bank strip of
+    //              footing()'s land factor raises it; 0 = no snow (water cells)
+    //   ice_edge:  world.js freezePoint() / 1.27 on water cells under the ice top; 0 = never freezes
+    static void cover(Ctx& c) {
+        auto& v = c.state.values;
+        GridFields* gf = c.game.gridFields();
+        auto* rt = taiga::runtime(c.sim);
+        if (!gf || !rt) return;
+        const int lineField = gf->find("snow_line"), edgeField = gf->find("ice_edge");
+        if (lineField < 0 && edgeField < 0) return;
+        const auto& grid = c.game.state(c.sim).grid;
+        const int W = grid.w, H = grid.h;
+        constexpr int kRows = 4;
+        const i64 band = v["coverRow"];
+        const int bands = (H + kRows - 1) / kRows, mid = bands / 2;
+        if (band >= bands || W <= 0) return;
+        const i64 row = i64(band % 2 == 0 ? mid + band / 2 : mid - (band / 2 + 1)) * kRows;
+        namespace geo = taiga::geo;
+        const double ox = double(get(v, k::originX)) / 1000.0, oz = double(get(v, k::originZ)) / 1000.0;
+        const int r1 = std::min<int>(H, int(row) + kRows);
+        // tree shade of world.js snowField(): per cell, the strongest shade of the trees around
+        std::vector<float> shade(size_t(W) * size_t(r1 - row), 0.f);
+        const int j0 = int(std::floor((oz + double(row)) / geo::kSpan)), j1 = int(std::floor((oz + double(r1) - 1e-9) / geo::kSpan));
+        const int i0 = int(std::floor(ox / geo::kSpan)), i1 = int(std::floor((ox + double(W) - 1e-9) / geo::kSpan));
+        for (int j = j0 - 1; j <= j1 + 1; ++j)
+            for (int i = i0 - 1; i <= i1 + 1; ++i)
+                for (const geo::Block* tree : rt->world.patch(i, j, true).trees) {
+                    const double r = 1 + tree->width * 2.7;   // metres (snowField works in half-metre steps: r = 2 * this)
+                    const int cx0 = std::max(0, int(std::floor(tree->x - r - ox))), cx1 = std::min(W - 1, int(std::floor(tree->x + r - ox)));
+                    const int cz0 = std::max<int>(int(row), int(std::floor(tree->z - r - oz))), cz1 = std::min(r1 - 1, int(std::floor(tree->z + r - oz)));
+                    for (int cz = cz0; cz <= cz1; ++cz)
+                        for (int cx = cx0; cx <= cx1; ++cx) {
+                            const double d = std::hypot(ox + cx + .5 - tree->x, oz + cz + .5 - tree->z) / r;
+                            const double sh = (tree->birch ? .14 : .29) * (1 - geo::smooth(.16, 1, d));
+                            float& dst = shade[size_t(cz - row) * size_t(W) + size_t(cx)];
+                            dst = std::max(dst, float(sh));
+                        }
+                }
+        for (int cz = int(row); cz < r1; ++cz)
+            for (int cx = 0; cx < W; ++cx) {
+                const double x = ox + cx + .5, z = oz + cz + .5;
+                const bool water = (grid.flags[size_t(grid.index(cx, cz))] & kCellWater) != 0;
+                if (water) {
+                    if (edgeField < 0) continue;
+                    const double bed = geo::elevation(x, z), d = geo::bankDistance(x, z);
+                    if (bed > geo::kIceTop || d > .68) continue;
+                    const double edge = geo::freezePoint(x, z, d, std::abs(geo::channel(x, z)));
+                    gf->write(c.sim, edgeField, cx, cz, 0, int32_t(std::clamp(std::lround(edge / 1.27 * 1000.0), 1L, 1000L)), 0);
+                    continue;
+                }
+                if (lineField < 0) continue;
+                const double path = 1 - geo::smooth(.1, 1.26, std::abs(z - geo::trail(x)));
+                const double wind = .29 * geo::noise(.51 * x, .51 * z, 701) + .15 * geo::noise(1.37 * x, 1.37 * z, 702) + .08 * geo::noise(2.4 * x, 2.4 * z, 703);
+                double line = geo::clamp(.37 + wind + .245 * path + shade[size_t(cz - row) * size_t(W) + size_t(cx)], .06, .82);
+                // footing(): land = 1 above .72 m, else max(smooth(0, .92, bank), smooth(.515, .72, y))
+                const double y = geo::elevation(x, z);
+                const double land = y >= .72 ? 1 : std::max(geo::smooth(0, .92, geo::bankDistance(x, z)), geo::smooth(.515, .72, y));
+                if (land <= .02) continue;
+                line += (1 - land) * .95;   // a thin bank snows later (amount x land in JS)
+                gf->write(c.sim, lineField, cx, cz, 0, int32_t(std::clamp(std::lround(line * 1000.0), 1L, 1000L)), 0);
+            }
+        v["coverRow"] = band + 1;
+    }
+
     // ---- the river: flood surge (events.js: world.surge = .42 * smooth(0,20,t) * smooth(0,23,left) while a flood runs)
     static constexpr i64 kWaterLevelMm = 480;   // world.js water
     static i64 surgeMm(Ctx& c) {
@@ -430,13 +531,14 @@ private:
         return 420 * smoothMilli(0, 20000, t) / 1000 * smoothMilli(0, 23000, left) / 1000;
     }
     static i64 groundMm(Ctx& c, i64 x, i64 z) {
+        if (auto* rt = taiga::runtime(c.sim)) return i64(std::llround(rt->world.ground(double(x) / 1000.0, double(z) / 1000.0) * 1000.0));
         const auto& v = c.state.values;
         Vec3 p; p.x = metres(x - get(v, k::originX)); p.z = metres(z - get(v, k::originZ));
         return mm(c.game.groundHeight(c.sim, p));
     }
     // world.js flooded(): low banks under the raised water.
     static bool flooded(Ctx& c, i64 surge, i64 x, i64 z) {
-        return surge > 0 && c.water.bankMm(x, z) < 3400 && groundMm(c, x, z) < kWaterLevelMm + surge;
+        return surge > 0 && bankMm(x, z) < 3400 && groundMm(c, x, z) < kWaterLevelMm + surge;
     }
     static void river(Ctx& c) {
         auto& v = c.state.values;
@@ -447,7 +549,7 @@ private:
     // ---- salmon: one renewable node per fish, river ice hides them, the moving bear catches them.
     // Slots 0..28 are the resident fish (setup), 29..48 the migrating shoal of a salmon run (wildlife.js addShoal).
     static constexpr size_t kResident = 29, kShoal = 20;
-    static bool deep(const Ctx& c, i64 x, i64 z) { return c.water.bankMm(x, z) < -300; }
+    static bool deep(const Ctx&, i64 x, i64 z) { return bankMm(x, z) < -300; }
 
     // Where fish i swims next (one waypoint a second): circles round its pool where the water allows
     // (ids < 13 in the JS game), otherwise bursts back and forth along the channel; the shoal runs upstream (-z).
@@ -491,7 +593,9 @@ private:
             for (i64 dz = -34000; dz <= 34000; dz += 1000)
                 for (i64 dx = -34000; dx <= 34000; dx += 1000) {
                     const i64 x = c.x + dx, z = c.z + dz;
-                    if (c.water.bankMm(x, z) <= -1000) cells.push_back({hypotMm(dx, dz), {c.water.centreXMm(c.water.cellX(x)), c.water.centreZMm(c.water.cellZ(z))}});
+                    if (bankMm(x, z) > -1000) continue;
+                    auto centre = [](i64 w, i64 origin) { const i64 m = w - origin; return origin + (m >= 0 ? m / 1000 : (m - 999) / 1000) * 1000 + 500; };
+                    cells.push_back({hypotMm(dx, dz), {centre(x, v[k::originX]), centre(z, v[k::originZ])}});
                 }
             std::stable_sort(cells.begin(), cells.end(), [](const auto& l, const auto& r) { return l.first < r.first; });
             size_t slot = kResident;
@@ -500,7 +604,7 @@ private:
                 bool near = false;
                 for (size_t j = kResident; j < slot; ++j) near = near || hypotMm(xs[j] - p.first, zs[j] - p.second) < 2500;
                 if (near) continue;
-                xs[slot] = p.first; zs[slot] = p.second; fr[slot] = freezePointMilli(-c.water.bankMm(p.first, p.second), 0);
+                xs[slot] = p.first; zs[slot] = p.second; fr[slot] = freezePointMilli(-bankMm(p.first, p.second), 0);
                 amount[slot] = 1; depleted[slot] = -1; ++slot;
             }
             v["shoal"] = 1;
@@ -525,12 +629,12 @@ private:
         const bool canFish = playing(c) && !sleeping(c) && c.moving && v[k::mealUntil] <= c.tick && v[k::job] == 0
                              && !taiga::bus::flag(c.game, c.sim, taiga::bus::kHunting)
                              && (v[k::food] <= kFullMilli || v[k::fish] == 0 || taiga::bus::flag(c.game, c.sim, taiga::bus::kSharing))
-                             && (c.water.bankMm(c.x, c.z) <= 940 || v["flooded"]);
+                             && (bankMm(c.x, c.z) <= 940 || v["flooded"]);
         const i64 second = c.tick / c.rate;
         int caught = -1;
         i64 nearest = 31000, nearX = 0, nearZ = 0;
         for (size_t i = 0; i < xs.size(); ++i) {
-            const i64 iceHere = iceMilli(cl.ice, c.water.bankMm(xs[i], zs[i]), fr[i]);
+            const i64 iceHere = iceMilli(cl.ice, bankMm(xs[i], zs[i]), fr[i]);
             const bool visible = amount[i] > 0 && fishVisible(iceHere) && groundMm(c, xs[i], zs[i]) < kWaterLevelMm + surge - 180;
             Entity e = Entity::fromPacked(uint64_t(ent[i]));
             const bool alive = e != kNullEntity && c.sim.world().alive(e);
@@ -557,7 +661,7 @@ private:
             if (caught >= 0 || !canFish) continue;
             if (!inSwipe(c.x, c.z, hx, hz, fishX, fishZ, skill(c, taiga::bus::kSkillHunting))) continue;
             const i64 midX = (c.x * 3 + fishX * 7) / 10, midZ = (c.z * 3 + fishZ * 7) / 10;
-            if (iceMilli(cl.ice, c.water.bankMm(midX, midZ), freezePointMilli(-c.water.bankMm(midX, midZ), 0)) > 240) continue;
+            if (iceMilli(cl.ice, bankMm(midX, midZ), freezePointMilli(-bankMm(midX, midZ), 0)) > 240) continue;
             caught = int(i);
             input.harvests.push_back({i64(i) + 1, 1, 1});
         }
@@ -636,7 +740,31 @@ private:
         const i64 pct = stage == DenStage::Dig ? v[k::dig] : stage == DenStage::Gather ? v[k::collection] : v[k::lining];
         set(hud::denPct, pct / 10000);
         const Climate cl = climate(ys, s);
-        set(hud::snow, cl.snow); set(hud::ice, cl.ice); set(hud::snowpack, cl.snowpack);
+        setMilli(bus::kCold, cl.ice); setMilli(bus::kSnow, cl.snowpack); setMilli(bus::kSnowfall, cl.snow);
+        // the den hooks of stage 4's family helpers (village.js camp.activity(), seasons.js progress)
+        const bool working = v[k::job] == 2 && (stage == DenStage::Dig || stage == DenStage::Line);
+        set(bus::kDenActivity, working ? (stage == DenStage::Dig ? 1 : 2) : 0);
+        setMilli(bus::kDenProgress, (stage == DenStage::Dig ? v[k::dig] : stage == DenStage::Line ? v[k::lining] : 0) / 1000);
+        if (auto* rt = taiga::runtime(c.sim); rt) rt->world.setFrost(double(cl.ice) / 1000.0, double(cl.snowpack) / 1000.0);
+        shareDen(c);
+    }
+    // The den in stage 1's world (collision, the earthwork the bear walks on): world.setDen as in den.js, only on change.
+    static void shareDen(Ctx& c) {
+        auto& v = c.state.values;
+        auto* rt = taiga::runtime(c.sim);
+        if (!rt) return;
+        const i64 key = v[k::placed] ? 1 + v[k::dig] / 10000 : 0;   // 1 % steps of the dig
+        if (rt->world.den() && key == v["sharedDen"]) return;
+        if (!key) { if (rt->world.den()) rt->world.setDen(nullptr); v["sharedDen"] = 0; return; }
+        taiga::geo::DenSite site;
+        site.x = double(v[k::siteX]) / 1000.0; site.z = double(v[k::siteZ]) / 1000.0;
+        site.y = double(groundMm(c, v[k::siteX], v[k::siteZ])) / 1000.0;
+        site.workX = double(v[k::workX]) / 1000.0; site.workZ = double(v[k::workZ]) / 1000.0;
+        const Dir d = direction(int(v[k::siteDir]));
+        site.dx = double(d.dx) / 1000.0; site.dz = double(d.dz) / 1000.0;
+        site.progress = double(v[k::dig]) / 1000000.0;
+        rt->world.setDen(&site);
+        v["sharedDen"] = key;
     }
 };
 }  // namespace

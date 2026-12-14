@@ -56,6 +56,13 @@
      "shape": "text", "text": "Спячка…", "style": {"color": "#dbeaffff"}}
   ],
 
+  // Season cover thresholds (stage 2, written once by taiga_survival; drawn by game.json terrain.cover): the
+  // world.js snow line per cell and the freeze point of the shore water. Presentation data, no gameplay effect.
+  "fields": {
+    "snow_line": {"type": "int", "min": 0, "max": 1000, "view": {"show": false}},
+    "ice_edge":  {"type": "int", "min": 0, "max": 1000, "view": {"show": false}}
+  },
+
   "types": {
     "bear": {
       "name": "Медведь",
@@ -64,6 +71,7 @@
       "health": {"max": 400, "regen": 0.5},
       "move": {"speed": 2.6, "radius": 0.55},
       "sight": 30,
+             "abilities": [{"id": "den", "name": "Берлога", "target": "none", "cooldown": 0, "autocast": false, "effects": []}],
       "view": {
         "model": "models/bear.glb", "height": 1.25, "forward": "+z", "turnSpeed": 6,
         "procedural": [
