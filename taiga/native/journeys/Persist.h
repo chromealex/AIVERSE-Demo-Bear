@@ -29,7 +29,7 @@ inline std::vector<int64_t> packBytes(const std::string& bytes) {
 }
 inline std::string unpackBytes(const std::vector<int64_t>& v) {
     if (v.empty() || v[0] < 0 || size_t(v[0]) > (v.size() - 1) * 8) return {};
-    std::string s(size_t(v[0]), '\0');
+    std::string s(static_cast<size_t>(v[0]), '\0');
     if (!s.empty()) std::memcpy(s.data(), v.data() + 1, s.size());
     return s;
 }

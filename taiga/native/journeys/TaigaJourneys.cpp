@@ -6,6 +6,7 @@
 // taiga_den*, taiga_village*; writes taiga_skill_*, taiga_trip, taiga_trip_x/z (the guide arrow), taiga_trip_count;
 // consumes its mailbox taiga_scoops; sends rewards to taiga_construction's taiga_stock_add_*.
 #include "Persist.h"
+#include "../save/Migrations.h"
 #include "../shared/TaigaSite.h"
 #include "../survival/TaigaBus.h"
 #include "engine/game/Script.h"
@@ -109,6 +110,11 @@ public:
         for (const auto& msg : notes) game.postMessage(sim, 1, msg, {}, 4.4f);
         t::write(j, state);
         publish(game, sim, j, *me);
+    }
+
+    // Desktop Debug hot reload keeps NativeState: bring an older schema up to this build's (save/Migrations.h).
+    bool adoptState(GameCore&, Simulation&, NativeState& state) const override {
+        return taiga::save::upgrade(state, t::kSchema, taiga::save::journeysSteps());
     }
 
 private:

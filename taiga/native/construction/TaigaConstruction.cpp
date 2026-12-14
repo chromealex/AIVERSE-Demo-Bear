@@ -7,6 +7,7 @@
 // taiga_den*, taiga_skill_strength; writes taiga_insulation, taiga_resting, taiga_sheltered, taiga_village* (map metres),
 // taiga_stock_*, taiga_build_*; sends cache meals to the mailbox taiga_food_add and strokes to taiga_scoops.
 #include "Settlement.h"
+#include "../save/Migrations.h"
 #include "../shared/TaigaSite.h"
 #include "../survival/TaigaBus.h"
 #include "engine/game/Script.h"
@@ -138,6 +139,11 @@ public:
             game.postMessage(sim, 1, line, {}, 3.f, "hint");
         }
         apply(game, sim, state, frame, s, out);
+    }
+
+    // Desktop Debug hot reload keeps NativeState: bring an older schema up to this build's (save/Migrations.h).
+    bool adoptState(GameCore&, Simulation&, NativeState& state) const override {
+        return taiga::save::upgrade(state, b::kSchema, taiga::save::constructionSteps());
     }
 
 private:
