@@ -369,18 +369,27 @@ private:
                 }
                 if (t >= Fixed{}) v["huntHit"] = 1;
             }
-            if (!v["huntFed"] && t >= fx(48, 100)) {
+            // wildlife.js eat(): refused (retried next tick) while a meal runs or the bear climbs
+            if (!v["huntFed"] && t >= fx(48, 100) && !taiga::bus::flag(game, sim, taiga::bus::kMeal) && !taiga::bus::flag(game, sim, taiga::bus::kClimb)) {
                 v["huntFed"] = 1;
                 const Fixed yield = taiga::bus::get(game, sim, taiga::bus::kYield);
+                const Fixed before = taiga::bus::get(game, sim, taiga::bus::kFood);
+                auto notice = [&](const char* name, Fixed gain) {   // state.notice for 2.55 s: the satiety actually gained
+                    const Fixed got = aiverse::fxMin(fx(100), before + gain) - before;
+                    game.postMessage(sim, 1, std::string(name) + "   +" + std::to_string((got + fx(1, 2)).floorInt()) + "% сытости", {}, 2.55f);
+                };
                 if (fish) {   // wildlife.js eat('fish'): 26 (34 in a salmon run, from stage 2) x yield; stage 2 counts it
                     const Fixed base = taiga::bus::get(game, sim, taiga::bus::kFishFood);
-                    taiga::bus::add(game, sim, taiga::bus::kFoodAdd, (base > Fixed{} ? base : fx(26)) * (yield > Fixed{} ? yield : fx(1)));
+                    const Fixed gain = (base > Fixed{} ? base : fx(26)) * (yield > Fixed{} ? yield : fx(1));
+                    taiga::bus::add(game, sim, taiga::bus::kFoodAdd, gain);
+                    notice("Лосось", gain);
                     game.setVar(sim, taiga::bus::kFishCaught, Fixed::fromInt(v["fishE"] + 1));
                     sim.emit({kEvNative, 1, bear.e, e, 3, Vec3{bear.p.x, bear.y, bear.p.y}});   // 3 salmon caught
                 } else {
                 const Fixed amount = (deer ? fx(46) : fx(29)) * (yield > Fixed{} ? yield : fx(1)) * (scarce ? fx(72, 100) : fx(1));
                 taiga::bus::add(game, sim, taiga::bus::kFoodAdd, amount);
                 taiga::bus::add(game, sim, taiga::bus::kGame, fx(1));
+                notice(deer ? "Олень" : "Заяц", amount);
                 sim.emit({kEvNative, 1, bear.e, e, deer ? 2 : 1, Vec3{bear.p.x, bear.y, bear.p.y}});   // value: 1 hare, 2 deer caught
                 }
             }
