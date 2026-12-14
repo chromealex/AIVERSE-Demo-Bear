@@ -198,8 +198,8 @@ private:
         const auto* h = c.sim.world().tryGetConst<taiga::BearHold>(c.bear);
         return h ? *h : none;
     }
-    // stage 3 (taiga_family: Dynasty on the bear, Nature resource) and stage 4 (CampEffect, Skills on the bear,
-    // Village resource); their defaults when those modules are not loaded
+    // stage 3 (taiga_family: Dynasty on the bear, Nature resource) and stage 4 (CampEffect, Skills on the bear);
+    // their defaults when those modules are not loaded
     static i64 skill(Ctx& c, int id) {
         const auto* s = c.sim.world().tryGetConst<taiga::stage4::Skills>(c.bear);
         return s ? s->level[id] : 0;
@@ -208,10 +208,7 @@ private:
         const auto* e = c.sim.world().tryGetConst<taiga::stage4::CampEffect>(c.bear);
         return e ? *e : taiga::stage4::CampEffect{};
     }
-    static i64 denHelpMilli(const Ctx& c) {
-        const auto* v = c.sim.world().resourceConst<taiga::stage4::Village>();
-        return v ? mm(v->denHelp) : 0;
-    }
+    static i64 denHelpMilli(const Ctx& c) { return mm(camp(c).denHelp); }
     static i64 insulationMilli(const Ctx& c) { return i64(camp(c).insulation) * 1000; }
     static const taiga::stage3::Dynasty& dynasty(const Ctx& c) { return taiga::stage3::dynasty(c.sim.world(), c.bear); }
 
