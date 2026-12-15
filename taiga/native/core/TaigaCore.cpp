@@ -313,7 +313,7 @@ public:
         const bool frozen = hold.held();
         const bool planning = hold.planning;   // main.js: the bear waits
         direct_control::Input stick;
-        if (auto* st = sim.world().resource<DirectControlStore>(); st && st->pilots.size() > 1) stick = st->pilots[1].input;
+        if (sideCount<DirectControlPilot>(sim.world()) > 1) stick = sideOf<DirectControlPilot>(sim.world(), 1).input;   // seat entities (engine ECS-only E1.7)
         const auto input = controls(stick, fromQ16(v.at("stickYaw")).toDouble() * taiga::geo::kPi / 180, frozen);
         const int frames = std::max(1, int(std::lround(60.0 / sim.tickRate())));
         if (!planning)
