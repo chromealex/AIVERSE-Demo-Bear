@@ -9,7 +9,11 @@
   "ai": {"controller": "scripted"},
   "supplyCap": 20,
   "terrain": {"model": "heightfield", "maxSlope": {"ground": 1.6}, "uphillSpeed": 0.35, "downhillSpeed": 0.1, "eyeHeight": 1.4},
-  "resources": {},
+  "resources": {
+    "logs":     {"name": "Брёвна", "start": 3},
+    "branches": {"name": "Ветки", "start": 5},
+    "grass":    {"name": "Трава", "start": 4}
+  },
 
   "topDown": {
     "heroes": ["bear"],
@@ -20,16 +24,45 @@
 
   // Stage 3 presentation: poses the catch, the gestures, the wolves and the climbing cubs from the native modules
   // view snapshots (local only, no simulation effect).
-  "viewScripts": ["scripts/view/taiga.lua"],
+  "viewScripts": ["scripts/view/taiga.lua", "scripts/view/camp.lua"],
 
   "nativeModules": [
     {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
     {"id": "taiga_survival", "command": 32770, "config": {"bear": "bear"}},
     {"id": "taiga_wildlife", "config": {"hare": "hare", "deer": "deer", "seed": 82}},
-    {"id": "taiga_family", "command": 32771, "config": {"cub": "bear_cub", "adult": "bear_adult", "wolf": "wolf", "bear": "bear", "seed": 4242}}
+    {"id": "taiga_family", "command": 32771, "config": {"cub": "bear_cub", "adult": "bear_adult", "wolf": "wolf", "bear": "bear", "seed": 4242}},
+    {"id": "taiga_construction", "command": 32774},
+    {"id": "taiga_journeys", "command": 32775, "config": {}}
   ],
 
   "commands": {
+    "taiga_labor":  {"label": "Действие", "tip": "Построить, доставить, собрать или поесть из тайника (G)", "native": "taiga_construction", "card": false},
+    "plan_open":    {"label": "Стройка", "tip": "Открыть или закрыть план лагеря (V)", "native": "taiga_construction", "card": false},
+    "legacy_chunk": {"label": "Перенос сохранения", "args": [{"name": "seq", "type": "int", "min": 0, "max": 4096}, {"name": "w0", "type": "int", "min": 0, "max": 16777215}, {"name": "w1", "type": "int", "min": 0, "max": 16777215}, {"name": "w2", "type": "int", "min": 0, "max": 16777215}, {"name": "w3", "type": "int", "min": 0, "max": 16777215}, {"name": "w4", "type": "int", "min": 0, "max": 16777215}, {"name": "w5", "type": "int", "min": 0, "max": 16777215}, {"name": "w6", "type": "int", "min": 0, "max": 16777215}, {"name": "w7", "type": "int", "min": 0, "max": 16777215}, {"name": "w8", "type": "int", "min": 0, "max": 16777215}, {"name": "w9", "type": "int", "min": 0, "max": 16777215}, {"name": "w10", "type": "int", "min": 0, "max": 16777215}, {"name": "w11", "type": "int", "min": 0, "max": 16777215}, {"name": "w12", "type": "int", "min": 0, "max": 16777215}, {"name": "w13", "type": "int", "min": 0, "max": 16777215}, {"name": "w14", "type": "int", "min": 0, "max": 16777215}, {"name": "w15", "type": "int", "min": 0, "max": 16777215}], "native": "taiga_construction", "card": false},
+    "legacy_end":   {"label": "Перенос сохранения", "args": [{"name": "bytes", "type": "int", "min": 0, "max": 200000}, {"name": "hash", "type": "int", "min": 0, "max": 2147483647}], "native": "taiga_construction", "card": false},
+    "village_toggle": {"label": "Работы в лагере", "tip": "Остановить или возобновить работы семьи", "native": "taiga_construction", "card": false},
+    "ui_mode":      {"label": "Экран", "args": [{"name": "mode", "type": "int", "min": 0, "max": 2}], "native": "taiga_construction", "card": false},
+    "plan_close":   {"label": "Закрыть", "native": "taiga_construction", "card": false},
+    "plan_kind":    {"label": "Постройка", "args": [{"name": "kind", "type": "int", "min": 0, "max": 6}], "native": "taiga_construction", "card": false},
+    "plan_nudge":   {"label": "Сдвинуть", "args": [{"name": "dir", "type": "int", "min": 0, "max": 3}], "native": "taiga_construction", "card": false},
+    "plan_turn":    {"label": "Повернуть", "args": [{"name": "dir", "type": "int", "min": -1, "max": 1}], "native": "taiga_construction", "card": false},
+    "plan_aim":     {"label": "Место", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction", "card": false},
+    "plan_confirm": {"label": "В очередь", "native": "taiga_construction", "card": false},
+    "plan_finish":  {"label": "К стройке", "args": [{"name": "order", "type": "int", "min": -1, "max": 4096, "default": -1}], "native": "taiga_construction", "card": false},
+    "plan_seek":    {"label": "Искать", "args": [{"name": "resource", "type": "int", "min": 0, "max": 2}], "native": "taiga_construction", "card": false},
+    "build_wall":   {"label": "Заслон", "tip": "Брёвна 2 · Ветки 1. Защищает от ветра у берлоги", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction", "card": false},
+    "build_roof":   {"label": "Навес", "tip": "Брёвна 3 · Ветки 4 · Трава 1. Укрытие для медвежат", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction", "card": false},
+    "build_bed":    {"label": "Лежанка", "tip": "Ветки 2 · Трава 3. Отдых: расход сил вдвое меньше", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction", "card": false},
+    "build_store":  {"label": "Тайник", "tip": "Брёвна 1 · Ветки 2 · Трава 1. Запас лишней сытости", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction", "card": false},
+    "build_hut":    {"label": "Стоянка", "tip": "Брёвна 2 · Ветки 2 · Трава 1. Запас еды и отдых в пути", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction", "card": false},
+    "build_remove": {"label": "Разобрать", "tip": "Материалы вернутся в запас", "args": [{"name": "at", "type": "point"}], "native": "taiga_construction", "card": false},
+    "trip_falls":   {"label": "Лососевый каскад", "tip": "Поймайте лосося у водопада · Ветки +4 · Трава +2", "native": "taiga_journeys", "card": false},
+    "trip_marsh":   {"label": "Камышовая топь", "tip": "Пересеките озеро · Брёвна +1 · Трава +5", "native": "taiga_journeys", "card": false},
+    "trip_stag":    {"label": "Белый олень", "tip": "Подкрадитесь к оленю · Брёвна +2 · Ветки +3", "native": "taiga_journeys", "card": false},
+    "trip_ice":     {"label": "Ледяной грот", "tip": "Найдите ледяную арку · Брёвна +3 · Ветки +2 · Трава +2", "native": "taiga_journeys", "card": false},
+    "trip_cancel":  {"label": "Отменить маршрут", "native": "taiga_journeys", "card": false},
+    "trip_track":   {"label": "Обоняние", "tip": "Идти по запаху добычи (N)", "native": "taiga_journeys", "card": false},
+    "trip_navigate": {"label": "Путь к стоянке", "args": [{"name": "hut", "type": "int", "min": -1, "max": 64, "default": -1}], "native": "taiga_journeys", "card": false},
     "heir": {"label": "Передать владения", "card": false, "native": "taiga_family",
              "args": [{"name": "cub", "type": "enum", "values": ["first", "second"]}]}
   },
@@ -188,6 +221,27 @@
                    "view": {"model": "models/rock.glb", "height": 0.6, "fit": false, "procedural": []}},
     "boulder":    {"name": "Валун", "invulnerable": true, "selectable": false, "health": {"max": 1},
                    "view": {"model": "models/boulder.glb", "height": 1.6, "fit": false, "procedural": []}},
+    "wall":   {"name": "Заслон", "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/wall.glb", "height": 1.06, "fit": false, "procedural": []}},
+    "roof":   {"name": "Навес", "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/roof.glb", "height": 1.46, "fit": false, "procedural": []}},
+    "bed":    {"name": "Лежанка", "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/bed.glb", "height": 0.16, "fit": false, "procedural": []}},
+    "store":  {"name": "Тайник", "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/store.glb", "height": 0.6, "fit": false, "procedural": []}},
+    "hut":    {"name": "Стоянка", "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/hut.glb", "height": 1.95, "fit": false, "procedural": []}},
+    "hunt_area": {"name": "Угодья", "selectable": false, "invulnerable": true, "health": {"max": 1},
+                  "view": {"shape": "rock", "scale": 0.01, "minimap": false, "procedural": []}},
+    "camp":   {"name": "Семейный лагерь", "selectable": false, "invulnerable": true, "health": {"max": 1},
+               "view": {"shape": "rock", "scale": 0.01, "minimap": false, "procedural": []}},
+    "supply_logs":     {"name": "Брёвна", "selectable": false, "resourceNode": {"resource": "logs", "amount": 1}, "health": {"max": 1},
+                        "view": {"model": "models/supply_logs.glb", "height": 0.6, "fit": false, "procedural": []}},
+    "supply_branches": {"name": "Ветки", "selectable": false, "resourceNode": {"resource": "branches", "amount": 1}, "health": {"max": 1},
+                        "view": {"model": "models/supply_branches.glb", "height": 0.3, "fit": false, "procedural": []}},
+    "supply_grass":    {"name": "Трава", "selectable": false, "resourceNode": {"resource": "grass", "amount": 1}, "health": {"max": 1},
+                        "view": {"model": "models/supply_grass.glb", "height": 0.55, "fit": false, "procedural": []}},
+
     "log":        {"name": "Бревно", "invulnerable": true, "selectable": false, "health": {"max": 1},
                    "view": {"model": "models/log.glb", "scale": 1, "fit": false, "center": false, "procedural": []}},
     "stump":      {"name": "Пень", "invulnerable": true, "selectable": false, "health": {"max": 1},

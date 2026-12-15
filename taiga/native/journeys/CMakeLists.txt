@@ -1,0 +1,2 @@
+aiverse_native_module(ID taiga_journeys VERSION 1 ENTRY createTaigaJourneys SOURCES TaigaJourneys.cpp)
+aiverse_native_use_libraries(aiverse_native_taiga_journeys quest-journal construction)

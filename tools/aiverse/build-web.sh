@@ -22,4 +22,20 @@ cmake -S "$engine" --preset web -B "$build" \
 cmake --build "$build" --target aiverse_client
 cp "$here/tools/aiverse/favicon.ico" "$build/favicon.ico"   # browsers request it; a 404 fails the smoke test
 python3 "$engine/tools/web/stage_static.py" "$build" "$site"
+# Game-side web plugin (old three.js save import): copy it next to index.html and load it at the engine's marker,
+# in the build directory (smoke test, CI) and in the staged site alike.
+for dir in "$build" "$site"; do
+mkdir -p "$dir/plugins"
+cp "$here/tools/aiverse/web/taiga-legacy.js" "$dir/plugins/"
+python3 - "$dir/index.html" <<'PY'
+import re, sys
+p = sys.argv[1]
+html = open(p, encoding="utf-8").read()
+tag = '<script src="plugins/taiga-legacy.js"></script>'
+if tag not in html:
+    html, n = re.subn(r'(<meta[^>]*aiverse-plugin-scripts[^>]*>)', lambda m: m.group(1) + tag, html, count=1)
+    if n != 1: sys.exit("index.html has no aiverse-plugin-scripts marker")
+    open(p, "w", encoding="utf-8").write(html)
+PY
+done
 echo "staged: $site  (test: python3 $engine/tools/web/serve.py $site --no-isolation)"

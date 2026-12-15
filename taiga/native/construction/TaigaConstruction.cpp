@@ -1,0 +1,616 @@
+// taiga_construction (stage 4): the camp of the original docs/building.js and docs/construction.js. The player
+// orders buildings with the rules commands build_<kind> (a point on the map), takes them down with build_remove and
+// works with taiga_labor (the interact action): deliver materials, build, gather supplies, eat from a cache. The camp
+// is ECS state (Ecs.h): lots, the family camp and supply nodes are entities of the rules types with engine components
+// (Construction, Footprint, Inventory, ResourceStock) and the module's LotData / CampData / SupplyData; the stock is the
+// player economy; the bear's job and planning panel are BuilderData on the bear.
+// Other modules (no trigger variables between modules): writes taiga::BearHold busy / planning / working on the bear,
+// CampEffect on the bear, Village on the camp entity and the CampTask orders of the family members (Components.h); reads
+// Skills (taiga_journeys), the crew's CampTask and the other stages' components (TaigaOthers.h); cache meals go to
+// stage 2's SatietyInbox. Keys G / V / M / B arrive as this module's command.
+#include "Ecs.h"
+#include "../journeys/Ecs.h"
+#include "Planning.h"
+#include "Village.h"
+#include "../shared/TaigaHero.h"
+#include "../save/Migrations.h"
+#include "../shared/TaigaSite.h"
+#include "../shared/TaigaOthers.h"
+#include "engine/game/Script.h"
+#include <memory>
+#include <stdexcept>
+
+namespace {
+using namespace aiverse;
+using namespace aiverse::game;
+namespace b = taiga::build;
+namespace m = taiga::m;
+
+// The module's command (rules.json) carries the game keys (game.json topDown.moduleActions): param = key.
+enum Key : int { kKeyLabor = 0, kKeyPlan = 1, kKeyTown = 2, kKeyBuild = 3 };
+
+class TaigaConstruction final : public NativeModule {
+public:
+    void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
+        for (const auto& t : b::types())
+            if (game.rules().findType(t.id) < 0) throw std::runtime_error(std::string("native module 'taiga_construction': rules type '") + t.id + "' is missing");
+        for (const char* t : b::kSupplyTypes)
+            if (game.rules().findType(t) < 0) throw std::runtime_error(std::string("native module 'taiga_construction': rules type '") + t + "' is missing");
+        if (game.rules().findType("camp") < 0) throw std::runtime_error("native module 'taiga_construction': rules type 'camp' is missing");
+        for (int k = 0; k < b::kResources; ++k)
+            if (b::resourceIndex(game)[size_t(k)] < 0)
+                throw std::runtime_error(std::string("native module 'taiga_construction': rules resource '") + b::kResourceIds[k] + "' is missing");
+        // The camp lives in the World (Ecs.h): lots, the camp and supply nodes are entities, the stock is the player's
+        // economy (rules resources, starting 3 / 5 / 4 as in the original), the bear's work a component.
+        b::registerComponents(sim);
+        (void)state; (void)config;
+    }
+
+    // G / V / M / B (game.json topDown.moduleActions → this module's command): kept on the bear for the tick
+    void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) const override {
+        if (c.player != 1 || c.param < 0 || c.param > kKeyBuild) return;
+        const Entity hero = taiga::findBear(game, sim);
+        if (hero != kNullEntity) b::builder(sim, hero).keys |= 1u << c.param;
+    }
+
+    bool scriptCommand(GameCore& game, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) const override {
+        if (cmd.player != 1) return false;
+        const auto frame = taiga::site::Frame::of(game);
+        const auto bear = bearPose(game, sim, frame);
+        if (!bear) return false;
+        const Entity hero = taiga::findBear(game, sim);
+        b::Settlement s = b::load(game, sim, hero);
+        b::Outcome out;
+        bool accepted = false;
+        if (def.id == "taiga_labor") {
+            b::builder(sim, hero).labor = true;  // handled in tick, with the job and the HUD of that tick
+            return true;
+        }
+        auto arg = [&](const char* name, int64_t d) {
+            const int i = scriptArgIndex(def, name);
+            return i < 0 || size_t(i) >= cmd.args.size() ? d : cmd.args[size_t(i)];
+        };
+        if (def.id == "ui_mode") {   // the view's modal screens: 0 none, 1 the field book, 2 the camp overview
+            b::builder(sim, hero).modal = int(arg("mode", 0));
+            return true;
+        }
+        if (def.id == "legacy_chunk" || def.id == "legacy_end") return legacy(game, sim, hero, def, cmd);
+        if (def.id == "village_toggle") {   // village.js toggle(): pause / resume the camp's work
+            if (!s.village) return false;
+            s.camp.enabled = !s.camp.enabled;
+            apply(game, sim, hero, frame, s, out);
+            return true;
+        }
+        if (def.id.rfind("plan_", 0) == 0) {
+            const b::Den d = den(game, sim);
+            const auto q = query(game, sim, frame);
+            const b::Bear me = s.plan ? pinned(sim, hero, *bear) : *bear;
+            if (def.id == "plan_open") {
+                if (s.plan) b::close(s);
+                else if (const auto why = b::open(q, me, s, d, busy(game, sim)); !why.empty()) out.messages.push_back(why);
+                else pin(sim, hero, *bear);
+            } else if (!s.plan && def.id != "plan_seek" && def.id != "plan_finish") {
+                return false;
+            } else if (def.id == "plan_close") b::close(s);
+            else if (def.id == "plan_kind") b::choose(q, me, s, d, int(arg("kind", 1)));
+            else if (def.id == "plan_turn") b::rotate(s, arg("dir", 1) < 0 ? -1 : 1);
+            else if (def.id == "plan_nudge") {   // construction.js key(): W S A D = forward, back, left, right 0.32 m
+                const int d = int(arg("dir", 0));
+                const Real u = d == 0 ? m::k(.32) : d == 1 ? -m::k(.32) : Real{}, w = d == 2 ? -m::k(.32) : d == 3 ? m::k(.32) : Real{};
+                b::nudge(me, s, u, w);
+            }
+            else if (def.id == "plan_aim") {
+                const int at = scriptArgIndex(def, "at");
+                if (at < 0 || size_t(at + 1) >= cmd.args.size()) return false;
+                const m::P p = frame.toWorld({fromQ16(cmd.args[size_t(at)]), Real{}, fromQ16(cmd.args[size_t(at + 1)])});
+                b::aimAt(me, s, p.x, p.z);
+            } else if (def.id == "plan_confirm") accepted = b::confirm(q, me, s, d, out);
+            else if (def.id == "plan_finish") b::finish(s, int(arg("order", -1)), out);
+            else if (def.id == "plan_seek") b::seekResource(s, int(arg("resource", -1)), out);
+            apply(game, sim, hero, frame, s, out);
+            return def.id == "plan_confirm" ? accepted : true;
+        }
+        const int at = scriptArgIndex(def, "at");
+        if (at < 0 || size_t(at + 1) >= cmd.args.size()) return false;
+        const m::P aim = frame.toWorld({fromQ16(cmd.args[size_t(at)]), Real{}, fromQ16(cmd.args[size_t(at + 1)])});
+        if (def.id == "build_remove") {
+            const auto r = b::pickRemoval(*bear, s.lots, aim.x, aim.z);
+            if (!r.error.empty()) out.messages.push_back(r.error);
+            else accepted = b::remove(s, r.index, out);
+        } else if (def.id.rfind("build_", 0) == 0) {
+            const auto kind = b::kindOf(def.id.substr(6));
+            if (!kind) return false;
+            // The site faces the bear: its entrance side is the one the bear comes from.
+            const Real yaw = m::atan2r(-(bear->z - aim.z), bear->x - aim.x);
+            const auto check = b::blueprint(query(game, sim, frame), *bear, s.lots, den(game, sim), *kind, aim.x, aim.z, yaw);
+            if (!check.ok()) out.messages.push_back(check.error);
+            else accepted = b::place(s, check, out, bear->yaw);
+        }
+        apply(game, sim, hero, frame, s, out);
+        return accepted;
+    }
+
+    void tick(GameCore& game, Simulation& sim, NativeState&) const override {
+        const auto frame = taiga::site::Frame::of(game);
+        auto bear = bearPose(game, sim, frame);
+        if (!bear) return;
+        const Entity hero = taiga::findBear(game, sim);
+        b::Settlement s = b::load(game, sim, hero);
+        b::Outcome out;
+        {
+            auto& bd = b::builder(sim, hero);
+            for (int i = 0; i < b::kResources; ++i) { if (bd.stockAdd[i] > 0) s.stock[size_t(i)] += bd.stockAdd[i]; bd.stockAdd[i] = 0; }
+        }
+        const auto in = taiga::hero::stick(sim);
+        // Moving: the player steers (building.js: |forward| + |turn| > .12 stops the job).
+        const bool moving = in.moveMag > 0;
+        // main.js keydown: the overview takes every key (V / M close it), the planning panel takes V and its own
+        // keys, the open field book only J / X (taiga_journeys); the rest are the actions of the free bear.
+        const int modal = b::builder(sim, hero).modal;
+        const uint32_t keys = std::exchange(b::builder(sim, hero).keys, 0u);
+        const bool laborKey = keys & (1u << kKeyLabor), vKey = keys & (1u << kKeyPlan), mKey = keys & (1u << kKeyTown),
+                   bKey = keys & (1u << kKeyBuild);
+        const bool labor = laborKey && modal == 0 && !s.plan;
+        const bool planKey = vKey && modal == 0;
+        // M: the family camp overview (construction.js enterTown / exitTown), toggled by the view script on a change
+        if ((mKey && modal != 1 && !s.plan) || (vKey && modal == 2)) b::builder(sim, hero).townPresses += 1;
+        // B (sent to this module and to taiga_survival): before the den has a site it opens the plan (main.js:
+        // input.build && !calendar.site()), inside the plan it closes it (construction.js key); otherwise it is
+        // taiga_survival's den action (that module drops it while the plan or a modal screen is open).
+        bool bOpen = false, bClose = false;
+        if (bKey && (s.plan || !den(game, sim).placed)) {
+            bClose = s.plan;
+            bOpen = !s.plan && modal == 0;
+        }
+
+        // The family camp (village.js step) runs every tick, the planning panel included.
+        {
+            b::VillageOut vo;
+            const b::VillageFacts vf = villageFacts(game, sim, s);
+            b::villageStep(s, s.camp, query(game, sim, frame), s.plan || s.job != b::Job::None ? pinned(sim, hero, *bear) : *bear,
+                           den(game, sim), vf, sim.dt(), out, vo);
+            effect(sim, hero).denHelp = vo.denHelp;
+            orders(game, sim, frame, s);
+            for (const auto& r : vo.reports) { out.story = r; out.storySeconds = 4; }
+            if (vo.lotsChanged) out.sitesChanged = true;
+        }
+
+        // Planning (construction.js): the bear stands still.
+        if (bClose) b::close(s);
+        else if (bOpen && !s.plan) {
+            if (const auto why = b::open(query(game, sim, frame), *bear, s, den(game, sim), busy(game, sim)); !why.empty()) out.messages.push_back(why);
+            else pin(sim, hero, *bear);
+        }
+        if (planKey && !bClose && !bOpen) {
+            if (s.plan) b::close(s);
+            else if (const auto why = b::open(query(game, sim, frame), *bear, s, den(game, sim), busy(game, sim)); !why.empty()) out.messages.push_back(why);
+            else pin(sim, hero, *bear);
+        }
+        if (s.plan) {
+            if (busy(game, sim)) b::close(s);
+        }
+        if (s.plan) {
+            // main.js does not update the bear while planning (taiga_core skips its step: taiga_planning).
+            // Keys come from the view script (Q / E, Space / Enter, 1-7, WASD / arrows: plan_* commands); a
+            // gamepad stick moves the aim in the bear's frame (topDown.stick "screen": up = forward).
+            const b::Bear me = pinned(sim, hero, *bear);
+            if (moving) {
+                const Real a = aiverse::fromQ16(int64_t(in.moveAngle & 0xFFFF));
+                const Real mag = Real::fromRatio(in.moveMag, aiverse::direct_control::kMagMax);
+                const Real forward = -aiverse::fxCosTurns(a) * mag, turn = -aiverse::fxSinTurns(a) * mag;
+                const Real step = m::k(2.4) * sim.dt();
+                b::nudge(me, s, forward * step, -turn * step);
+            }
+            { auto& h = taiga::hero::hold(sim, hero); h.planning = s.plan; h.busy = false; }
+            apply(game, sim, hero, frame, s, out);
+            return;
+        }
+        // construction.js update(): building.update runs only while the den is not being dug (busy = !work && ...).
+        if (taiga::others::read(sim, hero).den.job) {
+            { auto& h = taiga::hero::hold(sim, hero); h.planning = false; h.busy = false; }
+            b::builder(sim, hero).hudTarget = false;
+            apply(game, sim, hero, frame, s, out);
+            return;
+        }
+        // A job holds the bear where the job put it (building.js: p.speed = p.turn = 0).
+        const bool held = s.job != b::Job::None;
+        if (held) *bear = pinned(sim, hero, *bear);
+
+        b::Facts f = facts(game, sim, *bear, moving);
+        b::Input input;
+        input.labor = b::builder(sim, hero).labor || labor;
+        b::builder(sim, hero).labor = false;
+
+        // Supply nodes around the bear: rebuilt when it enters another 7 m cell or a node is used up.
+        const auto q = query(game, sim, frame);
+        const int64_t cell = b::cellId(m::floor(bear->x / 7_fx), m::floor(bear->z / 7_fx));
+        const auto nodes = b::supplies(q, {bear->x, bear->z}, s.used);
+        const size_t usedBefore = s.used.size();
+        const b::Hud hud = b::step(s, q, f, input, sim.dt(), nodes, out);
+        if (auto& bd = b::builder(sim, hero); cell != bd.nodesCell || s.used.size() != usedBefore) { bd.nodesCell = cell; bd.nodesDirty = true; }
+
+        // The bear where the job puts it (approach path, turning to a node), or kept still while it works.
+        if (out.pose) taiga::hero::place(game, sim, frame, hero, (*out.pose)[0], (*out.pose)[1], (*out.pose)[2], true);
+        else if (held) taiga::hero::place(game, sim, frame, hero, bear->x, bear->z, bear->yaw, false);
+        if (out.pose) pin(sim, hero, {(*out.pose)[0], (*out.pose)[1], (*out.pose)[2]});
+        else if (!held || s.job == b::Job::None) pin(sim, hero, *bear);
+
+        // The controller (taiga::BearHold): main.js steps it with no input while a job runs (build.update returned
+        // busy) and not at all while the planning panel is open.
+        {
+            auto& h = taiga::hero::hold(sim, hero);
+            h.busy = s.job != b::Job::None;
+            h.planning = s.plan;
+            // p.working = !!job (building.js), written on a change only: taiga_survival writes it for the den job
+            if (const bool working = s.job != b::Job::None; working != b::builder(sim, hero).working) {
+                h.working = working;
+                b::builder(sim, hero).working = working;
+            }
+        }
+        {
+            auto& fx = effect(sim, hero);
+            fx.insulation = out.insulation; fx.resting = out.resting; fx.sheltered = out.sheltered;
+        }
+        if (out.foodAdd > Real{}) taiga::others::feed(sim, hero, out.foodAdd);
+        if (out.scoops > 0) taiga::trips::data(sim, hero).scoops += m::num(out.scoops);
+        // The hint line changes rarely: post it as a message when it does (HUD documents show the counters).
+        const std::string line = hud.message + (hud.action.empty() ? "" : " · G · " + hud.action);
+        uint64_t fnv = 1469598103934665603ull;  // FNV-1a: the same on every platform (the value is in the hashed state)
+        for (const unsigned char c : line) fnv = (fnv ^ c) * 1099511628211ull;
+        const int64_t hash = int64_t(fnv >> 1);
+        if (auto& bd = b::builder(sim, hero); hash != bd.hintHash && !line.empty() && sim.tick() >= uint32_t(bd.hintTick) + sim.tickRate() * 2) {
+            bd.hintHash = hash; bd.hintTick = sim.tick();
+            game.postMessage(sim, 1, line, {}, 3.f, "hint");
+        }
+        {
+            auto& bd = b::builder(sim, hero);
+            bd.hudTarget = hud.target; bd.hudX = hud.targetAt.x; bd.hudZ = hud.targetAt.z;
+        }
+        apply(game, sim, hero, frame, s, out);
+    }
+
+    // The HUD of construction.js (stock tray, hint and action, arrow, orders, planning panel) for the view script
+    // scripts/view/camp.lua. Player 1 only: everything here is that player's own camp.
+    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+        if (viewer != 1) return Json();
+        const auto frame = taiga::site::Frame::of(game);
+        const auto pose = bearPose(game, sim, frame);
+        const Entity hero = taiga::findBear(game, sim);
+        if (!pose || hero == kNullEntity) return Json();
+        b::Settlement s = b::load(game, sim, hero);
+        const auto* bd = sim.world().tryGet<b::BuilderData>(hero);
+        const b::Bear me = (s.plan || s.job != b::Job::None) ? pinned(sim, hero, *pose) : *pose;
+        const b::Den d = den(game, sim);
+        const auto q = query(game, sim, frame);
+        auto num = [](Real v) { return Json::number(v); };
+        auto mapPoint = [&](Real x, Real z) {
+            const Vec3 p = frame.toMap(x, z);
+            Json o = Json::object();
+            o.set("x", num(p.x)); o.set("z", num(p.z));
+            return o;
+        };
+        Json j = Json::object();
+        // Stock and what the queue still needs (queue()).
+        const auto queue = b::orders(s);
+        b::Stock need{};
+        for (int i : queue) { const auto r = b::remaining(s.lots[size_t(i)]); for (int k = 0; k < b::kResources; ++k) need[size_t(k)] += r[size_t(k)]; }
+        Json stock = Json::array(), needs = Json::array(), names = Json::array();
+        for (int k = 0; k < b::kResources; ++k) {
+            stock.push(Json::number(s.stock[size_t(k)])); needs.push(Json::number(need[size_t(k)]));
+            names.push(Json::string(b::resourceNames()[size_t(k)]));
+        }
+        j.set("stock", stock); j.set("need", needs); j.set("resources", names);
+        Json orders = Json::array();
+        for (size_t n = 0; n < queue.size() && n < 16; ++n) {
+            const auto& a = s.lots[size_t(queue[n])];
+            Json o = Json::object();
+            o.set("index", Json::number(int64_t(queue[n])));
+            o.set("text", Json::string(std::to_string(n + 1) + ". " + b::types()[size_t(a.kind)].name + " · " +
+                (a.paid ? std::to_string(m::floor(a.progress * 100_fx)) + "%" : std::to_string(m::round(m::range(b::work(a), {me.x, me.z}))) + " м")));
+            orders.push(o);
+        }
+        j.set("orders", orders);
+        j.set("seek", Json::number(int64_t(s.seek)));
+        j.set("buildMenu", Json::fromBool(d.placed));
+        j.set("working", Json::fromBool(s.job != b::Job::None));
+        j.set("legacyOpen", Json::fromBool(!(bd && bd->legacyDone) && s.lots.empty() && !s.village));
+        // Hint, action and arrow of this tick (update()): the same step on a copy, without input.
+        {
+            b::Settlement copy = s;
+            b::Outcome scratch;
+            b::Facts f = facts(game, sim, me, false);
+            const auto nodes = b::supplies(q, {me.x, me.z}, copy.used);
+            const b::Hud hud = b::step(copy, q, f, {}, Real{}, nodes, scratch);
+            j.set("message", Json::string(hud.message));
+            j.set("action", Json::string(hud.action));
+            j.set("target", Json::fromBool(hud.target));
+            if (hud.target) j.set("targetAt", mapPoint(hud.targetAt.x, hud.targetAt.z));
+        }
+        j.set("bear", mapPoint(me.x, me.z));
+        j.set("village", Json::fromBool(s.village));
+        // journal.js records: the settlement lines of the family page
+        Json records = Json::array();
+        if (!s.lots.empty()) {
+            int built = 0; Real food{};
+            for (const auto& a : s.lots) { if (a.progress >= 1_fx) ++built; food = food + a.food; }
+            records.push(Json::string("Построено · " + std::to_string(built) + "   /   В тайниках · " + std::to_string(food.floorInt()) + "%"));
+        }
+        if (s.village)
+            records.push(Json::string("Семейный запас · брёвна " + std::to_string(s.camp.stock[0]) + ", ветки " +
+                                      std::to_string(s.camp.stock[1]) + ", трава " + std::to_string(s.camp.stock[2])));
+        j.set("records", records);
+        j.set("townKey", Json::number(bd ? bd->townPresses : int64_t(0)));
+        if (s.village) {
+            j.set("villageAt", mapPoint(s.villageX, s.villageZ));
+            const b::VillageFacts vf = villageFacts(game, sim, s);
+            j.set("villageTask", Json::string(b::describe(s, s.camp, vf)));
+            // The camp overview (construction.js townView).
+            Json town = Json::object();
+            town.set("enabled", Json::fromBool(s.camp.enabled));
+            town.set("pause", Json::string(s.camp.enabled ? "Остановить работы" : "Возобновить работы"));
+            town.set("stats", Json::string(vf.following ? "Отпустите семью для работы в лагере"
+                                          : vf.paired ? "Семья помогает со строительством" : "Здесь может помогать ваша семья"));
+            std::string communal;
+            for (int k = 0; k < b::kResources; ++k)
+                communal += std::string(k ? "  ·  " : "") + b::resourceNames()[size_t(k)] + " " + std::to_string(s.camp.stock[size_t(k)]);
+            town.set("communal", Json::string(communal));
+            Json team = Json::array();
+            static const char* names[b::kWorkers] = {"Пара", "Медвежонок", "Медвежонок"};
+            for (int i = 0; i < b::kWorkers; ++i) {
+                if (!vf.helpers[size_t(i)].duty) continue;
+                Json row = Json::object();
+                row.set("slot", Json::number(int64_t(i)));
+                row.set("name", Json::string(vf.helpers[size_t(i)].role == b::kRoleMother ? "Мама" : names[i]));
+                row.set("task", Json::string(b::taskText(s, s.camp.crew[size_t(i)])));
+                team.push(row);
+            }
+            town.set("team", team);
+            town.set("yaw", num(m::engineYawFromRadians(s.camp.yaw)));
+            const auto o = taiga::others::read(sim, taiga::findBear(game, sim));
+            town.set("food", Json::number(o.food));
+            town.set("alert", Json::fromBool(o.alert != 0));
+            j.set("town", town);
+        }
+        // The planning panel (preview()).
+        Json plan = Json::object();
+        plan.set("open", Json::fromBool(s.plan));
+        if (s.plan) {
+            const b::Preview p = b::preview(q, me, s, d);
+            plan.set("kind", Json::number(int64_t(s.planKind)));
+            plan.set("info", Json::string(b::planInfo(s.planKind)));
+            plan.set("reason", Json::string(p.reason));
+            plan.set("bad", Json::fromBool(p.bad));
+            plan.set("cost", Json::string(p.cost));
+            plan.set("ok", Json::string(p.ok));
+            plan.set("enabled", Json::fromBool(p.enabled));
+            plan.set("turns", Json::fromBool(s.planKind != b::kPlanRemove));
+            plan.set("denPlaced", Json::fromBool(d.placed));
+            Json aim = mapPoint(s.aimX, s.aimZ);
+            aim.set("yaw", num(m::engineYawFromRadians(s.aimYaw)));
+            plan.set("aim", aim);
+            if (p.ghostShown) {
+                Json g = mapPoint(p.ghost.x, p.ghost.z);
+                g.set("yaw", num(m::engineYawFromRadians(p.ghost.yaw)));
+                g.set("y", num(q.ground(p.ghost.x, p.ghost.z)));
+                g.set("depth", num(b::depth(p.ghost.kind)));
+                g.set("width", num(b::width(p.ghost.kind)));
+                g.set("remove", Json::fromBool(p.ghostRemove));
+                if (!p.ghostRemove && p.enabled) g.set("work", mapPoint(p.ghost.workX, p.ghost.workZ));
+                plan.set("ghost", g);
+            }
+            Json labels = Json::array();
+            for (const char* n : b::kPlanNames) labels.push(Json::string(n));
+            plan.set("names", labels);
+        }
+        j.set("plan", plan);
+        return j;
+    }
+
+private:
+    static b::Facts facts(GameCore& game, Simulation& sim, const b::Bear& bear, bool moving) {
+        const auto o = taiga::others::read(sim, taiga::findBear(game, sim));
+        b::Facts f;
+        f.bear = bear; f.moving = moving;
+        f.food = o.food;
+        f.overflow = o.overflow;
+        f.winters = o.winters;
+        f.busy = busy(game, sim);
+        if (const auto* sk = sim.world().tryGet<taiga::stage4::Skills>(taiga::findBear(game, sim))) f.strength = sk->level[taiga::stage4::kSkillStrength];
+        f.den = den(game, sim);
+        return f;
+    }
+    // The three.js save (localStorage "taiga.dynasty.1", read by the web shell's taiga-legacy plugin) arrives through the
+    // command stream: legacy_chunk {seq, w0..w15} carries 3 bytes per word, legacy_end {bytes, hash} checks and imports
+    // it (save/Migrations.h importLegacy) into both stage 4 modules. Once per match, and only into an empty camp.
+    static bool legacy(GameCore& game, Simulation& sim, Entity hero, const ScriptCommandDef& def, const Command& cmd) {
+        if (hero == kNullEntity || b::builder(sim, hero).legacyDone) return false;
+        auto arg = [&](const std::string& name) {
+            const int i = scriptArgIndex(def, name);
+            return i < 0 || size_t(i) >= cmd.args.size() ? int64_t(-1) : cmd.args[size_t(i)];
+        };
+        if (def.id == "legacy_chunk") {
+            auto& words = b::builder(sim, hero).legacy;
+            if (arg("seq") != int64_t(words.size()) / 16 || words.size() > 16 * 4096) return false;
+            for (int k = 0; k < 16; ++k) words.push_back(arg("w" + std::to_string(k)));
+            return true;
+        }
+        const int64_t bytes = arg("bytes"), hash = arg("hash");
+        std::string text;
+        {
+            auto& words = b::builder(sim, hero).legacy;
+            for (const int64_t w : words)
+                for (int k = 2; k >= 0; --k) if (int64_t(text.size()) < bytes) text.push_back(char((w >> (8 * k)) & 0xff));
+            words.clear();
+        }
+        uint32_t fnv = 2166136261u;
+        for (const unsigned char c : text) fnv = (fnv ^ c) * 16777619u;
+        if (int64_t(text.size()) != bytes || int64_t(fnv & 0x7fffffff) != hash) {
+            game.postMessage(sim, 1, "Старое сохранение повреждено", {}, 4.f);
+            return false;
+        }
+        const b::Settlement current = b::load(game, sim, hero);
+        if (!current.lots.empty() || current.village) { b::builder(sim, hero).legacyDone = true; return false; }
+        std::optional<taiga::save::Imported> imported;
+        try { imported = taiga::save::importLegacy(Json::parse(text)); } catch (const std::exception&) { imported.reset(); }
+        if (!imported) { game.postMessage(sim, 1, "Старое сохранение не удалось перенести", {}, 4.f); b::builder(sim, hero).legacyDone = true; return false; }
+        // The importer speaks the versioned key format of the original save (save/Migrations.h); its result goes
+        // into the World like any other state of the camp.
+        b::Settlement s = b::read(imported->construction);
+        b::builder(sim, hero).legacyDone = true;
+        taiga::trips::store(game, sim, taiga::site::Frame::of(game), hero, taiga::trips::read(imported->journeys));
+        b::Outcome out;
+        out.story = "Род продолжается: постройки, походы и навыки перенесены из прежней версии";
+        out.storySeconds = 5;
+        out.structuresChanged = true;
+        apply(game, sim, hero, taiga::site::Frame::of(game), s, out);
+        return true;
+    }
+    static b::VillageFacts villageFacts(GameCore& game, Simulation& sim, const b::Settlement& s) {
+        const auto frame = taiga::site::Frame::of(game);
+        b::VillageFacts f;
+        f.clock = Real::fromRatio(int64_t(sim.tick()), int64_t(sim.tickRate()));
+        const auto o = taiga::others::read(sim, taiga::findBear(game, sim));
+        f.started = o.started;
+        f.sleeping = o.sleeping;
+        f.lost = o.lost;
+        f.paired = o.paired;
+        f.following = o.following;
+        f.winters = o.winters;
+        f.denActivity = o.den.activity;
+        f.denProgress = o.den.progress;
+        // the family members on camp duty: CampTask (slot, role, at) and Transform of their entities (stage 3)
+        sim.world().each<taiga::stage4::CampTask, Transform>([&](Entity, taiga::stage4::CampTask& c, Transform& t) {
+            if (c.slot < 0 || c.slot >= b::kWorkers) return;
+            auto& h = f.helpers[size_t(c.slot)];
+            h.duty = c.at >= 0 && c.role > 0;
+            h.arrived = c.at == 1;
+            const m::P pos = frame.toWorld(t.pos);
+            h.x = pos.x; h.z = pos.z;
+            h.role = c.role;
+        });
+        (void)s;
+        return f;
+    }
+    // village.js crew orders onto the members' CampTask (map metres)
+    static void orders(GameCore&, Simulation& sim, const taiga::site::Frame& frame, const b::Settlement& s) {
+        sim.world().each<taiga::stage4::CampTask>([&](Entity, taiga::stage4::CampTask& c) {
+            if (c.slot < 0 || c.slot >= b::kWorkers) return;
+            const auto& w = s.camp.crew[size_t(c.slot)];
+            const Vec3 to = frame.toMap(w.tx, w.tz), face = frame.toMap(w.fx, w.fz);
+            c.task = int32_t(w.task); c.x = to.x; c.z = to.z; c.face = w.face; c.faceX = face.x; c.faceZ = face.z;
+        });
+    }
+    static taiga::stage4::CampEffect& effect(Simulation& sim, Entity hero) {
+        auto& w = sim.world();
+        if (!w.has<taiga::stage4::CampEffect>(hero)) w.add<taiga::stage4::CampEffect>(hero);
+        return w.get<taiga::stage4::CampEffect>(hero);
+    }
+    static bool busy(GameCore& game, Simulation& sim) {
+        const auto o = taiga::others::read(sim, taiga::findBear(game, sim));
+        return o.sleeping || o.hunting || o.lost;
+    }
+    // Where the module holds the bear (planning, a job): the pose of the last tick it placed it (BuilderData).
+    static void pin(Simulation& sim, Entity hero, const b::Bear& p) {
+        if (hero == kNullEntity) return;
+        auto& bd = b::builder(sim, hero);
+        bd.pinX = p.x; bd.pinZ = p.z; bd.pinYaw = p.yaw; bd.pinned = true;
+    }
+    static b::Bear pinned(Simulation& sim, Entity hero, const b::Bear& fallback) {
+        const auto* bd = hero == kNullEntity ? nullptr : sim.world().tryGet<b::BuilderData>(hero);
+        if (!bd || !bd->pinned) return fallback;
+        return {bd->pinX, bd->pinZ, bd->pinYaw};
+    }
+    static std::optional<b::Bear> bearPose(GameCore& game, Simulation& sim, const taiga::site::Frame& f) {
+        const Entity e = taiga::findBear(game, sim);
+        if (e == kNullEntity) return std::nullopt;
+        const auto* t = sim.world().tryGet<Transform>(e);
+        if (!t) return std::nullopt;
+        const m::P p = f.toWorld(t->pos);
+        return b::Bear{p.x, p.z, m::radiansFromEngineYaw(t->yaw)};
+    }
+    static b::Den den(GameCore& game, Simulation& sim) {
+        b::Den d;
+        const auto o = taiga::others::read(sim, taiga::findBear(game, sim));   // den.js site, world metres / radians
+        d.placed = o.den.placed;
+        d.x = o.den.x; d.z = o.den.z;
+        d.yaw = o.den.yaw;
+        return d;
+    }
+    static b::SiteQuery query(GameCore& game, Simulation& sim, const taiga::site::Frame& f) {
+        b::SiteQuery q;
+        q.bank = [&game, &sim, f](Real x, Real z) { return taiga::site::bank(game, sim, f, x, z); };
+        q.ground = [&game, &sim, f](Real x, Real z) { return taiga::site::ground(game, sim, f, x, z); };
+        q.clearance = [&game, &sim, f](Real x, Real z) { return taiga::site::clearance(game, sim, f, x, z); };
+        q.unbuilt = [&game, &sim, f](Real x, Real z) { return taiga::site::clearance(game, sim, f, x, z, 4_fx, taiga::site::Blocks::NoStructures); };
+        q.unstumped = [&game, &sim, f](Real x, Real z) { return taiga::site::clearance(game, sim, f, x, z, 4_fx, taiga::site::Blocks::NoStumps); };
+        return q;
+    }
+
+    // Write the camp back into the World (Ecs.h), post the notes and publish the camp for the other stages.
+    static void apply(GameCore& game, Simulation& sim, Entity hero, const taiga::site::Frame& f, b::Settlement s, const b::Outcome& out) {
+        b::store(game, sim, f, hero, s);
+        syncStructures(sim, s);
+        for (const auto& msg : out.messages) game.postMessage(sim, 1, msg, {}, 3.3f);
+        if (!out.story.empty()) game.postMessage(sim, 1, out.story, {}, float(out.storySeconds));
+        if (hero != kNullEntity) {   // the screens that take the keys (Components.h CampUi)
+            auto& w = sim.world();
+            if (!w.has<taiga::stage4::CampUi>(hero)) w.add<taiga::stage4::CampUi>(hero);
+            auto& ui = w.get<taiga::stage4::CampUi>(hero);
+            ui.plan = s.plan; ui.modal = b::builder(sim, hero).modal;
+        }
+        if (hero != kNullEntity && b::builder(sim, hero).nodesDirty) { syncNodes(game, sim, hero, f, s); b::builder(sim, hero).nodesDirty = false; }
+    }
+    // building.js refresh: finished buildings except beds are obstacles of the bear (exact capsules of the original).
+    // taiga_core's obstacle index is derived data (never saved, rebuilt after a load): it gets the lot entities'
+    // shapes whenever they or the index change.
+    static void syncStructures(Simulation& sim, const b::Settlement& s) {
+        auto* handle = sim.world().resource<taiga::TerrainHandle>();
+        if (!handle || !handle->t) return;
+        uint64_t sig = 1469598103934665603ull;
+        auto mix = [&](int64_t v) { sig = (sig ^ uint64_t(v)) * 1099511628211ull; };
+        for (const auto& a : s.lots)
+            if (a.progress >= 1_fx && a.kind != b::kBed) { mix(a.kind); mix(a.x.raw); mix(a.z.raw); mix(a.y.raw); mix(a.yaw.raw); }
+        static std::weak_ptr<taiga::Terrain> sentTo;   // derived-cache bookkeeping only (not game state)
+        static uint64_t sent = 0;
+        if (sentTo.lock() == handle->t && sent == sig) return;
+        std::vector<taiga::geo::Block> list;
+        for (const auto& a : s.lots) {
+            if (a.progress < 1_fx || a.kind == b::kBed) continue;
+            const auto& d = b::types()[size_t(a.kind)];
+            taiga::geo::Block o;
+            o.kind = taiga::geo::Kind::Structure;
+            o.x = a.x.toDouble(); o.z = a.z.toDouble(); o.y = a.y.toDouble();
+            o.r = d.depth; o.h = d.height; o.half = std::max(0.0, d.width - d.depth);
+            o.dx = std::sin(a.yaw.toDouble()); o.dz = std::cos(a.yaw.toDouble());
+            o.tag = a.kind;
+            list.push_back(std::move(o));
+        }
+        handle->t->world.setStructures(std::move(list));
+        sentTo = handle->t; sent = sig;
+    }
+    // building.js supplies(): the supply nodes around the bear are entities of the supply_* types with the engine's
+    // ResourceStock; the ones of cells the bear left or gathered go, the new ones come.
+    static void syncNodes(GameCore& game, Simulation& sim, Entity hero, const taiga::site::Frame& f, const b::Settlement& s) {
+        auto& w = sim.world();
+        const auto* t = w.tryGet<Transform>(hero);
+        if (!t) return;
+        const m::P p = f.toWorld(t->pos);
+        const auto nodes = b::supplies(query(game, sim, f), p, s.used);
+        std::vector<Entity> drop;
+        std::vector<int64_t> have;
+        w.each<b::SupplyData>([&](Entity e, b::SupplyData& d) {
+            const bool wanted = std::any_of(nodes.begin(), nodes.end(), [&](const b::Node& n) { return b::cellId(n.cx, n.cz) == d.cell && n.kind == d.kind; });
+            if (wanted) have.push_back(d.cell); else drop.push_back(e);
+        });
+        for (const Entity e : drop) { w.remove<b::SupplyData>(e); b::discard(game, sim, e); }
+        for (const auto& n : nodes) {
+            const int64_t cell = b::cellId(n.cx, n.cz);
+            if (std::find(have.begin(), have.end(), cell) != have.end()) continue;
+            const Entity e = b::spawnAt(game, sim, f, b::kSupplyTypes[n.kind], n.x, n.z, n.yaw);
+            if (e != kNullEntity) w.add<b::SupplyData>(e, b::SupplyData{cell, int32_t(n.kind)});
+        }
+    }
+};
+}  // namespace
+
+std::unique_ptr<aiverse::game::NativeModule> createTaigaConstruction() { return std::make_unique<TaigaConstruction>(); }

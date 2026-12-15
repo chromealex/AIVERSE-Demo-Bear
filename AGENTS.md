@@ -67,4 +67,8 @@ saves; then the Pages switch.
   `tools/aiverse/build-web.sh` (configure + `aiverse_client` + `stage_static.py` into `build/aiverse-site`).
 - Smoke: `node third_party/aiverse/platform/web/smoke.mjs build/aiverse-web <out> 30 "map=0"`.
 - CI: `.github/workflows/aiverse-web.yml` builds the same and uploads the staged site as an artifact (no deploy).
+- Native policy tests (no engine build): `tools/aiverse/test-native.sh` (stage 4 queue, skills, expeditions, saves).
+- Match test on the real engine (desktop build with `-DAIVERSE_CONTENT_DIR=<repo>/taiga`): target
+  `taiga_stage4_match`, run `taiga_stage4_match taiga`.
+- Models of the camp buildings and supply nodes: `python3 tools/aiverse/make_structures.py`.
 - The three.js checks in `tests/` still apply to `docs/`.

@@ -1,0 +1,75 @@
+<rml>
+<head>
+  <title>Строительство</title>
+  <!-- The planning panel of docs/index.html (#construction: #workbench, #buildHint) and the ground under it: a press or
+       drag on the ground aims the site (construction.js locate). Open while taiga_construction's plan is open. -->
+  <style>
+    body { width:100%; height:100%; font-family:ui; font-size:14dp; color:#fffaed; }
+    div, p, h1, h2, h3, li, section { display:block; }
+    #ground { position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:auto; }
+    #workbench { position:absolute; left:20dp; top:60dp; width:306dp; padding:17dp; pointer-events:auto; border-radius:20dp;
+                 decorator:vertical-gradient(#14221bf2 #121710e8); border:1dp #ffedc242; overflow-y:auto; max-height:85%; }
+    .benchTitle { display:flex; flex-direction:row; justify-content:space-between; align-items:center; }
+    .benchTitle h2 { margin:0; font-size:26dp; font-weight:normal; }
+    button { font-family:ui; display:block; background-color:#fff1cf08; border:1dp #fff4d82e; color:#fffaed; text-align:center; }
+    button:hover { background-color:#fff1cf20; }
+    button.off { opacity:.42; }
+    img.icon { width:22dp; height:22dp; margin-top:8dp; }
+    #closePlan { width:37dp; height:37dp; line-height:37dp; border-radius:10dp; }
+    #stock { display:flex; flex-direction:row; margin:15dp 0 5dp; }
+    #stock button { flex:1; height:36dp; line-height:36dp; font-size:13dp; border-radius:10dp; margin-right:6dp; }
+    #stock b { color:#ffdc94; font-size:15dp; font-weight:bold; }
+    #stock button.short b { color:#ffac84; }
+    small { display:block; font-size:12dp; color:#d4d7c7; }
+    #plans { display:flex; flex-direction:row; flex-wrap:wrap; margin:15dp 0; }
+    #plans button { width:84dp; height:79dp; margin:0 6dp 6dp 0; border-radius:12dp; font-size:13dp; padding-top:8dp; }
+    #plans button img { display:block; width:44dp; height:37dp; margin:0 auto 4dp auto; }
+    #plans button.on { color:#ffe2a2; background-color:#efb24a27; border-color:#ffdc91; }
+    #cost { font-size:14dp; color:#ffe0a6; min-height:18dp; font-weight:bold; }
+    #planInfo { color:#dfdfd1; font-size:14dp; line-height:20dp; margin:6dp 0; min-height:60dp; }
+    #reason { color:#bdebc2; font-size:14dp; margin:10dp 0; }
+    #reason.bad { color:#ffb48c; }
+    #placeControls { display:flex; flex-direction:row; }
+    #placeControls button { width:44dp; height:44dp; line-height:44dp; border-radius:12dp; font-size:16dp; margin-right:6dp; }
+    #placeControls #place { flex:1; width:auto; background-color:#ffe0a6; color:#211d12; font-weight:bold; margin-right:0; }
+    #orders { border-top:1dp #fff4d82e; margin-top:10dp; padding-top:8dp; }
+    #orderList { display:flex; flex-direction:row; flex-wrap:wrap; }
+    #orderList button { height:36dp; line-height:36dp; border-radius:10dp; font-size:13dp; padding:0 10dp; margin:0 6dp 6dp 0; color:#ffe4ae; }
+    #finishPlan { height:40dp; line-height:40dp; border-radius:11dp; font-size:14dp; background-color:#a0d4ae20; border-color:#a0d4ae69; color:#d0f9d5; }
+    #buildHint { position:absolute; bottom:20dp; left:350dp; right:20dp; display:flex; flex-direction:row; justify-content:center;
+                 padding:8dp 14dp; border-radius:14dp; background-color:#14221bf2; border:1dp #ffedc242; font-size:13dp; color:#ead8b0; pointer-events:none; }
+    #buildHint span { margin:0 10dp; }
+  </style>
+</head>
+<body screens="playing">
+<div data-model="script" class="root">
+  <div id="ground" data-event-mousedown="event('aim_down', ev.mouse_x, ev.mouse_y)" data-event-mousemove="event('aim_move', ev.mouse_x, ev.mouse_y)"
+       data-event-mouseup="event('aim_up')" data-event-mouseout="event('aim_up')"></div>
+  <div id="workbench">
+    <div class="benchTitle"><h2>Строительство</h2><button id="closePlan" data-event-click="send('plan_close')"><img class="icon" src="../close.png"/></button></div>
+    <div id="stock">
+      <button data-for="r : plan_stock" data-class-short="r.short" data-event-click="event('cmd', 'plan_seek', 'resource', r.index)">{{r.name}} <b>{{r.count}}</b></button>
+    </div>
+    <small>{{plan_stock_hint}}</small>
+    <div id="plans">
+      <button data-for="p : plan_buttons" data-class-on="p.on" data-class-off="p.off" data-event-click="event('cmd', 'plan_kind', 'kind', p.index)"><img data-attr-src="p.icon"/>{{p.name}}</button>
+    </div>
+    <div id="cost">{{plan_cost}}</div>
+    <p id="planInfo">{{plan_info}}</p>
+    <div id="reason" data-class-bad="plan_bad">{{plan_reason}}</div>
+    <div id="placeControls">
+      <button data-class-off="!plan_turns" data-event-click="event('cmd', 'plan_turn', 'dir', 1)"><img class="icon" src="../turn_left.png"/></button>
+      <button data-class-off="!plan_turns" data-event-click="event('cmd', 'plan_turn', 'dir', -1)"><img class="icon" src="../turn_right.png"/></button>
+      <button id="place" data-class-off="!plan_enabled" data-event-click="event('confirm')">{{plan_ok}}</button>
+    </div>
+    <div id="orders" data-if="plan_orders_shown">
+      <div id="orderList">
+        <button data-for="o : plan_orders" data-event-click="event('cmd', 'plan_finish', 'order', o.index)">{{o.text}}</button>
+      </div>
+      <button id="finishPlan" data-event-click="event('cmd', 'plan_finish', 'order', -1)">{{plan_finish}}</button>
+    </div>
+  </div>
+  <div id="buildHint"><span>Укажите место на земле</span><span>Пробел · Подтвердить</span><span>V · Закрыть</span></div>
+</div>
+</body>
+</rml>

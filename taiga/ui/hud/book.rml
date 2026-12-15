@@ -1,0 +1,119 @@
+<rml>
+<head>
+  <title>Журнал</title>
+  <!-- The field book of docs/index.html (dialog#book, atlas.js fieldBook): pages Род / Экспедиции / Навыки.
+       J opens and closes it; the game pauses while it is open, as in the original. -->
+  <style>
+    body { width:100%; height:100%; font-family:ui; font-size:14dp; color:#2b2419; }
+    div, p, h1, h2, h3, li, section { display:block; }
+    #shade { position:absolute; left:0; top:0; right:0; bottom:0; background-color:#0a0d0a99; pointer-events:auto; }
+    #book { position:absolute; left:50%; top:4%; width:620dp; margin-left:-310dp; height:92%; padding:20dp 24dp; overflow:hidden;
+            background-color:#efe4c8; border:1dp #7e6a45; border-radius:14dp; pointer-events:auto; }
+    .leaf { display:block; width:572dp; }   /* scrolled by the wheel from camp.lua (RmlUi scroll boxes break hit tests here) */
+    .folio { display:flex; flex-direction:row; justify-content:space-between; align-items:center; color:#6e5d3d; font-size:12dp; }
+    button { font-family:ui; display:block; background-color:#f8efd9; border:1dp #b29c70; border-radius:9dp; color:#2b2419; text-align:left; }
+    button:hover { background-color:#fff7e4; }
+    button.off { opacity:.45; }
+    #shut { width:34dp; height:34dp; text-align:center; }
+    #shut img { width:20dp; height:20dp; margin-top:6dp; }
+    #tabs { display:flex; flex-direction:row; margin:10dp 0; }
+    #tabs button { padding:6dp 14dp; margin-right:6dp; text-align:center; }
+    #tabs button.on { background-color:#3d4a2e; color:#f7ecd0; border-color:#3d4a2e; }
+    h1 { font-size:26dp; font-weight:normal; margin:4dp 0 10dp 0; color:#2b2419; }
+    h2 { font-size:17dp; margin:10dp 0 4dp 0; }
+    p { margin:6dp 0; line-height:19dp; }
+    .stats { display:flex; flex-direction:row; margin:8dp 0; }
+    .stats span { flex:1; text-align:center; font-size:12dp; color:#6e5d3d; }
+    .stats strong { display:block; font-size:22dp; color:#2b2419; }
+    li { display:block; margin:3dp 0; }
+    li.done { color:#6b8a4a; text-decoration:line-through; }
+    .heir { display:inline-block; margin:6dp 6dp 0 0; padding:6dp 14dp; text-align:center; }
+    .ask { margin:8dp 0; padding:10dp 12dp; border:1dp #b29c70; border-radius:9dp; background-color:#f8efd9; }
+    #map { position:relative; width:572dp; height:290dp; overflow:hidden; border-radius:10dp; border:1dp #7e6a45; }
+    #map img.terrain { position:absolute; left:0; top:0; width:572dp; height:572dp; }
+    /* RmlUi clips the map's overflow when drawing but not when hit testing: only the pins take the pointer */
+    #map img, #map .gv, #map .gh, #map .hot, #map .hut, #map .home { pointer-events:none; }
+    #map .gv { position:absolute; top:0; width:1dp; height:290dp; background-color:#ffedbd26; }
+    #map .gh { position:absolute; left:0; width:572dp; height:1dp; background-color:#ffedbd26; }
+    .pin { position:absolute; width:30dp; height:30dp; margin-left:-15dp; margin-top:-15dp; border-radius:15dp; text-align:center; line-height:30dp;
+           font-weight:bold; background-color:#ffe2a4; border:2dp #273025; color:#212516; pointer-events:auto; }
+    .hut { position:absolute; width:14dp; height:14dp; margin-left:-7dp; margin-top:-7dp; border-radius:7dp; background-color:#b3e8cb; border:1dp #17372f; }
+    .hot { position:absolute; width:60dp; height:60dp; margin-left:-30dp; margin-top:-30dp; border-radius:30dp; background-color:#ef844b30; border:2dp #f4975d; }
+    .home { position:absolute; width:16dp; height:16dp; margin-left:-8dp; margin-top:-8dp; background-color:#ffcb71; border:1dp #10231d; transform:rotate(45deg); }
+    .me { position:absolute; width:26dp; height:26dp; margin-left:-13dp; margin-top:-13dp; }
+    #mapKey { font-size:12dp; color:#6e5d3d; margin:4dp 0 8dp 0; }
+    .path { width:100%; margin:6dp 0; padding:8dp 12dp; }
+    .path strong { display:block; font-weight:bold; }
+    .path small, .path span { display:block; font-size:12dp; color:#5c4f34; }
+    .skill { margin:10dp 0; }
+    .skill b { font-weight:bold; }
+    .skill .points { float:right; font-size:12dp; color:#6e5d3d; }
+    .bar { height:7dp; margin:4dp 0; background-color:#d6c8a5; border-radius:4dp; }
+    .fill { height:7dp; background-color:#6b8a4a; border-radius:4dp; }
+    .skill small { display:block; font-size:12dp; color:#5c4f34; }
+    #followScent { margin:10dp 0; padding:8dp 12dp; text-align:center; }
+  </style>
+</head>
+<body screens="playing paused">
+<div data-model="script" class="root">
+  <div id="book" data-event-mousescroll="event('book_scroll', ev.wheel_delta_y)"><div class="leaf" data-attr-style="book_scroll">
+    <div class="folio"><span>{{book_generation}}</span><button id="shut" data-event-click="event('book_close')"><img src="../close_dark.png"/></button></div>
+    <div id="tabs">
+      <button data-class-on="book_page == 'family'" data-event-click="event('book_page', 'family')">Род</button>
+      <button data-class-on="book_page == 'trips'" data-event-click="event('book_page', 'trips')">Экспедиции</button>
+      <button data-class-on="book_page == 'skills'" data-event-click="event('book_page', 'skills')">Навыки</button>
+    </div>
+    <h1>{{book_title}}</h1>
+
+    <div data-if="book_page == 'family'">
+      <p>{{family.subtitle}}</p>
+      <div class="stats">
+        <span><strong>{{family.years}}</strong>Всего зим</span>
+        <span><strong>{{family.kills}}</strong>Добыча рода</span>
+        <span><strong>{{family.deeds}}</strong>Дел выполнено</span>
+      </div>
+      <h2>{{family.questTitle}}</h2>
+      <p>{{family.story}}</p>
+      <div><li data-for="t : family.tasks" data-class-done="t.done">{{t.text}}</li></div>
+      <div><button class="heir" data-for="h : family.inherit" data-event-click="event('heir_pick', h.index)">{{h.text}}</button></div>
+      <div class="ask" data-if="heir_ask">
+        <p>Передать берлогу и владения следующему поколению? Вернуться к прежнему герою будет нельзя.</p>
+        <button class="heir" data-event-click="event('heir_yes')">Да</button><button class="heir" data-event-click="event('heir_no')">Нет</button>
+      </div>
+      <h2 data-if="family.has_tales">Летопись</h2>
+      <div><li data-for="t : family.tales">{{t}}</li></div>
+    </div>
+
+    <div data-if="book_page == 'trips'">
+      <p>{{trips.stats}}</p>
+      <div id="map">
+        <img class="terrain" src="../atlas.png" data-attr-style="trips.mapStyle"/>
+        <div class="gv" style="left:0.0dp;"></div><div class="gv" style="left:57.2dp;"></div><div class="gv" style="left:114.4dp;"></div><div class="gv" style="left:171.6dp;"></div><div class="gv" style="left:228.8dp;"></div><div class="gv" style="left:286.0dp;"></div><div class="gv" style="left:343.2dp;"></div><div class="gv" style="left:400.4dp;"></div><div class="gv" style="left:457.6dp;"></div><div class="gv" style="left:514.8dp;"></div><div class="gh" style="top:0.0dp;"></div><div class="gh" style="top:57.2dp;"></div><div class="gh" style="top:114.4dp;"></div><div class="gh" style="top:171.6dp;"></div><div class="gh" style="top:228.8dp;"></div><div class="gh" style="top:286.0dp;"></div>
+        <div class="hot" data-for="a : trips.areas" data-attr-style="a.style"></div>
+        <div class="hut" data-for="h : trips.huts" data-attr-style="h.style"></div>
+        <div class="home" data-attr-style="trips.homeStyle"></div>
+        <div class="pin" data-for="g : trips.goals" data-attr-style="g.style" data-event-click="event('trip_pick', g.index)">{{g.label}}</div>
+        <img class="me" src="../arrow_dark.png" data-attr-style="trips.meStyle"/>
+      </div>
+      <div id="mapKey">Стрелка — вы, ромб — дом, кружки с цифрами — цели, оранжевые круги — мало добычи</div>
+      <p data-if="trips.alert">Сначала разберитесь с угрозой.</p>
+      <button class="path" data-for="g : trips.goals" data-class-off="g.off" data-event-click="event('trip_pick', g.index)">
+        <strong>{{g.title}}</strong><small>{{g.detail}}</small><span>{{g.reward}}</span>
+      </button>
+      <button class="path" data-if="trips.active" data-event-click="event('trip_cancel')">Отменить поход</button>
+      <button class="path" data-for="h : trips.huts" data-event-click="event('hut_pick', h.index)"><strong>{{h.title}}</strong><small>{{h.detail}}</small></button>
+    </div>
+
+    <div data-if="book_page == 'skills'">
+      <div class="skill" data-for="s : skills.list">
+        <span class="points">{{s.points}}</span><b>{{s.name}}</b>
+        <div class="bar"><div class="fill" data-attr-style="s.style"></div></div>
+        <small>{{s.effect}}</small><small>{{s.hint}}</small>
+      </div>
+      <button id="followScent" data-event-click="event('track')">{{skills.scentButton}}</button>
+      <p>{{skills.localGame}}</p>
+    </div>
+  </div></div>
+</div>
+</body>
+</rml>
