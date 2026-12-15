@@ -38,21 +38,11 @@
 
 Сохранение хранится в браузере отдельно для каждого сайта. Прогресс с другого домена автоматически не переносится.
 
-## Локальный запуск
+Игра сделана на движке [AIVERSE](https://github.com/chromealex/AIVERSE). Сохранение прежней версии на three.js с этого же сайта переносится автоматически при первом запуске.
 
-Из корня репозитория запустите статический сервер и откройте [локальную игру](http://127.0.0.1:8000/).
+## Сборка и локальный запуск
 
-```sh
-python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
-```
-
-GitHub Pages использует каталог `docs` ветки `main`. В нём находятся модули игры, Three.js, текстуры и аудио. Для сборки автономного файла `Taiga-Game.html` выполните `node standalone.mjs` в Node.js 22 или новее.
-
-## Версия на AIVERSE (в работе)
-
-Игра переезжает на движок [AIVERSE](https://github.com/chromealex/AIVERSE). Пока переезд идёт, опубликована версия на three.js из `docs/`. Новая версия живёт в `taiga/`: данные игры, карта, модели и игровой код на C++. Карта генерируется из того же `docs/world.js`, поэтому ландшафт, реки, деревья и камни совпадают с оригиналом. Этапы описаны в [AGENTS.md](AGENTS.md).
-
-Сборка для браузера (нужен Emscripten SDK версии из `third_party/aiverse/platform/web/emscripten-version.txt`):
+Нужен Emscripten SDK версии из `third_party/aiverse/platform/web/emscripten-version.txt`.
 
 ```sh
 git submodule update --init --depth 1 third_party/aiverse
@@ -60,29 +50,15 @@ tools/aiverse/build-web.sh
 python3 third_party/aiverse/tools/web/serve.py build/aiverse-site --no-isolation
 ```
 
+Проект игры лежит в `taiga/`: данные, карта, модели и игровой код на C++. Карта генерируется из `tools/aiverse/reference/world.js`, генератора мира исходной версии на three.js, поэтому ландшафт, реки, деревья и камни совпадают с оригиналом. Сама версия на three.js удалена; её код остался в истории git.
+
+GitHub Pages публикует сборку из workflow `.github/workflows/aiverse-web.yml` при каждом изменении `main`.
+
 ## Проверки
 
 ```sh
-node tests/check-journeys.mjs
-node tests/check-build.mjs
-node tests/check-planning.mjs
-node tests/check-village.mjs
-node tests/check-search22.mjs
-node tests/check-fight.mjs
-node tests/check-wolves26.mjs
-node tests/check-input23.mjs
-node tests/check-steering23.mjs
-node tests/check-events24.mjs
+tests/aiverse/check-controller.sh   # управление медведем против исходного world.js
+tools/aiverse/test-native.sh        # правила стройки, навыков, экспедиций и сохранений
 ```
 
-Для проверки наследования и длительных игр используйте общий временный каталог.
-
-```sh
-export TAIGA_FIXTURES="$(mktemp -d)"
-node tests/check-dynasty.mjs
-node tests/check-endless25.mjs
-```
-
-Для проверки шейдеров в `tests/check-bear.mjs` понадобится `glslangValidator`.
-
-[Лицензия Three.js](docs/three-LICENSE.txt) · [Источники звуков](docs/audio-credits.txt)
+Подробности для разработчиков в [AGENTS.md](AGENTS.md).

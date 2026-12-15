@@ -3,7 +3,7 @@
 // resources, registered for saves, rollback and the checksum in TaigaSurvival::setup. Engine state is reused where it
 // exists: the satiety body is survival-ecology's mech::SurvivalState, a salmon's stock is mech::EcologyResourceNode,
 // the snow and ice are PHYSIS (physis::writeSnowIce), the flood is the NEREID map water rise, a hidden salmon is
-// game::kUnitHidden. Positions are world millimetres (docs/world.js coordinates x 1000); angles micro-radians.
+// game::kUnitHidden. Positions are world millimetres (tools/aiverse/reference/world.js coordinates x 1000); angles micro-radians.
 #include "SurvivalRules.h"
 #include "engine/core/Archive.h"
 #include "engine/core/ECS.h"

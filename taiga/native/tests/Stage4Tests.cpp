@@ -1,5 +1,5 @@
 // Unit tests of the stage 4 policies (construction queue, skills, expeditions, persistence, legacy import).
-// Parity values come from the original docs/world.js and docs/journeys.js (node, see tools/aiverse/test-native.sh).
+// Parity values come from the original tools/aiverse/reference/world.js and docs/journeys.js (node, see tools/aiverse/test-native.sh).
 // No GameCore: the world is a flat meadow with optional water and obstacles given by lambdas.
 #include "../construction/Planning.h"
 #include "../construction/Village.h"

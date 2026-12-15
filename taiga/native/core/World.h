@@ -1,4 +1,4 @@
-// C++ port of docs/world.js (the taiga's geometry): noise, rivers and banks, terrain elevation, the 12.5 cm ground
+// C++ port of tools/aiverse/reference/world.js (the taiga's geometry): noise, rivers and banks, terrain elevation, the 12.5 cm ground
 // surface with tree mounds and moss, seeded patches of trees / rocks / logs with roots, frost and snow footing,
 // obstacle bins, broken and fallen trees, the den and building blocks. Distances in metres in the ORIGINAL world
 // frame (+X is the bear's forward at yaw 0, +Z its right); TaigaWorld.h converts to map cells.
@@ -8,7 +8,7 @@
 // and log becomes an ECS entity (taiga_core, Hooks::spawned) and the entities are the authority: breaking a tree and
 // landing it are entity changes (Hooks::broken / landed), and after a load the obstacle index is rebuilt from the
 // generator and the entities (adoptStump / adoptFallen, makeStump / makeFallen give the exact blocks). The obstacle index here (patches, bins) is derived lookup data for the bear's
-// collision in docs/world.js order, never saved.
+// collision in tools/aiverse/reference/world.js order, never saved.
 #pragma once
 #include <algorithm>
 #include <cmath>

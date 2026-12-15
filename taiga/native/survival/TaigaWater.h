@@ -1,9 +1,9 @@
 // The river, ponds and their shores as the simulation sees them: built once from the map's water cells ('=' rows
-// of maps/taiga.json, which tools/aiverse/make_map.mjs bakes from docs/world.js), integer only. Shared by the Тайга
+// of maps/taiga.json, which tools/aiverse/make_map.mjs bakes from tools/aiverse/reference/world.js), integer only. Shared by the Тайга
 // modules for bank checks so every module agrees on the shore.
 //
 // Coordinates are original world millimetres (map cell (cx, cz) covers world metres [origin + cx, origin + cx + 1)).
-// bankMm follows the sign of docs/world.js bankDistance: positive on land (distance to the nearest water), negative
+// bankMm follows the sign of tools/aiverse/reference/world.js bankDistance: positive on land (distance to the nearest water), negative
 // inside water (distance to the nearest dry ground). Distances are 3-4 chamfer, accurate to a few per cent.
 #pragma once
 #include <algorithm>

@@ -1,5 +1,5 @@
-// Runs the original controller (docs/world.js player) on the scripted input and prints one line per frame.
-import {buildWorld,player} from '../../docs/world.js'
+// Runs the original controller (tools/aiverse/reference/world.js player) on the scripted input and prints one line per frame.
+import {buildWorld,player} from '../../tools/aiverse/reference/world.js'
 import {inputAt} from './script.mjs'
 const frames=+process.argv[2]||3600
 const world=buildWorld(),c=player(world),p=c.p

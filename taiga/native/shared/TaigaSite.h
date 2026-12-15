@@ -24,12 +24,12 @@ struct Frame {
     m::P toWorld(Vec3 p) const { return {p.x + originX, p.z + originZ}; }
 };
 
-// The shared C++ world of taiga_core (port of docs/world.js); null before taiga_core set it up.
+// The shared C++ world of taiga_core (port of tools/aiverse/reference/world.js); null before taiga_core set it up.
 inline taiga::geo::World* world(aiverse::Simulation& sim) {
     return taiga::terrain(sim);
 }
 
-// Shore distance in metres (docs/world.js bankDistance): positive on land, negative in water.
+// Shore distance in metres (tools/aiverse/reference/world.js bankDistance): positive on land, negative in water.
 inline Real bank(aiverse::game::GameCore&, aiverse::Simulation&, const Frame&, Real x, Real z) {
     return taiga::real(taiga::geo::bankDistance(x.toDouble(), z.toDouble()));
 }

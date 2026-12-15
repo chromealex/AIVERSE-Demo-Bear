@@ -1,4 +1,4 @@
-// C++ port of docs/world.js: see World.h. Line-by-line with the JS so both versions agree.
+// C++ port of tools/aiverse/reference/world.js: see World.h. Line-by-line with the JS so both versions agree.
 #include "World.h"
 #include <algorithm>
 #include <limits>
