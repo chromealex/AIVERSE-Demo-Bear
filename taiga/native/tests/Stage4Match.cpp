@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
         CHECK(w.get<game::Unit>(site).type == game.rules().findType("wall") && (w.get<game::Unit>(site).flags & game::kUnitUnderConstruction));
         CHECK(game.unitsOf(sim, -1, game.rules().findType("camp")).size() == 1);
         CHECK(moduleState(game, sim, "taiga_construction")->values.empty() && moduleState(game, sim, "taiga_construction")->arrays.empty());
-        CHECK(game.state(sim).players[1].stock[size_t(b::resourceIndex(game)[0])] == Real::fromInt(3));
+        CHECK(aiverse::sideEconomy(sim.world(), 1).stock[size_t(b::resourceIndex(game)[0])] == Real::fromInt(3));
     }
 
     // 2. Walk to the entrance (teleport), deliver and build: 3.3 s at strength 0.

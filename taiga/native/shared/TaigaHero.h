@@ -25,9 +25,10 @@ inline taiga::BearHold& hold(aiverse::Simulation& sim, aiverse::Entity bear) {
 }
 // The stick of player 1 (empty input when the game has no direct control).
 inline aiverse::direct_control::Input stick(aiverse::Simulation& sim, uint8_t player = 1) {
-    const auto* st = sim.world().resourceConst<aiverse::game::DirectControlStore>();
-    if (!st || player >= st->pilots.size()) return {};
-    return st->pilots[player].input;
+    // pilots are DirectControlPilot components on the seat entities (sideOf / sideCount)
+    const auto& w = sim.world();
+    if (player >= aiverse::game::sideCount<aiverse::game::DirectControlPilot>(w)) return {};
+    return aiverse::game::sideOf<aiverse::game::DirectControlPilot>(w, player).input;
 }
 // Stick direction in original world metres per unit magnitude (screen-relative: the camera has yaw 0).
 inline m::P stickDirection(const aiverse::direct_control::Input& in) {
@@ -50,8 +51,9 @@ inline void place(aiverse::game::GameCore& game, aiverse::Simulation& sim, const
     const Real turns = m::engineYawFromRadians(yaw);
     t->yaw = turns;
     if (auto* u = sim.world().tryGet<aiverse::game::Unit>(bear)) u->facing = {aiverse::fxSinTurns(turns), Real{}, aiverse::fxCosTurns(turns)};
-    if (auto* st = sim.world().resource<aiverse::game::DirectControlStore>())
-        for (auto& p : st->pilots) if (p.hero == bear) p.vel = {};
+    auto& w = sim.world();
+    for (size_t slot = 0; slot < aiverse::game::sideCount<aiverse::game::DirectControlPilot>(w); ++slot)
+        if (auto& p = aiverse::game::sideOf<aiverse::game::DirectControlPilot>(w, slot); p.hero == bear) p.vel = {};
 }
 
 }  // namespace taiga::hero

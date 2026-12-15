@@ -156,10 +156,12 @@ inline Settlement load(aiverse::game::GameCore& game, aiverse::Simulation& sim, 
     Settlement s;
     // stock: the player economy
     const auto res = resourceIndex(game);
-    const auto& gs = game.state(sim);
-    for (int k = 0; k < kResources; ++k)
-        if (res[size_t(k)] >= 0 && kPlayer < gs.players.size() && size_t(res[size_t(k)]) < gs.players[kPlayer].stock.size())
-            s.stock[size_t(k)] = gs.players[kPlayer].stock[size_t(res[size_t(k)])].floorInt();
+    // the player's economy: PlayerEconomy on the player's seat entity (engine sideEconomy)
+    if (kPlayer < aiverse::sideEconomySlots(w)) {
+        const auto& eco = aiverse::sideEconomy(static_cast<const aiverse::World&>(w), kPlayer);
+        for (int k = 0; k < kResources; ++k)
+            if (res[size_t(k)] >= 0 && size_t(res[size_t(k)]) < eco.stock.size()) s.stock[size_t(k)] = eco.stock[size_t(res[size_t(k)])].floorInt();
+    }
     // lots in queue order
     std::vector<std::pair<int64_t, Lot>> lots;
     w.each<LotData, game::Unit>([&](Entity e, LotData& d, game::Unit& u) {
@@ -207,11 +209,12 @@ inline Settlement load(aiverse::game::GameCore& game, aiverse::Simulation& sim, 
 inline bool store(aiverse::game::GameCore& game, aiverse::Simulation& sim, const site::Frame& f, aiverse::Entity bear, Settlement& s) {
     using namespace aiverse;
     auto& w = sim.world();
-    auto& gs = game.state(sim);
     const auto res = resourceIndex(game);
-    for (int k = 0; k < kResources; ++k)
-        if (res[size_t(k)] >= 0 && kPlayer < gs.players.size() && size_t(res[size_t(k)]) < gs.players[kPlayer].stock.size())
-            gs.players[kPlayer].stock[size_t(res[size_t(k)])] = Real::fromInt(s.stock[size_t(k)]);
+    if (kPlayer < aiverse::sideEconomySlots(w)) {
+        auto& eco = aiverse::sideEconomy(w, kPlayer);
+        for (int k = 0; k < kResources; ++k)
+            if (res[size_t(k)] >= 0 && size_t(res[size_t(k)]) < eco.stock.size()) eco.stock[size_t(res[size_t(k)])] = Real::fromInt(s.stock[size_t(k)]);
+    }
     bool changed = false;
     // lots: update the entities in place, spawn new ones, remove the dropped ones; a finished site turns into its building
     std::vector<uint64_t> keep;
