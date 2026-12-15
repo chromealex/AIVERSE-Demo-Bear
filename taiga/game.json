@@ -1,0 +1,84 @@
+{
+  "id": "com.chromealex.taiga",
+  "name": "Тайга · Тропа медведя",
+  "description": "Жизнь медвежьего рода в тайге. Версия на движке AIVERSE (этап 1: мир, медведь, камера).",
+  "module": "game",
+  "version": "0.1.0",
+  "build": 1,
+  "sourceLanguage": "ru",
+  "languages": [
+    "ru"
+  ],
+  "rules": "rules.json",
+  "maps": [
+    {
+      "file": "maps/taiga.json",
+      "title": "Тайга"
+    }
+  ],
+  "orientation": "landscape",
+  "lighting": {
+    "time": 0.38,
+    "clouds": 0.35
+  },
+  "playerColors": [
+    null,
+    "#6b4a2e"
+  ],
+  "terrain": {
+    "water": {
+      "mode": "bodies",
+      "color": [
+        0.16,
+        0.3,
+        0.33,
+        0.82
+      ]
+    }
+  },
+  "topDown": {
+    "touchControls": "auto",
+    "mouseAim": "off",
+    "joystick": {
+      "mode": "floating",
+      "radius": 64,
+      "deadzone": 0.12,
+      "area": [
+        0,
+        0.3,
+        0.5,
+        1
+      ],
+      "center": [
+        0.14,
+        0.78
+      ]
+    },
+    "aimStick": {
+      "enabled": false
+    },
+    "gamepad": {
+      "deadzone": 0.15
+    },
+    "camera": {
+      "preset": "follow",
+      "yaw": 0,
+      "pitch": 14,
+      "distance": 5,
+      "minDistance": 2.75,
+      "maxDistance": 8.4,
+      "fov": 46,
+      "smoothing": 7,
+      "lookAhead": 0,
+      "velocityLookAhead": 0.06,
+      "maxLookAhead": 0.5,
+      "lookAheadSmoothing": 3,
+      "bounds": true,
+      "margin": 6
+    },
+    "stick": "screen"
+  },
+  "lens": {
+    "screen": true
+  }
+}

@@ -48,6 +48,18 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
 
 GitHub Pages использует каталог `docs` ветки `main`. В нём находятся модули игры, Three.js, текстуры и аудио. Для сборки автономного файла `Taiga-Game.html` выполните `node standalone.mjs` в Node.js 22 или новее.
 
+## Версия на AIVERSE (в работе)
+
+Игра переезжает на движок [AIVERSE](https://github.com/chromealex/AIVERSE). Пока переезд идёт, опубликована версия на three.js из `docs/`. Новая версия живёт в `taiga/`: данные игры, карта, модели и игровой код на C++. Карта генерируется из того же `docs/world.js`, поэтому ландшафт, реки, деревья и камни совпадают с оригиналом. Этапы описаны в [AGENTS.md](AGENTS.md).
+
+Сборка для браузера (нужен Emscripten SDK версии из `third_party/aiverse/platform/web/emscripten-version.txt`):
+
+```sh
+git submodule update --init --depth 1 third_party/aiverse
+tools/aiverse/build-web.sh
+python3 third_party/aiverse/tools/web/serve.py build/aiverse-site --no-isolation
+```
+
 ## Проверки
 
 ```sh
