@@ -26,7 +26,6 @@ using namespace aiverse::game;
 namespace b = taiga::build;
 namespace m = taiga::m;
 
-// Bus names owned by this module (others are in TaigaBus.h).
 // The module's command (rules.json) carries the game keys (game.json topDown.moduleActions): param = key.
 enum Key : int { kKeyLabor = 0, kKeyPlan = 1, kKeyTown = 2, kKeyBuild = 3 };
 

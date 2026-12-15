@@ -1,0 +1,68 @@
+{
+ "_comment": "Wolves: wind-up, leap and swat recoil (family.js wolf pose). Weights from scripts/view/taiga.lua.",
+ "parameters": {
+  "crouch": 0,
+  "leap": 0,
+  "shockPos": 0,
+  "shockNeg": 0
+ },
+ "nodes": [
+  {
+   "id": "base",
+   "kind": "bind"
+  },
+  {
+   "id": "pose_Crouch",
+   "kind": "clip",
+   "clip": "Crouch",
+   "loop": true
+  },
+  {
+   "id": "add_Crouch",
+   "kind": "additive",
+   "a": "base",
+   "b": "pose_Crouch",
+   "parameter": "crouch"
+  },
+  {
+   "id": "pose_Leap",
+   "kind": "clip",
+   "clip": "Leap",
+   "loop": true
+  },
+  {
+   "id": "add_Leap",
+   "kind": "additive",
+   "a": "add_Crouch",
+   "b": "pose_Leap",
+   "parameter": "leap"
+  },
+  {
+   "id": "pose_ShockPos",
+   "kind": "clip",
+   "clip": "ShockPos",
+   "loop": true
+  },
+  {
+   "id": "add_ShockPos",
+   "kind": "additive",
+   "a": "add_Leap",
+   "b": "pose_ShockPos",
+   "parameter": "shockPos"
+  },
+  {
+   "id": "pose_ShockNeg",
+   "kind": "clip",
+   "clip": "ShockNeg",
+   "loop": true
+  },
+  {
+   "id": "add_ShockNeg",
+   "kind": "additive",
+   "a": "add_ShockPos",
+   "b": "pose_ShockNeg",
+   "parameter": "shockNeg"
+  }
+ ],
+ "output": "add_ShockNeg"
+}

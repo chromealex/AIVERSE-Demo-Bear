@@ -22,10 +22,15 @@
     "autoFire": {"enabled": false}
   },
 
-  "viewScripts": ["scripts/view/camp.lua"],
+  // Stage 3 presentation: poses the catch, the gestures, the wolves and the climbing cubs from the native modules
+  // view snapshots (local only, no simulation effect).
+  "viewScripts": ["scripts/view/taiga.lua", "scripts/view/camp.lua"],
 
   "nativeModules": [
     {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
+    {"id": "taiga_survival", "command": 32770, "config": {"bear": "bear"}},
+    {"id": "taiga_wildlife", "config": {"hare": "hare", "deer": "deer", "seed": 82}},
+    {"id": "taiga_family", "command": 32771, "config": {"cub": "bear_cub", "adult": "bear_adult", "wolf": "wolf", "bear": "bear", "seed": 4242}},
     {"id": "taiga_construction", "command": 32774},
     {"id": "taiga_journeys", "command": 32775, "config": {}}
   ],
@@ -57,7 +62,45 @@
     "trip_ice":     {"label": "Ледяной грот", "tip": "Найдите ледяную арку · Брёвна +3 · Ветки +2 · Трава +2", "native": "taiga_journeys", "card": false},
     "trip_cancel":  {"label": "Отменить маршрут", "native": "taiga_journeys", "card": false},
     "trip_track":   {"label": "Обоняние", "tip": "Идти по запаху добычи (N)", "native": "taiga_journeys", "card": false},
-    "trip_navigate": {"label": "Путь к стоянке", "args": [{"name": "hut", "type": "int", "min": -1, "max": 64, "default": -1}], "native": "taiga_journeys", "card": false}
+    "trip_navigate": {"label": "Путь к стоянке", "args": [{"name": "hut", "type": "int", "min": -1, "max": 64, "default": -1}], "native": "taiga_journeys", "card": false},
+    "heir": {"label": "Передать владения", "card": false, "native": "taiga_family",
+             "args": [{"name": "cub", "type": "enum", "values": ["first", "second"]}]}
+  },
+
+  "overlays": [
+    {"id": "survival_food", "when": {"var": {"name": "taiga_lost", "==": 0}}, "anchor": {"type": "screen", "at": [24, 24]},
+     "shape": {"type": "text", "text": "Сытость  {var:taiga_food_pct}%  ·  Лосось {var:taiga_fish}"}, "style": {"color": "#f2e6cfff"}},
+    {"id": "survival_food_low", "when": {"var": {"name": "taiga_food_low", "==": 1}}, "anchor": {"type": "screen", "at": [24, 48]},
+     "shape": {"type": "text", "text": "Медведь голоден"}, "style": {"color": "#ff8a6aff"}},
+    {"id": "survival_autumn", "when": {"var": {"name": "taiga_season", "==": 0}}, "anchor": {"type": "screen", "at": [-24, 24]},
+     "shape": {"type": "text", "text": "Осень  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}"}, "style": {"color": "#f2c27aff"}},
+    {"id": "survival_winter", "when": {"var": {"name": "taiga_season", "==": 1}}, "anchor": {"type": "screen", "at": [-24, 24]},
+     "shape": {"type": "text", "text": "Зима  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}"}, "style": {"color": "#dbeaffff"}},
+    {"id": "survival_spring", "when": {"var": {"name": "taiga_season", "==": 2}}, "anchor": {"type": "screen", "at": [-24, 24]},
+     "shape": {"type": "text", "text": "Весна  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}"}, "style": {"color": "#bfe69aff"}},
+    {"id": "survival_summer", "when": {"var": {"name": "taiga_season", "==": 3}}, "anchor": {"type": "screen", "at": [-24, 24]},
+     "shape": {"type": "text", "text": "Лето  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}"}, "style": {"color": "#ffe08aff"}},
+    {"id": "survival_urgent", "when": {"var": {"name": "taiga_time_urgent", "==": 1}}, "anchor": {"type": "screen", "at": [-24, 48]},
+     "shape": {"type": "text", "text": "До зимы нужна берлога!"}, "style": {"color": "#ff8a6aff"}},
+    {"id": "survival_den_none", "when": [{"var": {"name": "taiga_den_stage", "==": 0}}, {"var": {"name": "taiga_lost", "==": 0}}],
+     "anchor": {"type": "screen", "at": [228, -30]}, "shape": {"type": "text", "text": "До зимы нужна берлога  ·  B: рыть на сухом склоне"}},
+    {"id": "survival_den_dig", "when": {"var": {"name": "taiga_den_stage", "==": 1}}, "anchor": {"type": "screen", "at": [228, -30]},
+     "shape": {"type": "text", "text": "Берлога: копка {var:taiga_den_pct}%  ·  вход {var:taiga_den_dist} м  ·  B"}},
+    {"id": "survival_den_gather", "when": {"var": {"name": "taiga_den_stage", "==": 2}}, "anchor": {"type": "screen", "at": [228, -30]},
+     "shape": {"type": "text", "text": "Берлога: сухая трава {var:taiga_den_pct}%  ·  {var:taiga_den_dist} м  ·  B"}},
+    {"id": "survival_den_line", "when": {"var": {"name": "taiga_den_stage", "==": 3}}, "anchor": {"type": "screen", "at": [228, -30]},
+     "shape": {"type": "text", "text": "Берлога: подстилка {var:taiga_den_pct}%  ·  вход {var:taiga_den_dist} м  ·  B"}},
+    {"id": "survival_den_home", "when": [{"var": {"name": "taiga_den_stage", "==": 4}}, {"var": {"name": "taiga_winter", "==": 1}}],
+     "anchor": {"type": "screen", "at": [228, -30]}, "shape": {"type": "text", "text": "Берлога готова  ·  {var:taiga_den_dist} м  ·  B: спать до весны"}},
+    {"id": "survival_sleep", "when": {"var": {"name": "taiga_sleeping", "==": 1}}, "anchor": {"type": "screen", "at": [-24, 72]},
+     "shape": {"type": "text", "text": "Спячка…"}, "style": {"color": "#dbeaffff"}}
+  ],
+
+  // Season cover thresholds (stage 2, written once by taiga_survival; drawn by game.json terrain.cover): the
+  // world.js snow line per cell and the freeze point of the shore water. Presentation data, no gameplay effect.
+  "fields": {
+    "snow_line": {"type": "int", "min": 0, "max": 1000, "view": {"show": false}},
+    "ice_edge":  {"type": "int", "min": 0, "max": 1000, "view": {"show": false}}
   },
 
   "types": {
@@ -68,8 +111,13 @@
       "health": {"max": 400, "regen": 0.5},
       "move": {"speed": 2.6, "radius": 0.55},
       "sight": 30,
+      "abilities": [
+        {"id": "act", "name": "Действие", "target": "none", "cooldown": 0.3, "effects": []},
+        {"id": "swat", "name": "Удар лапой", "target": "none", "cooldown": 0.2, "effects": []},
+        {"id": "call", "name": "Позвать семью", "target": "none", "cooldown": 0.5, "effects": []}
+      ],
       "view": {
-        "model": "models/bear.glb", "height": 1.25, "forward": "+z", "turnSpeed": 6,
+        "model": "models/bear.glb", "height": 1.25, "forward": "+z", "turnSpeed": 6, "animationGraph": "animation/bear.json",
         "procedural": [
           {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
           {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
@@ -81,8 +129,85 @@
       }
     },
 
+    // Stage 3: wildlife and family, moved kinematically by taiga_wildlife / taiga_family (owner 0, no weapons).
+    "hare": {
+      "name": "Заяц", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.2},
+      "view": {
+        "model": "models/hare.glb", "height": 0.36, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/prey.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 2.2, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 2.2, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 2.2, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 2.2, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 4.4, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+    "deer": {
+      "name": "Олень", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.45},
+      "view": {
+        "model": "models/deer.glb", "height": 1.75, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/prey.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 0.7, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 0.7, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 0.7, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 0.7, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 1.4, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+    "wolf": {
+      "name": "Волк", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.35},
+      "view": {
+        "model": "models/wolf.glb", "height": 1.05, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/wolf.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 1.1, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 1.1, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 1.1, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 1.1, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 2.2, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+    "bear_cub": {
+      "name": "Медвежонок", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.3},
+      "view": {
+        "model": "models/bear.glb", "height": 0.55, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/bear.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 1.6, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 1.6, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 1.6, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 1.6, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 3.2, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+    "bear_adult": {
+      "name": "Медведь", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.55},
+      "view": {
+        "model": "models/bear.glb", "height": 1.25, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/bear.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 1.6, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+
     "taiga_spirit": {"name": "Дух тайги", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false,
                      "key": true, "countsForVictory": true, "health": {"max": 1}, "view": {"shape": "rock", "scale": 0.01, "minimap": false, "procedural": []}},
+    "salmon": {"name": "Лосось", "health": {"max": 1}, "selectable": false, "move": {"speed": 2.0, "radius": 0.15},
+               "view": {"model": "models/salmon.glb", "height": 0.18, "forward": "+z", "turnSpeed": 4,
+                        "procedural": [{"type": "pulse", "amp": 0.06, "freq": 1.6, "when": "idle"}, {"type": "pulse", "amp": 0.04, "freq": 3, "when": "moving"}]}},
+    "den":    {"name": "Берлога", "structure": {"footprint": [1, 1], "terrain": "any"}, "invulnerable": true, "selectable": false, "health": {"max": 1},
+               "view": {"model": "models/den.glb", "height": 1.0, "fit": false, "procedural": []}},
 
     "pine_young": {"name": "Молодая ель", "invulnerable": true, "selectable": false, "health": {"max": 1},
                    "view": {"model": "models/pine_young.glb", "height": 7, "fit": false, "procedural": []}},

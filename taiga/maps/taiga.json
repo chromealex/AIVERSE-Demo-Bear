@@ -819,6 +819,22 @@
   ],
   "cornersFile": "maps/taiga.r16"
  },
+ "physis": {
+  "enabled": true,
+  "grid": {
+   "originX": 0,
+   "originZ": 0,
+   "width": 50,
+   "height": 50,
+   "cellSizeMeters": 16,
+   "seed": 1
+  },
+  "climate": {
+   "baseTemperature": 5,
+   "baseHumidity": 0.3
+  },
+  "snowIce": "external"
+ },
  "entities": [
   {
    "type": "bear",

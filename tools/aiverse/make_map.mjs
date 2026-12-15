@@ -42,6 +42,15 @@ const map = {
   // ending: the game is lost only when the bear dies. Stage 3 gives this player the wildlife.
   players: [{name: 'Медведь', team: 1}, {name: 'Тайга', team: 2}],
   terrain: {rows, cornersFile: 'maps/taiga.r16'},
+  // PHYSIS climate grid over the map (16 m cells). Snow and ice follow the game's calendar, not the weather:
+  // taiga_survival is their one writer (snowIce external, physis::writeSnowIce); dry air keeps PHYSIS from
+  // raining or snowing on its own.
+  physis: {
+    enabled: true,
+    grid: {originX: 0, originZ: 0, width: Math.ceil(size / 16), height: Math.ceil(size / 16), cellSizeMeters: 16, seed: 1},
+    climate: {baseTemperature: 5, baseHumidity: 0.3},
+    snowIce: 'external'
+  },
   entities
 }
 writeFileSync(new URL('taiga.json', out), JSON.stringify(map, null, 1) + '\n')
