@@ -1,8 +1,8 @@
-// C++ port of the bear controller of docs/world.js (player(world) and its helpers): walking, sprinting, turning, the
+// C++ port of the bear controller of tools/aiverse/reference/world.js (player(world) and its helpers): walking, sprinting, turning, the
 // swept-body collision against trunks / rocks / logs, impacts and recoil, A* detours around obstacles, climbing over
 // rocks and logs, standing on big boulders, jumping on the run, rearing up a trunk and riding a thin stem until it
 // snaps and falls. Same constants, same order of operations, double precision like the JS numbers.
-// World frame of docs/world.js: forward of yaw is (cos yaw, -sin yaw).
+// World frame of tools/aiverse/reference/world.js: forward of yaw is (cos yaw, -sin yaw).
 #pragma once
 #include "World.h"
 #include <string>

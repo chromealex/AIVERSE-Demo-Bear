@@ -1,4 +1,4 @@
-// Port of the bear controller of docs/world.js. Function by function, same names as the JS (see Bear.h).
+// Port of the bear controller of tools/aiverse/reference/world.js. Function by function, same names as the JS (see Bear.h).
 #include "Bear.h"
 #include <algorithm>
 #include <cmath>

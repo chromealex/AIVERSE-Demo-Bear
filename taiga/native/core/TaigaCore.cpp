@@ -1,5 +1,5 @@
 // taiga_core: stage 1 of the AIVERSE port. Spawns the forest as entities, moves the bear exactly like the three.js game
-// (the port of player() of docs/world.js in taiga::BearMotion on the bear entity) and keeps the terrain resource.
+// (the port of player() of tools/aiverse/reference/world.js in taiga::BearMotion on the bear entity) and keeps the terrain resource.
 //   - DirectControl keeps reading the stick (InputFlow); its own hero movement is switched off (kHookSpeed x0). The
 //     stick is turned back into the original controls: forward / turn (tank steering), Shift = run.
 //   - Each sim tick runs the original controller at 60 frames per second (step(1/60) = 2 substeps of 1/120).

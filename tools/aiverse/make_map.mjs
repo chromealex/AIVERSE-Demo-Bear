@@ -1,8 +1,8 @@
-// Writes the AIVERSE map of the taiga from the same functions the three.js game uses (docs/world.js),
+// Writes the AIVERSE map of the taiga from the same functions the three.js game uses (tools/aiverse/reference/world.js),
 // so both versions share one landscape: heightfield corners and water cells.
 // Usage: node tools/aiverse/make_map.mjs [size]   (default 800 cells = 800 m around the start)
 import {writeFileSync, mkdirSync} from 'node:fs'
-import {elevation, bankDistance, water} from '../../docs/world.js'
+import {elevation, bankDistance, water} from './reference/world.js'
 
 const size = Number(process.argv[2] || 800)
 const x0 = -size / 2, z0 = -size / 2        // world metres of corner (0, 0) (TaigaWorld.h kOriginX / Z); the bear starts at world (0, 0)

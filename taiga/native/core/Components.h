@@ -8,7 +8,7 @@
 // hashed by the engine like any unit; other modules find them with game::forEachColliderNear / nearestColliderGap on
 // game.state(sim).hash. A broken tree becomes a stump entity, a felled trunk a new log entity.
 //
-// The bear: taiga::BearMotion on the bear entity holds the controller (the port of player() of docs/world.js: tank
+// The bear: taiga::BearMotion on the bear entity holds the controller (the port of player() of tools/aiverse/reference/world.js: tank
 // steering, swept-body collisions, climbing over rocks and logs, rearing up trunks, A* detours), which the engine's
 // locomotion (a velocity policy for walk / run / jump) does not cover. Other modules move the bear through its
 // Transform (taiga_core takes over a moved position and yaw).
@@ -79,7 +79,7 @@ struct BearHold {
     }
 };
 
-// ECS resource: the season's effect on the ground of docs/world.js (world.setFrost, the river surge), written every
+// ECS resource: the season's effect on the ground of tools/aiverse/reference/world.js (world.setFrost, the river surge), written every
 // tick by the season owner (stage 2), read by taiga_core for the bear's footing and water level. World.js's frost
 // model (shares 0..1) is not PHYSIS's snowpack in metres; stage 2 drives PHYSIS / NEREID for the picture as well.
 struct WorldFrost {

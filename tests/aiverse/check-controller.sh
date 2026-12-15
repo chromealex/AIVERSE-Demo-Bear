@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Parity check of the C++ bear controller (taiga/native/core/Bear.cpp) against docs/world.js: the same scripted
+# Parity check of the C++ bear controller (taiga/native/core/Bear.cpp) against tools/aiverse/reference/world.js: the same scripted
 # input (script.mjs) drives both for 2 minutes per seed; positions must agree to 1e-3 m on every frame, and a run
 # that saves and loads the controller and the world edits every 37 frames must equal the uninterrupted one.
 # At a knife edge of a turn (libm vs V8 last-bit rounding) the C++ bear may turn a few frames earlier or later

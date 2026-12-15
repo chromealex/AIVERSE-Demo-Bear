@@ -1,12 +1,15 @@
-# Builds the AIVERSE version (taiga/) for the browser and uploads the staged static site as an artifact.
-# The published GitHub Pages site is still the three.js version in docs/; this workflow does not deploy.
+# Builds the AIVERSE version (taiga/) for the browser, smoke-tests it and uploads the staged static site.
+# On main (push or manual run) the staged site is deployed to GitHub Pages (Settings > Pages > Source: GitHub Actions).
 name: AIVERSE web build
 on:
   push:
-    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", "tests/aiverse/**", "docs/world.js", ".github/workflows/aiverse-web.yml"]
+    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", "tests/aiverse/**", "tools/aiverse/reference/world.js", ".github/workflows/aiverse-web.yml"]
   pull_request:
-    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", "tests/aiverse/**", "docs/world.js", ".github/workflows/aiverse-web.yml"]
+    paths: ["taiga/**", "tools/aiverse/**", ".gitmodules", "third_party/**", "tests/aiverse/**", "tools/aiverse/reference/world.js", ".github/workflows/aiverse-web.yml"]
   workflow_dispatch:
+concurrency:
+  group: aiverse-web-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   web:
     runs-on: ubuntu-latest
@@ -36,7 +39,7 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-web-${{ hashFiles('.gitmodules') }}-${{ github.sha }}
           restore-keys: ccache-web-
-      - name: Bear controller parity with docs/world.js
+      - name: Bear controller parity with tools/aiverse/reference/world.js
         run: tests/aiverse/check-controller.sh
       - name: Build
         env:
@@ -67,3 +70,21 @@ jobs:
           path: |
             build/aiverse-site
             build/smoke
+      - name: Pages artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/aiverse-site
+  pages:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

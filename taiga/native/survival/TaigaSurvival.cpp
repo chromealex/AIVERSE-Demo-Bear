@@ -40,7 +40,7 @@ Real ratio(i64 v, i64 den) { return Real::fromRatio(v, den); }
 i64 micro(double x) { return i64(std::llround(x * 1e6)); }
 double unmicro(i64 x) { return double(x) / 1e6; }
 
-// The shore distance of docs/world.js (geo::bankDistance, stage 1's 1:1 port; positive on land), world mm.
+// The shore distance of tools/aiverse/reference/world.js (geo::bankDistance, stage 1's 1:1 port; positive on land), world mm.
 i64 bankMm(i64 x, i64 z) { return i64(std::llround(taiga::geo::bankDistance(double(x) / 1000.0, double(z) / 1000.0) * 1000.0)); }
 
 // The map's frame: world mm of map cell (0, 0) (stage 1's TaigaWorld.h).

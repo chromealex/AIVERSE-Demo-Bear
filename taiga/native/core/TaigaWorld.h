@@ -1,8 +1,8 @@
 // Shared helpers of the Тайга native modules: the world frame, the bear lookup and the shared C++ world.
-// The map is generated from docs/world.js (tools/aiverse/make_map.mjs): 800 x 800 cells, map cell (cx, cz) is original
+// The map is generated from tools/aiverse/reference/world.js (tools/aiverse/make_map.mjs): 800 x 800 cells, map cell (cx, cz) is original
 // world metres (kOriginX + cx, kOriginZ + cz); 1 cell = 1 m, heights in metres. The bear starts at world (0, 0).
 // Forest objects and the bear's controller are ECS components (Components.h); taiga::terrain(sim) gives the terrain
-// queries of docs/world.js in world metres (geo::World::ground / footing / clearance, geo::bankDistance, ...).
+// queries of tools/aiverse/reference/world.js in world metres (geo::World::ground / footing / clearance, geo::bankDistance, ...).
 #pragma once
 #include "Bear.h"
 #include "World.h"
@@ -32,7 +32,7 @@ inline constexpr const char* kStateBear = "bear";          // Entity::packed() o
 // topDown.moduleActions: stage 3 swat / interact / call, stage 2 build (den, B), stage 4 labor / plan / town / journal /
 // expeditions / track.
 
-// The terrain of docs/world.js (ground surface, frost, snow, river surge) and the obstacle index the bear collides
+// The terrain of tools/aiverse/reference/world.js (ground surface, frost, snow, river surge) and the obstacle index the bear collides
 // with, derived from the seeded generator and the forest entities (Components.h). Held by an ECS resource (copies share it: single-player, no
 // rollback); never saved: taiga_core rebuilds it from the entities after a load (stamp differs from its NativeState
 // "tick"). Other modules read the terrain through taiga::terrain(sim) and find forest objects as entities.

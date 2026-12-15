@@ -1,4 +1,5 @@
-// Icons of the planning panel (docs/construction.js `paths`, stroked as in docs/style.css #plans svg), rendered
+// Icons of the planning panel (tools/aiverse/reference/plan-icons.json: the `paths` of the three.js construction.js,
+// stroked as its style.css #plans svg did), rendered
 // to PNG for the RmlUi HUD: taiga/ui/plan<i>.png (normal) and plan<i>_on.png (pressed). Needs Playwright's
 // Chromium. Run: node tools/aiverse/make_icons.mjs
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs'
@@ -7,8 +8,7 @@ const require = createRequire(import.meta.url)
 const {chromium} = require('playwright')
 
 const root = new URL('../../', import.meta.url)
-const source = readFileSync(new URL('docs/construction.js', root), 'utf8')
-const paths = JSON.parse(source.match(/const paths=(\[[\s\S]*?\])\n/)[1].replace(/'/g, '"'))
+const paths = JSON.parse(readFileSync(new URL('tools/aiverse/reference/plan-icons.json', root), 'utf8'))
 const out = new URL('taiga/ui/', root)
 mkdirSync(out, {recursive: true})
 
@@ -23,7 +23,7 @@ for (const [i, d] of paths.entries()) {
     writeFileSync(new URL(`plan${i}${suffix}.png`, out), png)
   }
 }
-// The panel's small buttons (docs/index.html #leftTurn, #rightTurn, #closePlan), 24 x 24 view box.
+// The panel's small buttons (three.js index.html #leftTurn, #rightTurn, #closePlan), 24 x 24 view box.
 const small = {turn_left: ['M3 5v6h6M3 11a9 9 0 1 1 2 7', '#fffaed'], turn_right: ['M21 5v6h-6m6 0a9 9 0 1 0-2 7', '#fffaed'],
                close: ['M6 6l12 12M6 18 18 6', '#fffaed'], close_dark: ['M6 6l12 12M6 18 18 6', '#2b2419']}
 await page.setViewportSize({width: 72, height: 72})
