@@ -34,6 +34,7 @@ using taiga::geo::Kind;
 constexpr const char* kTypes[] = {"pine_young", "pine", "pine_tall", "birch", "rock", "boulder", "log", "stump"};
 enum BodyType { kPineYoung, kPine, kPineTall, kBirch, kRock, kBoulder, kLog, kStump, kBodyTypes };
 constexpr int kSpawnPatches = 4;   // patches (16 m) around the bear's patch whose objects exist as entities
+constexpr int kShownPatches = 3;   // ... and are drawn (forest.js: tiles within radius 3 of the bear's tile, desktop)
 // model sizes of tools/aiverse/make_models.py
 constexpr double kTreeH[] = {7, 14, 22, 13}, kRockR = .55, kRockH = .57, kBoulderR = 1.3, kBoulderH = 1.45, kLogHalf = 1.6, kLogR = .24;
 constexpr double kDeg = 180 / taiga::geo::kPi;
@@ -176,8 +177,21 @@ public:
                     continue;
                 }
                 const Entity e = spawn(*ob);
-                if (e != kNullEntity) ob->id = e.packed();
+                if (e != kNullEntity) { ob->id = e.packed(); added = true; }
             }
+        }
+        bool added = false;   // entities were created this tick (show() places them)
+        // forest.js streams detailed tiles within kShownPatches of the bear: entities further out stay (collisions,
+        // saves) but are hidden with the engine's kUnitHidden flag.
+        void show(int pi, int pj) {
+            sim.world().each<Unit, Transform>([&](Entity, Unit& u, Transform& t) {
+                if (!forest(u.type)) return;
+                const int i = int(std::floor(taiga::toWorldX(t.pos.x.toDouble()) / taiga::geo::kSpan));
+                const int j = int(std::floor(taiga::toWorldZ(t.pos.z.toDouble()) / taiga::geo::kSpan));
+                const bool far = std::max(std::abs(i - pi), std::abs(j - pj)) > kShownPatches;
+                const uint16_t flags = far ? uint16_t(u.flags | kUnitHidden) : uint16_t(u.flags & ~kUnitHidden);
+                if (flags != u.flags) u.flags = flags;
+            });
         }
         void broken(const taiga::geo::Block& tree, taiga::geo::Block& stump) {
             auto& w = sim.world();
@@ -185,12 +199,13 @@ public:
             if (!tree.id || !w.alive(old)) return;   // off the map: no entity
             w.destroy(old);
             const Entity e = spawn(stump);
-            if (e != kNullEntity) stump.id = e.packed();
+            if (e != kNullEntity) { stump.id = e.packed(); added = true; }
         }
         void landed(taiga::geo::Block& log) {
             const Entity e = spawn(log);
             if (e == kNullEntity) return;
             log.id = e.packed();
+            added = true;
             auto& rec = state.arrays["fallen"];
             for (double d : {log.baseX, log.baseZ, log.dx, log.dz}) rec.push_back(int64_t(bits(d)));
             rec.insert(rec.end() - 4, int64_t(e.packed()));
@@ -284,6 +299,10 @@ public:
         const int pi = int(std::floor(c.p.x / taiga::geo::kSpan)), pj = int(std::floor(c.p.z / taiga::geo::kSpan));
         for (int i = pi - kSpawnPatches; i <= pi + kSpawnPatches; i++)
             for (int j = pj - kSpawnPatches; j <= pj + kSpawnPatches; j++) w.patch(i, j);
+        if (fresh || forest.added || !v.count("shownI") || v["shownI"] != pi || v["shownJ"] != pj) {
+            forest.show(pi, pj);
+            v["shownI"] = pi; v["shownJ"] = pj;
+        }
 
         const taiga::BearHold hold = sim.world().has<taiga::BearHold>(bear) ? sim.world().get<taiga::BearHold>(bear)
                                                                          : sim.world().add<taiga::BearHold>(bear);

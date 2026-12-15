@@ -35,16 +35,27 @@ jobs:
       - name: Bear controller parity with docs/world.js
         run: tests/aiverse/check-controller.sh
       - name: Build
+        env:
+          AIVERSE_WEB_LINK_EXTRA: --profiling-funcs   # function names in CPU profiles of the hang diagnostic
         run: tools/aiverse/build-web.sh build/aiverse-site
       - name: Smoke test (headless Chromium)
         run: |
           # Playwright 1.63 (headless shell 1243): under 1.66 (Chrome 160) the page stopped producing frames after the first two
           npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
           # Browser stderr (GPU process, watchdog) goes to a file for the failure step below.
-          DEBUG=pw:browser node third_party/aiverse/platform/web/smoke.mjs build/aiverse-web build/smoke 40 "map=0" 2> >(tee build/browser-stderr.txt >&2)
+          # 640x380: the runner's SwiftShader is fill-bound on the third-person forest view (1280x760: ~7 s a frame,
+          # 640x380: ~2 s), and Playwright's screenshot times out before a full-size frame arrives.
+          AIVERSE_SMOKE_VIEWPORT=640x380 DEBUG=pw:browser node third_party/aiverse/platform/web/smoke.mjs build/aiverse-web build/smoke 40 "map=0" 2> >(tee build/browser-stderr.txt >&2)
       - name: Smoke console (on failure)
         if: failure()
         run: tail -n 80 build/smoke/console.txt || true; grep -v DEP0169 build/browser-stderr.txt | tail -n 120 || true; nproc; grep -m1 'model name' /proc/cpuinfo || true
+      - name: Stack of the frozen page (on failure)
+        if: failure()
+        # Reloads the build, and once the page stops answering, prints the main thread's call stack (CDP Debugger.pause).
+        run: node tools/aiverse/smoke-hang.mjs build/aiverse-web 150 "map=0" 2>&1 | grep -v DEP0169 || true
+      - name: Frame rate at a quarter of the pixels (on failure)
+        if: failure()
+        run: VIEWPORT=640x380 NO_PROFILE=1 node tools/aiverse/smoke-hang.mjs build/aiverse-web 90 "map=0" 2>&1 | grep -v DEP0169 | grep -E "frames=|quality|first map" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
