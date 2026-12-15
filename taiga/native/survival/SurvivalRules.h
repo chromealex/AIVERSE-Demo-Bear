@@ -147,6 +147,8 @@ inline Climate climate(const YearState& y, const YearSettings& s) {
 }
 
 // ---------------------------------------------------------------- satiety (survival-ecology body)
+// stage 3's Nature.incident (events.js): the flood raises the river, the salmon run brings a shoal
+inline constexpr int kIncidentFlood = 1, kIncidentSalmon = 4;
 inline constexpr i64 kBearBody = 1;
 inline constexpr i64 kStartFood = 54000;    // survival() food: 54 %
 inline constexpr i64 kSleepCost = 18000;    // stats.sleepCost default: 18 %

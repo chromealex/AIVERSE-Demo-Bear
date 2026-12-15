@@ -98,7 +98,8 @@ struct Match {
     // the family as the module sees it: lineage resource, actor components, the bear's gesture (ECS)
     taiga::family::Life life() { return taiga::family::gatherLife(*sim, bear()); }
     void life(const taiga::family::Life& l) { taiga::family::storeLife(*sim, bear(), l); }
-    // Stage 2 is not in this branch: its components as a fixed day (started, food from 50), the inboxes consumed.
+    // Stage 2 runs too; the stub pins its components to a fixed day (started, food from 50, inboxes consumed) so
+    // the stage 3 scenarios do not depend on the calendar.
     bool fed = false;
     void survivalStub() {
         auto& w = sim->world();
