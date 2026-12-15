@@ -33,7 +33,42 @@
         0.3,
         0.33,
         0.82
-      ]
+      ],
+      "renderer": "nereid",
+      "floodMax": 0.45
+    },
+    "cover": {
+      "field": "snow_line",
+      "level": "physis",
+      "range": 1,
+      "band": [
+        -0.04,
+        0.91
+      ],
+      "lift": 0.15,
+      "slope": 0.75,
+      "color": [
+        0.73,
+        0.79,
+        0.87
+      ],
+      "specular": 0.06,
+      "ice": {
+        "field": "ice_edge",
+        "level": "physis",
+        "range": 1.27,
+        "band": [
+          -0.059,
+          0.059
+        ],
+        "top": 0.514,
+        "color": [
+          0.6,
+          0.79,
+          0.84
+        ],
+        "specular": 0.5
+      }
     }
   },
   "topDown": {
@@ -76,7 +111,10 @@
       "bounds": true,
       "margin": 6
     },
-    "stick": "screen"
+    "stick": "screen",
+    "moduleActions": [
+      {"action": "TaigaBuild", "command": 32770, "param": 0}
+    ]
   },
   "lens": {
     "screen": true

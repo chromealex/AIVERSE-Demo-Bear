@@ -195,6 +195,26 @@ def rocks():
     simple("log", [(rotate_z(frustum((0, -1.6, 0), 0.26, 0.22, 3.2, 9), 90), "Bark")], {"Bark": BARK})
 
 
+def salmon():
+    """Stage 2: a salmon (body along +z, head at +z), tail as its own node for the swim wiggle."""
+    scales = {"Back": mat((0.18, 0.26, 0.25), 0.35, 0.15), "Belly": mat((0.93, 0.6, 0.45), 0.4, 0.1),
+              "Fin": mat((0.47, 0.24, 0.18), 0.7)}
+    simple("salmon", [(ellipsoid((0, 0.02, 0.02), (0.07, 0.08, 0.3), 10, 6), "Back"),
+                      (ellipsoid((0, -0.025, 0.04), (0.06, 0.05, 0.24), 10, 5), "Belly"),
+                      (ellipsoid((0, -0.01, -0.32), (0.015, 0.075, 0.07), 6, 4), "Fin"),
+                      (ellipsoid((0, 0.1, -0.02), (0.01, 0.04, 0.06), 5, 3), "Fin")], scales)
+
+
+def den():
+    """Stage 2: the den mound, a heap of dug earth with a dark entrance facing +z and a grass lining."""
+    earth = {"Earth": mat((0.33, 0.25, 0.17), 0.95), "Hole": mat((0.05, 0.04, 0.03), 1.0),
+             "Grass": mat((0.62, 0.55, 0.3), 0.9)}
+    simple("den", [(ellipsoid((0, 0.1, -0.2), (1.35, 0.7, 1.2), 12, 6), "Earth"),
+                   (ellipsoid((0.9, 0.0, 0.6), (0.45, 0.3, 0.4), 8, 4), "Earth"),
+                   (ellipsoid((0, 0.32, 0.72), (0.5, 0.42, 0.32), 10, 5), "Hole"),
+                   (ellipsoid((0, 0.04, 1.15), (0.55, 0.06, 0.35), 8, 3), "Grass")], earth)
+
+
 def stump():   # a thin trunk broken at world.js splitHeight (0.70 m)
     simple("stump", [(frustum((0, 0, 0), 0.2, 0.17, 0.7, 9), "Bark"),
                      (frustum((0, 0.7, 0), 0.17, 0.05, 0.12, 9, caps=True), "Wood")],
@@ -209,5 +229,7 @@ if __name__ == "__main__":
     pine("pine_tall", 22, 0.36, 8)
     birch()
     rocks()
+    salmon()
+    den()
     stump()
     for f in sorted(os.listdir(OUT)): print(f, os.path.getsize(os.path.join(OUT, f)))
