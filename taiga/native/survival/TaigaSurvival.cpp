@@ -336,8 +336,8 @@ private:
     }
     // the player's stick this tick (main.js move = |turn| + |forward| > .13)
     static double stick(const Ctx& c) {
-        const auto* st = c.sim.world().resource<DirectControlStore>();
-        return st && st->pilots.size() > 1 ? st->pilots[1].input.moveMag / 1000.0 : 0.0;
+        if (sideCount<DirectControlPilot>(c.sim.world()) <= 1) return 0.0;   // seat entities (engine ECS-only E1.7)
+        return sideOf<DirectControlPilot>(c.sim.world(), 1).input.moveMag / 1000.0;
     }
 
     static void den(Ctx& c) {
