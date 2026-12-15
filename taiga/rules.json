@@ -18,10 +18,21 @@
     "autoFire": {"enabled": false}
   },
 
+  // Stage 3 presentation: poses the catch, the gestures, the wolves and the climbing cubs from the native modules
+  // view snapshots (local only, no simulation effect).
+  "viewScripts": ["scripts/view/taiga.lua"],
+
   "nativeModules": [
     {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
-    {"id": "taiga_survival", "command": 32770, "config": {"bear": "bear"}}
+    {"id": "taiga_survival", "command": 32770, "config": {"bear": "bear"}},
+    {"id": "taiga_wildlife", "config": {"hare": "hare", "deer": "deer", "seed": 82}},
+    {"id": "taiga_family", "command": 32771, "config": {"cub": "bear_cub", "adult": "bear_adult", "wolf": "wolf", "bear": "bear", "seed": 4242}}
   ],
+
+  "commands": {
+    "heir": {"label": "Передать владения", "card": false, "native": "taiga_family",
+             "args": [{"name": "cub", "type": "enum", "values": ["first", "second"]}]}
+  },
 
   "overlays": [
     {"id": "survival_food", "when": {"var": {"name": "taiga_lost", "==": 0}}, "anchor": {"type": "screen", "at": [24, 24]},
@@ -67,8 +78,13 @@
       "health": {"max": 400, "regen": 0.5},
       "move": {"speed": 2.6, "radius": 0.55},
       "sight": 30,
+      "abilities": [
+        {"id": "act", "name": "Действие", "target": "none", "cooldown": 0.3, "effects": []},
+        {"id": "swat", "name": "Удар лапой", "target": "none", "cooldown": 0.2, "effects": []},
+        {"id": "call", "name": "Позвать семью", "target": "none", "cooldown": 0.5, "effects": []}
+      ],
       "view": {
-        "model": "models/bear.glb", "height": 1.25, "forward": "+z", "turnSpeed": 6,
+        "model": "models/bear.glb", "height": 1.25, "forward": "+z", "turnSpeed": 6, "animationGraph": "animation/bear.json",
         "procedural": [
           {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
           {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
@@ -76,6 +92,78 @@
           {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
           {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 4, "wave": "sine", "by": "distance", "freq": 1.6, "randomPhase": false, "when": "moving", "fade": 0.2},
           {"type": "pulse", "amp": 0.012, "freq": 0.25, "when": "idle"}
+        ]
+      }
+    },
+
+    // Stage 3: wildlife and family, moved kinematically by taiga_wildlife / taiga_family (owner 0, no weapons).
+    "hare": {
+      "name": "Заяц", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.2},
+      "view": {
+        "model": "models/hare.glb", "height": 0.36, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/prey.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 2.2, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 2.2, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 2.2, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 2.2, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 4.4, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+    "deer": {
+      "name": "Олень", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.45},
+      "view": {
+        "model": "models/deer.glb", "height": 1.75, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/prey.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 0.7, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 0.7, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 0.7, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 0.7, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 1.4, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+    "wolf": {
+      "name": "Волк", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.35},
+      "view": {
+        "model": "models/wolf.glb", "height": 1.05, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/wolf.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 1.1, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 1.1, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 1.1, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 30, "wave": "sine", "by": "distance", "freq": 1.1, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 2.2, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+    "bear_cub": {
+      "name": "Медвежонок", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.3},
+      "view": {
+        "model": "models/bear.glb", "height": 0.55, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/bear.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 1.6, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 1.6, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 1.6, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 26, "wave": "sine", "by": "distance", "freq": 1.6, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 3.2, "randomPhase": false, "when": "moving", "fade": 0.2}
+        ]
+      }
+    },
+    "bear_adult": {
+      "name": "Медведь", "selectable": false, "invulnerable": true,
+      "health": {"max": 1}, "move": {"speed": 4, "radius": 0.55},
+      "view": {
+        "model": "models/bear.glb", "height": 1.25, "forward": "+z", "turnSpeed": 8, "animationGraph": "animation/bear.json",
+        "procedural": [
+          {"type": "custom", "node": "LegFL", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBR", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.1, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegFR", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.5, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "LegBL", "channel": "rotate", "axis": [1, 0, 0], "amp": 24, "wave": "sine", "by": "distance", "freq": 0.8, "phase": 0.6, "randomPhase": false, "when": "moving", "fade": 0.2},
+          {"type": "custom", "node": "Head", "channel": "rotate", "axis": [1, 0, 0], "amp": 5, "wave": "sine", "by": "distance", "freq": 1.6, "randomPhase": false, "when": "moving", "fade": 0.2}
         ]
       }
     },

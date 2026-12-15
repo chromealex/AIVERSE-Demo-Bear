@@ -113,7 +113,10 @@
     },
     "stick": "screen",
     "moduleActions": [
-      {"action": "TaigaBuild", "command": 32770, "param": 0}
+      {"action": "TaigaBuild", "command": 32770, "param": 0},
+      {"action": "TaigaSwat", "command": 32771, "param": 0},
+      {"action": "TaigaInteract", "command": 32771, "param": 1},
+      {"action": "TaigaCall", "command": 32771, "param": 2}
     ]
   },
   "lens": {

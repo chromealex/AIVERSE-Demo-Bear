@@ -1,0 +1,96 @@
+{
+ "_comment": "Hare and deer: the catch (wildlife.js advanceHunt). Weights from scripts/view/taiga.lua.",
+ "parameters": {
+  "fold": 0,
+  "kickPos": 0,
+  "kickNeg": 0,
+  "headDown": 0,
+  "headPos": 0,
+  "headNeg": 0
+ },
+ "nodes": [
+  {
+   "id": "base",
+   "kind": "bind"
+  },
+  {
+   "id": "pose_Fold",
+   "kind": "clip",
+   "clip": "Fold",
+   "loop": true
+  },
+  {
+   "id": "add_Fold",
+   "kind": "additive",
+   "a": "base",
+   "b": "pose_Fold",
+   "parameter": "fold"
+  },
+  {
+   "id": "pose_KickPos",
+   "kind": "clip",
+   "clip": "KickPos",
+   "loop": true
+  },
+  {
+   "id": "add_KickPos",
+   "kind": "additive",
+   "a": "add_Fold",
+   "b": "pose_KickPos",
+   "parameter": "kickPos"
+  },
+  {
+   "id": "pose_KickNeg",
+   "kind": "clip",
+   "clip": "KickNeg",
+   "loop": true
+  },
+  {
+   "id": "add_KickNeg",
+   "kind": "additive",
+   "a": "add_KickPos",
+   "b": "pose_KickNeg",
+   "parameter": "kickNeg"
+  },
+  {
+   "id": "pose_HeadDown",
+   "kind": "clip",
+   "clip": "HeadDown",
+   "loop": true
+  },
+  {
+   "id": "add_HeadDown",
+   "kind": "additive",
+   "a": "add_KickNeg",
+   "b": "pose_HeadDown",
+   "parameter": "headDown"
+  },
+  {
+   "id": "pose_HeadPos",
+   "kind": "clip",
+   "clip": "HeadPos",
+   "loop": true
+  },
+  {
+   "id": "add_HeadPos",
+   "kind": "additive",
+   "a": "add_HeadDown",
+   "b": "pose_HeadPos",
+   "parameter": "headPos"
+  },
+  {
+   "id": "pose_HeadNeg",
+   "kind": "clip",
+   "clip": "HeadNeg",
+   "loop": true
+  },
+  {
+   "id": "add_HeadNeg",
+   "kind": "additive",
+   "a": "add_HeadPos",
+   "b": "pose_HeadNeg",
+   "parameter": "headNeg"
+  }
+ ],
+ "output": "add_HeadNeg"
+}

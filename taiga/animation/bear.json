@@ -1,0 +1,278 @@
+{
+ "_comment": "Bear, cubs and adult bears: pose clips of models/bear.glb added on the bind pose; weights from scripts/view/taiga.lua.",
+ "parameters": {
+  "bite": 0,
+  "jaw": 0,
+  "load": 0,
+  "reach": 0,
+  "brace": 0,
+  "shakeL": 0,
+  "shakeR": 0,
+  "swatUpL": 0,
+  "swatUpR": 0,
+  "swatHitL": 0,
+  "swatHitR": 0,
+  "roar": 0,
+  "rear": 0,
+  "scratchL": 0,
+  "scratchR": 0,
+  "noseDown": 0,
+  "lookPos": 0,
+  "lookNeg": 0,
+  "climb": 0
+ },
+ "nodes": [
+  {
+   "id": "base",
+   "kind": "bind"
+  },
+  {
+   "id": "pose_Bite",
+   "kind": "clip",
+   "clip": "Bite",
+   "loop": true
+  },
+  {
+   "id": "add_Bite",
+   "kind": "additive",
+   "a": "base",
+   "b": "pose_Bite",
+   "parameter": "bite"
+  },
+  {
+   "id": "pose_JawOpen",
+   "kind": "clip",
+   "clip": "JawOpen",
+   "loop": true
+  },
+  {
+   "id": "add_JawOpen",
+   "kind": "additive",
+   "a": "add_Bite",
+   "b": "pose_JawOpen",
+   "parameter": "jaw"
+  },
+  {
+   "id": "pose_Load",
+   "kind": "clip",
+   "clip": "Load",
+   "loop": true
+  },
+  {
+   "id": "add_Load",
+   "kind": "additive",
+   "a": "add_JawOpen",
+   "b": "pose_Load",
+   "parameter": "load"
+  },
+  {
+   "id": "pose_Reach",
+   "kind": "clip",
+   "clip": "Reach",
+   "loop": true
+  },
+  {
+   "id": "add_Reach",
+   "kind": "additive",
+   "a": "add_Load",
+   "b": "pose_Reach",
+   "parameter": "reach"
+  },
+  {
+   "id": "pose_Brace",
+   "kind": "clip",
+   "clip": "Brace",
+   "loop": true
+  },
+  {
+   "id": "add_Brace",
+   "kind": "additive",
+   "a": "add_Reach",
+   "b": "pose_Brace",
+   "parameter": "brace"
+  },
+  {
+   "id": "pose_ShakeL",
+   "kind": "clip",
+   "clip": "ShakeL",
+   "loop": true
+  },
+  {
+   "id": "add_ShakeL",
+   "kind": "additive",
+   "a": "add_Brace",
+   "b": "pose_ShakeL",
+   "parameter": "shakeL"
+  },
+  {
+   "id": "pose_ShakeR",
+   "kind": "clip",
+   "clip": "ShakeR",
+   "loop": true
+  },
+  {
+   "id": "add_ShakeR",
+   "kind": "additive",
+   "a": "add_ShakeL",
+   "b": "pose_ShakeR",
+   "parameter": "shakeR"
+  },
+  {
+   "id": "pose_SwatUpL",
+   "kind": "clip",
+   "clip": "SwatUpL",
+   "loop": true
+  },
+  {
+   "id": "add_SwatUpL",
+   "kind": "additive",
+   "a": "add_ShakeR",
+   "b": "pose_SwatUpL",
+   "parameter": "swatUpL"
+  },
+  {
+   "id": "pose_SwatUpR",
+   "kind": "clip",
+   "clip": "SwatUpR",
+   "loop": true
+  },
+  {
+   "id": "add_SwatUpR",
+   "kind": "additive",
+   "a": "add_SwatUpL",
+   "b": "pose_SwatUpR",
+   "parameter": "swatUpR"
+  },
+  {
+   "id": "pose_SwatHitL",
+   "kind": "clip",
+   "clip": "SwatHitL",
+   "loop": true
+  },
+  {
+   "id": "add_SwatHitL",
+   "kind": "additive",
+   "a": "add_SwatUpR",
+   "b": "pose_SwatHitL",
+   "parameter": "swatHitL"
+  },
+  {
+   "id": "pose_SwatHitR",
+   "kind": "clip",
+   "clip": "SwatHitR",
+   "loop": true
+  },
+  {
+   "id": "add_SwatHitR",
+   "kind": "additive",
+   "a": "add_SwatHitL",
+   "b": "pose_SwatHitR",
+   "parameter": "swatHitR"
+  },
+  {
+   "id": "pose_Roar",
+   "kind": "clip",
+   "clip": "Roar",
+   "loop": true
+  },
+  {
+   "id": "add_Roar",
+   "kind": "additive",
+   "a": "add_SwatHitR",
+   "b": "pose_Roar",
+   "parameter": "roar"
+  },
+  {
+   "id": "pose_RearUp",
+   "kind": "clip",
+   "clip": "RearUp",
+   "loop": true
+  },
+  {
+   "id": "add_RearUp",
+   "kind": "additive",
+   "a": "add_Roar",
+   "b": "pose_RearUp",
+   "parameter": "rear"
+  },
+  {
+   "id": "pose_ScratchL",
+   "kind": "clip",
+   "clip": "ScratchL",
+   "loop": true
+  },
+  {
+   "id": "add_ScratchL",
+   "kind": "additive",
+   "a": "add_RearUp",
+   "b": "pose_ScratchL",
+   "parameter": "scratchL"
+  },
+  {
+   "id": "pose_ScratchR",
+   "kind": "clip",
+   "clip": "ScratchR",
+   "loop": true
+  },
+  {
+   "id": "add_ScratchR",
+   "kind": "additive",
+   "a": "add_ScratchL",
+   "b": "pose_ScratchR",
+   "parameter": "scratchR"
+  },
+  {
+   "id": "pose_NoseDown",
+   "kind": "clip",
+   "clip": "NoseDown",
+   "loop": true
+  },
+  {
+   "id": "add_NoseDown",
+   "kind": "additive",
+   "a": "add_ScratchR",
+   "b": "pose_NoseDown",
+   "parameter": "noseDown"
+  },
+  {
+   "id": "pose_LookPos",
+   "kind": "clip",
+   "clip": "LookPos",
+   "loop": true
+  },
+  {
+   "id": "add_LookPos",
+   "kind": "additive",
+   "a": "add_NoseDown",
+   "b": "pose_LookPos",
+   "parameter": "lookPos"
+  },
+  {
+   "id": "pose_LookNeg",
+   "kind": "clip",
+   "clip": "LookNeg",
+   "loop": true
+  },
+  {
+   "id": "add_LookNeg",
+   "kind": "additive",
+   "a": "add_LookPos",
+   "b": "pose_LookNeg",
+   "parameter": "lookNeg"
+  },
+  {
+   "id": "pose_Climb",
+   "kind": "clip",
+   "clip": "Climb",
+   "loop": true
+  },
+  {
+   "id": "add_Climb",
+   "kind": "additive",
+   "a": "add_LookNeg",
+   "b": "pose_Climb",
+   "parameter": "climb"
+  }
+ ],
+ "output": "add_Climb"
+}
