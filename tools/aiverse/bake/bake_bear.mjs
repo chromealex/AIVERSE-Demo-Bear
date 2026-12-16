@@ -64,5 +64,23 @@ collect(B.headParts, 'head'); collect(B.mandible, 'jaw');
 B.legs.forEach((l, i) => collect(l.foot, 'foot' + l.id));
 const legs = B.legs.map(l => ({front: l.front, s: l.s, id: l.id, hip: l.hip.toArray(), elbow: l.elbow.toArray(), heel: l.heel.toArray()}));
 
-fs.writeFileSync(OUT, JSON.stringify({skin, fur, solids, legs, strands: count, kept: Math.ceil(count / keep)}));
+// Gait cycles of solve() on flat ground, straight ahead: the body moves one stride per phase cycle, so the planted
+// paws stay put (bear.js advances the phase by distance / stride). Bone matrices map bind space to the posed body.
+const flat = () => 0;
+function cycle(gait, run, frames) {
+  const out = [], stride = 1.247;
+  for (let k = 0; k < 2 * frames; k++) {
+    const phase = k / frames;
+    const p = {clock: phase * 1.2, phase: phase % 1, yaw: 0, drive: 1, steer: 0, gait, run, stride, x: stride * phase, z: 0, y: 0,
+               size: 1, recoil: 0, side: 1, impact: 1};
+    B.walk(p, flat, flat, null, null);
+    if (k >= frames) out.push(B.bones.map(m => Array.from(m.elements, r)));   // second cycle: plants settled
+  }
+  return out;
+}
+const anims = {Idle: cycle(0, 0, 1), Walk: cycle(1, 0, 24), Run: cycle(1, 1, 20)};
+const rest = {0: [-.65, .91, 0], 1: [.44, .94, 0], 2: [.815, .93, 0], 17: [.937, .75, 0], 15: [.839, 1.063, -.191], 16: [.839, 1.063, .191]};
+for (const l of B.legs) { rest[l.id] = l.hip.toArray(); rest[l.id + 1] = l.elbow.toArray(); rest[l.id + 2] = l.heel.toArray(); }
+
+fs.writeFileSync(OUT, JSON.stringify({skin, fur, solids, legs, rest, anims, stride: 1.247, strands: count, kept: Math.ceil(count / keep)}));
 console.log(`bear: skin ${skin.position.length / 3} vertices, fur ${Math.ceil(count / keep)} of ${count} strands, ${solids.length} solids`);

@@ -1,5 +1,5 @@
 {
- "_comment": "Bear, cubs and adult bears: pose clips of models/bear.glb added on the bind pose; weights from scripts/view/taiga.lua.",
+ "_comment": "Bear, cubs and adult bears: the gait of bear.js (Idle / Walk / Run clips of models/bear.glb, one phase cycle per second, played at speed / stride) under the pose clips, which are added on the bind pose; weights and rates from scripts/view/taiga.lua.",
  "parameters": {
   "bite": 0,
   "jaw": 0,
@@ -19,12 +19,51 @@
   "noseDown": 0,
   "lookPos": 0,
   "lookNeg": 0,
-  "climb": 0
+  "climb": 0,
+  "gait": 0,
+  "run": 0,
+  "walkRate": 1,
+  "runRate": 1
  },
  "nodes": [
   {
    "id": "base",
    "kind": "bind"
+  },
+  {
+   "id": "idle",
+   "kind": "clip",
+   "clip": "Idle",
+   "loop": true
+  },
+  {
+   "id": "walk",
+   "kind": "clip",
+   "clip": "Walk",
+   "loop": true,
+   "parameter": "walkRate"
+  },
+  {
+   "id": "run",
+   "kind": "clip",
+   "clip": "Run",
+   "loop": true,
+   "parameter": "runRate"
+  },
+  {
+   "id": "stride",
+   "kind": "blend",
+   "a": "walk",
+   "b": "run",
+   "parameter": "run",
+   "sync": true
+  },
+  {
+   "id": "moving",
+   "kind": "blend",
+   "a": "idle",
+   "b": "stride",
+   "parameter": "gait"
   },
   {
    "id": "pose_Bite",
@@ -35,7 +74,7 @@
   {
    "id": "add_Bite",
    "kind": "additive",
-   "a": "base",
+   "a": "moving",
    "b": "pose_Bite",
    "parameter": "bite"
   },

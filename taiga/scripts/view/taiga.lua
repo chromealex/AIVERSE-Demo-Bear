@@ -36,10 +36,40 @@ local function running(key, t)
   return t + min(now - c.at, 1 / game.tick_rate())
 end
 
+-- bear.js gait: the Idle / Walk / Run clips of models/bear.glb hold one phase cycle per second; bear.js advanced the
+-- phase by distance / stride (1.247 model units for a 1.545-unit-tall bear). Speed from the simulation positions.
+local heights = {bear = 1.25, bear_adult = 1.25, bear_cub = .55}
+local motion = {}   -- handle -> {x, z, t, speed}
+local function gait(h)
+  local x, z = game.pos(h)
+  if not x then return 0, 0, 1 end
+  x, z = fx.num(x), fx.num(z)
+  local m = motion[h]
+  if not m then m = {x = x, z = z, t = now, speed = 0}; motion[h] = m end
+  if x ~= m.x or z ~= m.z then
+    local dt = now - m.t
+    if dt > 0 then
+      local v = math.sqrt((x - m.x) ^ 2 + (z - m.z) ^ 2) / dt
+      m.speed = m.speed + (min(v, 9) - m.speed) * min(1, dt * 8)
+    end
+    m.x, m.z, m.t = x, z, now
+  elseif now - m.t > .15 then
+    m.speed = m.speed * .8
+  end
+  local t = game.type_of(h)
+  local stride = 1.247 * (heights[t] or 1.25) / 1.545
+  return smooth(.05, .6, m.speed), smooth(2.4, 4.4, m.speed), max(.3, m.speed / stride)
+end
+
 local function apply(frame, h, kind, weights, fx)
-  if not game.alive(h) then return end
+  if not game.alive(h) then motion[h] = nil; return end
   local values = {}
   for _, p in ipairs(params[kind]) do values[p] = clamp01(weights[p] or 0) end
+  if kind == "bear" then
+    local g, run, rate = gait(h)
+    local busy = max(weights.bite or 0, weights.climb or 0, weights.rear or 0)
+    values.gait, values.run, values.walkRate, values.runRate = g * (1 - busy), run, rate, rate
+  end
   view.animation(h, values)
   view.entity_fx(h, fx or {pitch = 0, roll = 0, lift = 0, opacity = 1})
   frame[h] = kind
@@ -176,7 +206,7 @@ local function frameBody(dt)
       if fed and a.role == 2 and bear then
         local bx, bz = game.pos(bear)
         local cx, cz = game.pos(h)
-        if bx and cx and ((bx - cx) ^ 2 + (bz - cz) ^ 2) < 9 then w.noseDown = 1 end
+        if bx and cx and ((fx.num(bx) - fx.num(cx)) ^ 2 + (fx.num(bz) - fx.num(cz)) ^ 2) < 9 then w.noseDown = 1 end
       end
       -- village.js labor(): nose down and raking at a work or gather point, nose down over berries
       if a.task == 7 or a.task == 9 then w.noseDown = (.47 + .14 * cos(now * 6.6 * 2)) / .75
