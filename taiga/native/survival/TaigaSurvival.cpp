@@ -129,6 +129,16 @@ public:
         if (den || !loaded(game, "taiga_construction")) job->request = true;
     }
 
+    // The HUD document (ui/hud/taiga.rml, scripts/view/hud.lua) reads the same display values the publish step
+    // writes: {name: number} of every taiga_* HUD variable. Presentation only.
+    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+        if (viewer != 1) return Json();
+        Json out = Json::object();
+        for (const auto& [name, value] : game.state(sim).trig.vars)
+            if (name.rfind("taiga_", 0) == 0) out.set(name.substr(6), Json::number(int64_t(value.toInt())));
+        return out;
+    }
+
     void tick(GameCore& game, Simulation& sim, NativeState&) const override {
         auto& w = sim.world();
         auto* year = w.resource<Year>();

@@ -43,11 +43,10 @@ The game runs on the AIVERSE engine:
 
 - Location: `third_party/aiverse` (git submodule; `git submodule update --init --depth 1 third_party/aiverse`),
   or `AIVERSE_ROOT`.
-- Pinned revision: `b9c2d81d3d943234e971aab74c489f2583dbfe8f` (AIVERSE `main`, includes the squashed chromealex/AIVERSE#585: ECS third-person screen camera (LENS), ColliderShape component with the camera boom sweep, quality governor for seconds-per-frame devices, scene body pose,
-  topDown.moduleActions, keydown while paused, season cover from PHYSIS/NEREID; AIVERSE main merged in). Move it back to `main` once #585 is merged. Do not move it otherwise
+- Pinned revision: `a3e149fa` (branch of chromealex/AIVERSE#628: AIVERSE `main` + `terrain.groundCover`). Move it to `main` once #628 is merged. Do not move it otherwise
   without being asked.
 - Before the first edit of a session, run
-  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev b9c2d81d3d943234e971aab74c489f2583dbfe8f --target web`
+  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev a3e149fa --target web`
   and fix what it reports.
 
 ## Before writing code

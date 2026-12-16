@@ -1,0 +1,60 @@
+<rml>
+<head>
+  <title>Тайга</title>
+  <!-- The survival HUD of docs/index.html (header .brand, #survival, footer .keys): always open while playing;
+       scripts/view/hud.lua sets the values. Colours and sizes follow docs/style.css; icons from
+       tools/aiverse/make_hud_icons.mjs. -->
+  <style>
+    body { width:100%; height:100%; pointer-events:none; font-family:ui; font-size:14dp; color:#fff4db; }
+    div, p, section { display:block; }
+    .shadow { font-effect:shadow(0dp 2dp #000000b0); }
+    #brand { position:absolute; left:48dp; top:30dp; height:38dp; line-height:38dp; font-size:16dp; font-weight:bold;
+             letter-spacing:4dp; color:#fff4db; }
+    #brand img { width:42dp; height:38dp; margin-right:14dp; vertical-align:middle; }
+    #survival { position:absolute; left:48dp; top:92dp; width:190dp; }
+    #season { font-size:13dp; font-weight:bold; letter-spacing:1dp; color:#ffda99; margin-bottom:12dp; }
+    #season.urgent { color:#ff945f; }
+    .vital { height:24dp; line-height:24dp; font-size:15dp; }
+    .vital img { width:24dp; height:24dp; vertical-align:middle; margin-right:8dp; }
+    .vital .pct { float:right; }
+    .track { height:5dp; margin:6dp 0dp 13dp 0dp; background-color:#12160ec2; border-radius:3dp; }
+    .track .fill { height:5dp; background-color:#ffcf80; border-radius:3dp; }
+    .goal { color:#ffdfaa; }
+    .hungry { color:#ff8a6a; margin-top:4dp; }
+    .tally { margin-top:5dp; height:24dp; line-height:24dp; font-size:15dp; color:#ffffff; }
+    .tally img { height:20dp; vertical-align:middle; margin-right:6dp; }
+    .tally img.fish { width:28dp; }
+    .tally img.game { width:22dp; }
+    .tally span { margin-right:14dp; }
+    #den { margin:12dp 0dp 0dp 0dp; color:#ffe1ad; }
+    #den .hint { display:block; font-size:12dp; color:#d4d7c7; }
+    #sleep { margin-top:10dp; color:#dbeaff; }
+    #keys { position:absolute; left:48dp; bottom:38dp; height:28dp; line-height:28dp; font-size:13dp; }
+    #keys .k { display:inline-block; min-width:14dp; height:24dp; line-height:24dp; padding:0dp 6dp; margin-right:4dp;
+               text-align:center; font-size:12dp; border:1dp #ffffff88; border-radius:6dp; background-color:#11111144; }
+    #keys .label { margin-right:24dp; }
+    #keys img { width:20dp; height:20dp; vertical-align:middle; margin-right:6dp; }
+  </style>
+</head>
+<body screens="playing">
+<div data-model="script" class="root">
+  <div id="brand" class="shadow"><img src="../icons/brand.png"/>ТАЙГА</div>
+  <div id="survival" class="shadow" data-if="hud_shown">
+    <div id="season" data-class-urgent="hud_urgent">{{hud_season}}</div>
+    <div class="vital"><img src="../icons/satiety.png"/>Сытость<span class="pct">{{hud_food}}</span></div>
+    <div class="track"><div class="fill" data-attr-style="hud_food_bar"></div></div>
+    <div class="goal">{{hud_goal}}</div>
+    <div class="hungry" data-if="hud_hungry">Медведь голоден</div>
+    <div class="tally"><img class="fish" src="../icons/fish.png"/><span>{{hud_fish}}</span><img class="game" src="../icons/game.png"/><span>{{hud_game}}</span></div>
+    <div id="den">{{hud_den}}<span class="hint">{{hud_den_hint}}</span></div>
+    <div id="sleep" data-if="hud_sleeping">Спячка…</div>
+  </div>
+  <div id="keys" class="shadow">
+    <span class="k">W</span><span class="k">A</span><span class="k">S</span><span class="k">D</span><span class="label">Движение</span>
+    <span class="k">Shift</span><span class="label">Бег</span>
+    <span class="k">X</span><span class="label">Экспедиции</span>
+    <img src="../icons/mouse.png"/><span class="label">Поворот и обзор</span>
+  </div>
+</div>
+</body>
+</rml>

@@ -24,7 +24,7 @@
 
   // Stage 3 presentation: poses the catch, the gestures, the wolves and the climbing cubs from the native modules
   // view snapshots (local only, no simulation effect).
-  "viewScripts": ["scripts/view/taiga.lua", "scripts/view/camp.lua"],
+  "viewScripts": ["scripts/view/taiga.lua", "scripts/view/camp.lua", "scripts/view/hud.lua"],
 
   "nativeModules": [
     {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
@@ -66,35 +66,6 @@
     "heir": {"label": "Передать владения", "card": false, "native": "taiga_family",
              "args": [{"name": "cub", "type": "enum", "values": ["first", "second"]}]}
   },
-
-  "overlays": [
-    {"id": "survival_food", "when": {"var": {"name": "taiga_lost", "==": 0}}, "anchor": {"type": "screen", "at": [24, 24]},
-     "shape": {"type": "text", "text": "Сытость  {var:taiga_food_pct}%  ·  Лосось {var:taiga_fish}"}, "style": {"color": "#f2e6cfff"}},
-    {"id": "survival_food_low", "when": {"var": {"name": "taiga_food_low", "==": 1}}, "anchor": {"type": "screen", "at": [24, 48]},
-     "shape": {"type": "text", "text": "Медведь голоден"}, "style": {"color": "#ff8a6aff"}},
-    {"id": "survival_autumn", "when": {"var": {"name": "taiga_season", "==": 0}}, "anchor": {"type": "screen", "at": [-24, 24]},
-     "shape": {"type": "text", "text": "Осень  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}"}, "style": {"color": "#f2c27aff"}},
-    {"id": "survival_winter", "when": {"var": {"name": "taiga_season", "==": 1}}, "anchor": {"type": "screen", "at": [-24, 24]},
-     "shape": {"type": "text", "text": "Зима  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}"}, "style": {"color": "#dbeaffff"}},
-    {"id": "survival_spring", "when": {"var": {"name": "taiga_season", "==": 2}}, "anchor": {"type": "screen", "at": [-24, 24]},
-     "shape": {"type": "text", "text": "Весна  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}"}, "style": {"color": "#bfe69aff"}},
-    {"id": "survival_summer", "when": {"var": {"name": "taiga_season", "==": 3}}, "anchor": {"type": "screen", "at": [-24, 24]},
-     "shape": {"type": "text", "text": "Лето  ·  {var:taiga_time_m}:{var:taiga_time_s10}{var:taiga_time_s1}"}, "style": {"color": "#ffe08aff"}},
-    {"id": "survival_urgent", "when": {"var": {"name": "taiga_time_urgent", "==": 1}}, "anchor": {"type": "screen", "at": [-24, 48]},
-     "shape": {"type": "text", "text": "До зимы нужна берлога!"}, "style": {"color": "#ff8a6aff"}},
-    {"id": "survival_den_none", "when": [{"var": {"name": "taiga_den_stage", "==": 0}}, {"var": {"name": "taiga_lost", "==": 0}}],
-     "anchor": {"type": "screen", "at": [228, -30]}, "shape": {"type": "text", "text": "До зимы нужна берлога  ·  B: рыть на сухом склоне"}},
-    {"id": "survival_den_dig", "when": {"var": {"name": "taiga_den_stage", "==": 1}}, "anchor": {"type": "screen", "at": [228, -30]},
-     "shape": {"type": "text", "text": "Берлога: копка {var:taiga_den_pct}%  ·  вход {var:taiga_den_dist} м  ·  B"}},
-    {"id": "survival_den_gather", "when": {"var": {"name": "taiga_den_stage", "==": 2}}, "anchor": {"type": "screen", "at": [228, -30]},
-     "shape": {"type": "text", "text": "Берлога: сухая трава {var:taiga_den_pct}%  ·  {var:taiga_den_dist} м  ·  B"}},
-    {"id": "survival_den_line", "when": {"var": {"name": "taiga_den_stage", "==": 3}}, "anchor": {"type": "screen", "at": [228, -30]},
-     "shape": {"type": "text", "text": "Берлога: подстилка {var:taiga_den_pct}%  ·  вход {var:taiga_den_dist} м  ·  B"}},
-    {"id": "survival_den_home", "when": [{"var": {"name": "taiga_den_stage", "==": 4}}, {"var": {"name": "taiga_winter", "==": 1}}],
-     "anchor": {"type": "screen", "at": [228, -30]}, "shape": {"type": "text", "text": "Берлога готова  ·  {var:taiga_den_dist} м  ·  B: спать до весны"}},
-    {"id": "survival_sleep", "when": {"var": {"name": "taiga_sleeping", "==": 1}}, "anchor": {"type": "screen", "at": [-24, 72]},
-     "shape": {"type": "text", "text": "Спячка…"}, "style": {"color": "#dbeaffff"}}
-  ],
 
   // Season cover thresholds (stage 2, written once by taiga_survival; drawn by game.json terrain.cover): the
   // world.js snow line per cell and the freeze point of the shore water. Presentation data, no gameplay effect.

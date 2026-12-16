@@ -360,6 +360,7 @@ public:
         out.set("bear", Json::string(std::to_string(bear.packed())));   // handle 0 is a valid entity
         out.set("focus", real(k->focus));
         out.set("look", real(k->look));
+        if (const auto* h = sim.world().tryGetConst<taiga::stage3::Hunter>(bear)) out.set("game", Json::number(int64_t(h->game)));   // HUD tally
         if (const int id = int(k->hunt)) {
             Slots slots(sim);
             const Entity prey = id == kFish ? Entity::fromPacked(uint64_t(k->fishE)) : (id < kSlotsN ? slots.e[id] : kNullEntity);
