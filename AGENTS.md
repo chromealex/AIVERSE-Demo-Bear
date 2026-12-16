@@ -28,6 +28,10 @@ The game runs on the AIVERSE engine:
   commit 4f903fe) with the original textures, by `tools/aiverse/bake/bake.sh` (needs the full git history). Do not
   edit them by hand; change the bake. Ground layers (moss, litter, trail soil, riverbed) are `game.json`
   `terrain.layers` with the map's `terrainMaterial` rows from `make_map.mjs`.
+- `audio.json` + `sounds/`: the sounds of the three.js version (CC0 `actions.wav` slices, credits in
+  `sounds/CREDITS.txt`; wind, river and bird calls rendered from main.js's WebAudio graph), baked by
+  `python3 tools/aiverse/audio/make_audio.py`. `scripts/view/sound.lua` plays them: paws from the bear graph's clip
+  notifies (`view.animation_notifies`), actions from the module snapshots (`taiga_core` foley counters).
 - `native/`: one C++ native module per area, each in its own folder with its own `CMakeLists.txt`
   (`aiverse_native_module(...)`), registered by one `add_subdirectory` line in `native/CMakeLists.txt` and one entry
   in `rules.json` `nativeModules`. ECS first: game state is entities with engine components plus the game components
@@ -45,10 +49,10 @@ The game runs on the AIVERSE engine:
 
 - Location: `third_party/aiverse` (git submodule; `git submodule update --init --depth 1 third_party/aiverse`),
   or `AIVERSE_ROOT`.
-- Pinned revision: `a3e149fa` (branch of chromealex/AIVERSE#628: AIVERSE `main` + `terrain.groundCover`). Move it to `main` once #628 is merged. Do not move it otherwise
+- Pinned revision: `da771be4` (branch of chromealex/AIVERSE#628: AIVERSE `main` + `terrain.groundCover` + `view.animation_notifies`). Move it to `main` once #628 is merged. Do not move it otherwise
   without being asked.
 - Before the first edit of a session, run
-  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev a3e149fa --target web`
+  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev da771be4 --target web`
   and fix what it reports.
 
 ## Before writing code

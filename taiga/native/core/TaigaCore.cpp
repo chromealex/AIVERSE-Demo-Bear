@@ -254,6 +254,35 @@ public:
     };
 
 
+    // Foley for the view (scripts/view/sound.lua, the port of actions.js / main.js): the controller's event counters and
+    // footing. Presentation only.
+    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+        if (viewer != 1) return Json();
+        const Entity bear = taiga::findBear(game, sim);
+        const auto* m = bear != kNullEntity ? sim.world().tryGetConst<taiga::BearMotion>(bear) : nullptr;
+        if (!m) return Json();
+        const taiga::bear::Pose& p = m->ctl.p;
+        Json out = Json::object();
+        out.set("landings", Json::number(int64_t(p.landings)));
+        out.set("snaps", Json::number(int64_t(p.snaps)));
+        out.set("crashes", Json::number(int64_t(p.crashes)));
+        out.set("hits", Json::number(int64_t(p.hitCount)));
+        out.set("rock", Json::fromBool(p.kind == taiga::geo::Kind::Rock || p.kind == taiga::geo::Kind::Cliff));
+        out.set("swim", Json::fromBool(p.swimming > 0));
+        out.set("climb", Json::number(int64_t(taiga::climbKind(p))));
+        // main.js / actions.js footing: river bank distance (river loudness), ice, wet (paw under the water line), snow
+        const double bank = taiga::geo::bankDistance(p.x, p.z);
+        out.set("bank", Json::number(int64_t(std::lround(std::min(bank, 99.0) * 100))));
+        if (const auto* h = sim.world().resourceConst<taiga::TerrainHandle>(); h && h->t) {
+            taiga::geo::World& w = h->t->world;
+            const double ice = w.ice(p.x, p.z), y = w.ground(p.x, p.z);
+            out.set("ice", Json::number(int64_t(std::lround(ice * 100))));
+            out.set("wet", Json::fromBool(ice <= .65 && y < w.level(p.x, p.z) && bank < 3.4));
+            out.set("snowy", Json::fromBool(ice <= .65 && w.footing(p.x, p.z) > y + .002));
+        }
+        return out;
+    }
+
     void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
         auto& v = state.values;
         bool fresh = false;

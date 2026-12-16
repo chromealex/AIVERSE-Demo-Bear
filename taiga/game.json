@@ -34,7 +34,7 @@
       {"id": "soil", "texture": "models/forest/textures/soil.jpg", "scale": 5.3, "tint": [1.09, 1.04, 0.92]},
       {"id": "riverbed", "texture": "models/forest/textures/riverbed.jpg", "scale": 1.45, "tint": [0.94, 0.94, 0.9]}
     ],
-    "cells": {"grass": "moss", "sand": "litter", "ramp": "soil", "rock": "soil", "blocked": "litter", "lakebed": "riverbed", "shallows": "riverbed", "dug": "soil"},
+    "cells": {"grass": {"layer": "moss", "color": [0.23, 0.235, 0.098]}, "sand": {"layer": "litter", "color": [0.257, 0.243, 0.069]}, "ramp": {"layer": "soil", "color": [0.466, 0.339, 0.231]}, "rock": {"layer": "soil", "color": [0.466, 0.339, 0.231]}, "blocked": {"layer": "litter", "color": [0.257, 0.243, 0.069]}, "lakebed": {"layer": "riverbed", "color": [0.332, 0.284, 0.222]}, "shallows": {"layer": "riverbed", "color": [0.332, 0.284, 0.222]}, "dug": {"layer": "soil", "color": [0.466, 0.339, 0.231]}},
     "cliff": {"texture": "models/forest/textures/stone.jpg", "scale": 3.6, "tint": [0.79, 0.81, 0.82], "slope": [0.45, 0.8]},
     "splatStrength": 1,
     "groundCover": {

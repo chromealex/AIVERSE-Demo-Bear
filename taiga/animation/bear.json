@@ -1,5 +1,5 @@
 {
- "_comment": "Bear, cubs and adult bears: the gait of bear.js (Idle / Walk / Run clips of models/bear.glb, one phase cycle per second, played at speed / stride) under the pose clips, which are added on the bind pose; weights and rates from scripts/view/taiga.lua.",
+ "_comment": "Bear, cubs and adult bears: the gait of bear.js (Idle / Walk / Run clips of models/bear.glb, one phase cycle per second, played at speed / stride) under the pose clips, which are added on the bind pose; weights and rates from scripts/view/taiga.lua. The walk / run notifies are bear.js's paw contacts (side r = +1), heard through scripts/view/sound.lua.",
  "parameters": {
   "bite": 0,
   "jaw": 0,
@@ -41,14 +41,16 @@
    "kind": "clip",
    "clip": "Walk",
    "loop": true,
-   "parameter": "walkRate"
+   "parameter": "walkRate",
+   "notifies": [{"time": 0, "name": "paw_r_hind"}, {"time": 0.2, "name": "paw_r_fore"}, {"time": 0.5, "name": "paw_l_hind"}, {"time": 0.7, "name": "paw_l_fore"}]
   },
   {
    "id": "run",
    "kind": "clip",
    "clip": "Run",
    "loop": true,
-   "parameter": "runRate"
+   "parameter": "runRate",
+   "notifies": [{"time": 0, "name": "paw_r_hind"}, {"time": 0.112, "name": "paw_l_hind"}, {"time": 0.471, "name": "paw_r_fore"}, {"time": 0.583, "name": "paw_l_fore"}]
   },
   {
    "id": "stride",

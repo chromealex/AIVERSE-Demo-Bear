@@ -24,7 +24,7 @@
 
   // Stage 3 presentation: poses the catch, the gestures, the wolves and the climbing cubs from the native modules
   // view snapshots (local only, no simulation effect).
-  "viewScripts": ["scripts/view/taiga.lua", "scripts/view/camp.lua", "scripts/view/hud.lua"],
+  "viewScripts": ["scripts/view/taiga.lua", "scripts/view/camp.lua", "scripts/view/hud.lua", "scripts/view/sound.lua"],
 
   "nativeModules": [
     {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
