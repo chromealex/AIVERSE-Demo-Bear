@@ -55,6 +55,22 @@ for(const name of Object.keys(kTreeH)){
     for(let k=0;k<14;k++){const f=k*2.39+tree.z,d=tree.width*(1.15+velvet()*1.23);
       cushion(mat,ground,snow,tree.x+d*cos(f),tree.z+d*sin(f),tree.width*(.54+.51*velvet()),f,.82+.24*velvet());}
     const s=kTreeH[name]/h;
+    if(vi===0){
+      // forest.js farForest(): the distant version of the same stem, a five-sided trunk and 24 crossed twig cards
+      const far=new Batch(),up=V(0,1,0),rf=W.randomSeed(W.hash(i,j,909)),top=a.clone().add(V(0,h,0)),k=far.next;
+      for(let q=0;q<5;q++){const f=2*Math.PI*q/5,c=cos(f),sn=sin(f);
+        far.add(a.clone().add(V(c*r,0,sn*r)),V(c,0,sn),0,0,20,.75,Number(birch));
+        far.add(top.clone().add(V(c*.036,0,sn*.036)),V(c,0,sn),0,1,20,1.3,Number(birch));
+        const m=k+q*2,n=k+(q+1)%5*2;far.quad(m,m+1,n,n+1);}
+      for(let jj=0;jj<24;jj++){
+        const t=.23+jj*.031,f=jj*2.4+x,w=(.62+rf()*.49)*Math.pow(h/14,.56)*(1.04-t)*4.73;
+        const o=a.clone().lerp(top,t),q=far.next;
+        for(let v=0;v<=1;v++)for(const side of [-1,1]){
+          const dir=V(cos(f)*v-sin(f)*side*.69,(-.61+.37*rf())*v+.32*side,sin(f)*v+cos(f)*side*.69);
+          far.add(o.clone().addScaledVector(dir,w),up,(side+1)*.5,v,21,.75+.42*t,Number(birch));}
+        far.quad(q,q+1,q+2,q+3);}
+      out[`${name}_far`]={wood:dump(far,x,y,z,s)};
+    }
     out[`${name}_${vi}`]={wood:dump(wood,x,y,z,s),foliage:dump(foliage,x,y,z,s),ground:dump(mat,x,y,z,s),h,r};
   });
 }

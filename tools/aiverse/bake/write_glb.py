@@ -16,9 +16,13 @@ MATS = {
     'needles':('needles.png', .4, .8, [1, 1, 1]),
     'botany': ('botany.png', .37, .8, [1, 1, 1]),
     'grass':  (None, None, .9, [1, 1, 1]),
+    'farbark': (None, None, .95, [1, 1, 1]),
+    'fartwig': ('botany.png', .32, .85, [1, 1, 1]),
 }
 def classify(i):
     i = int(round(i))
+    if i == 20: return 'farbark'
+    if i == 21: return 'fartwig'
     if i in (0,): return 'bark'
     if i == 9: return 'birch'
     if i == 8: return 'heart'
@@ -34,6 +38,10 @@ def vertex(key, idn, p, n, uv, ao, extra, ax=1):
         moss = smooth(.39, 1., extra + .3)   # forest.js: velvet over the bark at the wet base (meta.z)
         c = mix([1, 1, 1], [.62, .74, .5], moss * .8)
         return [u, 1 - v * 1.0], [x * ao for x in c]
+    if key == 'farbark':   # farForest(): flat bark colours, birch lighter
+        return [u, 1 - v], [x * ao for x in mix([.17, .135, .108], [.45, .43, .365], extra)]
+    if key == 'fartwig':   # farForest(): the botany atlas twig of the species
+        return [.5 * extra + .007 + u * .486, 1 - (.5 + .007 + v * .486)], [min(1.5, (c * 1.6 + .022) * ao) for c in (.39, .58, .77)]
     if key == 'heart':
         return [u, 1 - v], [ao] * 3
     if key == 'stone':
@@ -124,4 +132,4 @@ def write(name, groups):
     open(os.path.join(out, name + '.glb'), 'wb').write(data)
     return len(data)
 for name, p in proto.items():
-    print(name, write(name, [p.get('wood'), p.get('foliage')] ))   # moss cushions at the stems: ground cover, not part of the tree model
+    print(name, write(name, [p.get('wood'), p.get('foliage')]))   # moss cushions at the stems are ground cover, not tree models
