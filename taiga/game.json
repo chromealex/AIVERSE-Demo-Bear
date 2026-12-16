@@ -19,7 +19,9 @@
   "orientation": "landscape",
   "lighting": {
     "time": 0.38,
-    "clouds": 0.35
+    "clouds": 0.35,
+    "day": {"sun": [1.0, 0.86, 0.62], "sky": [0.74, 0.78, 0.66], "ground": [0.42, 0.36, 0.27], "fog": [0.82, 0.72, 0.5]},
+    "fogDensity": 0.01
   },
   "playerColors": [
     null,
