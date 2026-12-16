@@ -66,6 +66,9 @@ def vertex(key, idn, p, n, uv, ao, extra, ax=1):
         if idn == 16: tint = [.77, .86, .54]
         b = ao * (.71 + .38 * v) * (1.25 if idn < 15 else 1)
         return [ox + .006 + u * .488, 1 - (oy + .006 + v * .488)], [min(1.5, t * b) for t in tint]
+    if idn == 10:   # leaf litter: a curled leaf with a raised midrib
+        c = mix([.30, .145, .054], [.84, .515, .156], extra)
+        return [u, v], [x * ao * (.87 + .16 * abs(u)) for x in c]
     # grass / bilberry leaves: flat colours of forest.js
     if idn == 12:
         c = mix([.132, .244, .092], [.46, .51, .182], smooth(0, .68, extra)); c = mix(c, [.67, .239, .062], smooth(.72, 1, extra))
@@ -133,4 +136,4 @@ def write(name, groups):
     open(os.path.join(out, name + '.glb'), 'wb').write(data)
     return len(data)
 for name, p in proto.items():
-    print(name, write(name, [p.get('wood'), p.get('foliage')]))   # moss cushions at the stems are ground cover, not tree models
+    print(name, write(name, [p.get('wood'), p.get('foliage')] + ([p.get('ground')] if name.startswith('cover_') else [])))   # a tree's moss cushions are ground cover

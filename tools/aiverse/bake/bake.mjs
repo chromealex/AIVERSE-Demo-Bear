@@ -89,5 +89,54 @@ logs.sort((a,b)=>Math.abs(a.r-.24)-Math.abs(b.r-.24)).slice(0,2).forEach((o,vi)=
     tapered(b,p,p.clone().add(V(.26,-.013+rng()*.12,-d)),r*.28,.018,0,5,true);}
   out[`log_${vi}`]={wood:dump(b,0,0,0,1)};
 });
+
+// ---- ground cover patches (forest.js vegetation(), the undergrowth loops), 2 x 2 m on flat ground at y = 0.
+// Each patch holds the original's expected count of plants for 4 m2; the engine scatters patches by terrain layer
+// (game.json terrain.groundCover). Kinds: floor (ferns, grass blades, sedge, litter, twigs, pebbles), moss
+// (cushions with their sedge clumps), bilberry (one bush of three stems), sapling (birch / larch spray).
+{
+  const {bilberry,sedge,litter}=F, P=2;
+  const flat=()=>0, snowLine=()=>0;
+  const add=(name,fill)=>{const wood=new Batch(),green=new Batch(),ground=new Batch();fill(wood,green,ground);
+    out[name]={wood:dump(wood,P/2,0,P/2),foliage:dump(green,P/2,0,P/2),ground:dump(ground,P/2,0,P/2)};};
+  for(let v=0;v<4;v++)add(`cover_floor_${v}`,(wood,green,ground)=>{
+    const rng=W.randomSeed(W.hash(v,1,909));
+    // 548 tries per 256 m2 in the original -> 8.6 per 4 m2 (open = 0, no trail, no bank)
+    for(let i=0;i<9;i++){
+      const x=rng()*P,z=rng()*P,h=(.137+.384*rng()**2)*(.75+.58*rng()),a=V(x,-.024,z),seed=rng(),tint=.78+.37*rng();
+      if(seed<.22){for(let j=0;j<6;j++)spray(green,a,j*1.047+rng()*.47,h*.69,h*(.45+.73*rng()),h*(.29+rng()),h*.36,.2*rng()-.1,6,tint)}
+      else if(seed<.279)continue;   // saplings are their own kind
+      else{const angle=rng()*Math.PI,colour=rng()*.41;
+        if(seed>.58){for(let j=0;j<2;j++)spray(green,a,angle+j*1.571,h*1.03,.04,h*.78,0,0,7,tint,colour)}
+        else for(let j=0;j<8;j++){const dir=angle+j*2.39,X=x+cos(dir)*.062,Z=z+sin(dir)*.062;sedge(green,V(X,-.009,Z),dir,h*(.35+.48*rng()),tint,colour)}}
+    }
+    // scatter: 80 clusters of 7 per 256 m2 -> ~9 items per 4 m2: litter, twigs, pebbles, autumn ferns
+    const sc=W.randomSeed(W.hash(v,2,8302));
+    for(let i=0;i<9;i++){const x=sc()*P,z=sc()*P,j=i%7;let f=sc()*2*Math.PI,r=.038+sc()*.061;
+      if(j===0&&i%3===0){const X=x+cos(f)*.32,Z=z+sin(f)*.32;tapered(wood,V(x,.008,z),V(X,.012,Z),.015,.005,0,4)}
+      else if(j===1&&i%2===0)boulder(wood,{x,y:0,z,r,h:r*.41});
+      else if(j===2){const autumn=sc(),size=.28+.44*sc();for(let k=0;k<8;k++)spray(green,V(x,-.018,z),f+k*2.39,size*.51,size*(.58+sc()*.64),size*(.15+.51*sc()),size*.39,.55*sc()-.275,autumn>.29?15:6,.77+.24*sc(),autumn)}
+      else litter(ground,flat,x,z,r,f,sc());
+    }
+  });
+  for(let v=0;v<4;v++)add(`cover_moss_${v}`,(wood,green,ground)=>{
+    // velvet: 252 clusters of 3 cushions per 256 m2 -> ~4 clusters per 4 m2
+    const vel=W.randomSeed(W.hash(v,3,6309));
+    for(let i=0;i<4;i++){const cx=vel()*P,cz=vel()*P,size=.087+.273*vel()**1.4,light=.91+.24*vel();
+      for(let j=0;j<3;j++){const x=cx+size*(vel()-.5)*2,z=cz+size*(vel()-.5)*2,radius=size*(.57+.56*vel());
+        cushion(ground,flat,snowLine,x,z,radius,6.28*vel(),light);
+        if(j===0)for(let n=0;n<9;n++){const a=n*2.39+cx,u=x+radius*.53*cos(a),w=z+radius*.53*sin(a),base=Math.min(.072,radius*.235)*.62,height=.019+.041*Math.abs(sin(a*5)),k=green.next,normal=V(.25*cos(a),.84,.25*sin(a));
+          for(const side of [-1,1])green.add(V(u+.006*side*sin(a),base,w-.006*side*cos(a)),normal,0,0,11,.81,.39);
+          green.add(V(u+.025*cos(a),base+height,w+.025*sin(a)),normal,0,1,11,1.28,.78);green.idx.push(k,k+1,k+2)}}}
+  });
+  for(let v=0;v<2;v++)add(`cover_bilberry_${v}`,(wood,green)=>{
+    const sh=W.randomSeed(W.hash(v,4,249)),shade=sh()**2;
+    for(let s=0;s<3;s++){const u=P/2+sh()-.5,w=P/2+sh()-.5;bilberry(wood,green,V(u,-.024,w),sh,.15+.31*sh(),shade)}
+  });
+  for(let v=0;v<2;v++)add(`cover_sapling_${v}`,(wood,green)=>{
+    const rng=W.randomSeed(W.hash(v,5,909)),h=(.137+.384*rng()**2)*(.75+.58*rng())*1.4,species=v?5:4,tint=.78+.37*rng(),a=V(P/2,-.024,P/2);
+    for(let j=0;j<9;j++)spray(green,a,j*2.4,h*2,h*(.6+rng()),h*(1.22+rng()*2.2),h*.2,.36*rng(),species,tint);
+  });
+}
 fs.writeFileSync(OUT,JSON.stringify(out));
-console.log(Object.entries(out).map(([k,v])=>k+':'+(v.wood.pos.length/3)+'/'+((v.foliage?.pos.length||0)/3)).join(' '));
+console.log(Object.entries(out).map(([k,v])=>k+':'+(v.wood.pos.length/3)+'/'+((v.foliage?.pos.length||0)/3)+'/'+((v.ground?.pos.length||0)/3)).join(' '));

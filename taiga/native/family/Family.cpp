@@ -1049,12 +1049,7 @@ public:
         (c.param == 0 ? k->swat : c.param == 1 ? k->interact : k->call) = true;
     }
 
-    // kHookSpeed: the bear stands still through a gesture (main.js: no stick input while p.signal).
-    uint32_t hooks() const override { return kHookSpeed; }
-    void unitSpeed(GameCore&, Simulation& sim, const NativeState&, Entity e, Real&, Real& mul) const override {
-        const auto* g = sim.world().tryGetConst<taiga::family::GestureComponent>(e);
-        if (g && g->gesture) mul = Real{};
-    }
+    // The bear stands still through it: BearHold.gesture holds taiga_core's controller (the engine Speed of the bear is x0).
 
     // Presentation for scripts/view/taiga.lua: the bear's gesture, the wolves' wind-up / leap / stagger, the cubs' climb.
     Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) const override {

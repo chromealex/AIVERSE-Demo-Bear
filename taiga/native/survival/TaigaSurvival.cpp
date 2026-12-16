@@ -18,6 +18,7 @@
 #include "../core/TaigaWorld.h"
 #include "engine/game/ColliderShape.h"
 #include "engine/game/Components.h"
+#include "engine/game/GridFields.h"
 #include "engine/game/DirectControl.h"
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
@@ -95,12 +96,8 @@ public:
         sim.world().setResource<Year>();
     }
 
-    uint32_t hooks() const override { return kHookSpeed; }
-    // world.js: wading through a flooded bank slows the bear to 46 %; hibernation holds it still.
-    void unitSpeed(GameCore&, Simulation& sim, const NativeState&, Entity e, Real&, Real& mul) const override {
-        if (const auto* t = sim.world().tryGet<Trail>(e); t && t->wading) mul = mul * Real::fromRatio(46, 100);
-        if (const auto* h = sim.world().tryGet<Hibernation>(e); h && h->sleepTicks > 0) mul = Real{};
-    }
+    // world.js: wading slows the bear and hibernation holds it; taiga_core moves the bear itself (its engine Speed is x0
+    // through a SpeedModifier), so these reach the controller as its own water footing and as BearHold.
 
     static bool loaded(GameCore& game, const char* id) {
         for (const auto& m : game.native().ids()) if (m == id) return true;
@@ -458,10 +455,10 @@ private:
         coverBand(c, c.tick);
     }
     static void coverBand(Ctx& c, i64 band) {
-                GridFields* gf = c.game.gridFields();
+        const GridFieldsData* gf = gridFieldsData(c.sim.world());
         taiga::geo::World* terrain = taiga::terrain(c.sim);
         if (!gf || !terrain) return;
-        const int lineField = gf->find("snow_line"), edgeField = gf->find("ice_edge");
+        const int lineField = gridFieldFind(*gf, "snow_line"), edgeField = gridFieldFind(*gf, "ice_edge");
         if (lineField < 0 && edgeField < 0) return;
         const auto& grid = c.game.state(c.sim).grid;
         const int W = grid.w, H = grid.h;
@@ -499,7 +496,7 @@ private:
                     const double bed = geo::elevation(x, z), d = geo::bankDistance(x, z);
                     if (bed > geo::kIceTop || d > .68) continue;
                     const double edge = geo::freezePoint(x, z, d, std::abs(geo::channel(x, z)));
-                    gf->write(c.sim, edgeField, cx, cz, 0, int32_t(std::clamp(std::lround(edge / 1.27 * 1000.0), 1L, 1000L)), 0);
+                    gridFieldWrite(c.sim, c.game, edgeField, cx, cz, 0, int32_t(std::clamp(std::lround(edge / 1.27 * 1000.0), 1L, 1000L)), 0);
                     continue;
                 }
                 if (lineField < 0) continue;
@@ -511,7 +508,7 @@ private:
                 const double land = y >= .72 ? 1 : std::max(geo::smooth(0, .92, geo::bankDistance(x, z)), geo::smooth(.515, .72, y));
                 if (land <= .02) continue;
                 line += (1 - land) * .95;   // a thin bank snows later (amount x land in JS)
-                gf->write(c.sim, lineField, cx, cz, 0, int32_t(std::clamp(std::lround(line * 1000.0), 1L, 1000L)), 0);
+                gridFieldWrite(c.sim, c.game, lineField, cx, cz, 0, int32_t(std::clamp(std::lround(line * 1000.0), 1L, 1000L)), 0);
             }
     }
 
