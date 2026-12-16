@@ -179,6 +179,28 @@ def simple(name, parts, materials):
 FUR = {"Fur": mat((0.30, 0.19, 0.11), 0.95), "Muzzle": mat((0.52, 0.38, 0.25), 0.9), "Nose": mat((0.05, 0.04, 0.04), 0.4)}
 
 
+# Pose clips (rx > 0 lowers the nose / swings a leg back; ry > 0 turns towards model +x).
+front, back = ("LegFL", "LegFR"), ("LegBL", "LegBR")
+BEAR_POSES = {
+    "Bite": {"Head": {"rx": 38, "t": [0, -0.12, 0.08]}, "Body": {"rx": 5}},            # muzzle down to the catch
+    "JawOpen": {"Jaw": {"rx": 32}},
+    "Load": {"Body": {"t": [0, -0.1, -0.05]}, "Head": {"rx": 12}, **{l: {"rx": 8} for l in front}, **{l: {"rx": -10} for l in back}},
+    "Reach": {"Head": {"t": [0, -0.05, 0.1]}, "Body": {"rx": 4}, **{l: {"rx": -45} for l in front}},
+    "Brace": {"Body": {"t": [0, -0.05, 0]}, **{l: {"rx": -20} for l in front}},
+    "ShakeL": {"Head": {"rz": 22}}, "ShakeR": {"Head": {"rz": -22}},
+    "SwatUpL": {"LegFL": {"rx": -115, "rz": -15}, "Body": {"rz": 6}, "Head": {"ry": 10}},
+    "SwatUpR": {"LegFR": {"rx": -115, "rz": 15}, "Body": {"rz": -6}, "Head": {"ry": -10}},
+    "SwatHitL": {"LegFL": {"rx": -55, "rz": 25}, "Body": {"rz": -4}},
+    "SwatHitR": {"LegFR": {"rx": -55, "rz": -25}, "Body": {"rz": 4}},
+    "Roar": {"Head": {"rx": -32, "t": [0, 0.08, 0.04]}, "Body": {"t": [0, 0.04, 0]}},
+    "RearUp": {"Body": {"rx": -12, "t": [0, 0.1, 0]}, "Head": {"rx": -10}, **{l: {"rx": -60} for l in front}},
+    "ScratchL": {"LegFL": {"rx": -40}}, "ScratchR": {"LegFR": {"rx": -40}},
+    "NoseDown": {"Head": {"rx": 28, "t": [0, -0.08, 0.02]}},
+    "LookPos": {"Head": {"ry": 33}}, "LookNeg": {"Head": {"ry": -33}},
+    "Climb": {**{l: {"rx": -70} for l in front}, **{l: {"rx": -20} for l in back}, "Head": {"rx": 25}},
+}
+
+
 def bear():
     """Brown bear, about 1.15 m at the shoulder and 2 m long, facing +z. Nodes: Body, Head, Leg* (pivots at the hips)."""
     g = Gltf()
@@ -200,27 +222,7 @@ def bear():
         g.node({"name": name, "translation": [x, 0.78, z], "mesh": g.mesh(name, [
             (frustum((0, -0.74, 0), 0.15, 0.18, 0.74, 10), "Fur"),
             (ellipsoid((0, -0.74, 0.06), (0.15, 0.07, 0.2)), "Muzzle")], FUR)}, root)
-    # Pose clips (rx > 0 lowers the nose / swings a leg back; ry > 0 turns towards model +x).
-    front, back = ("LegFL", "LegFR"), ("LegBL", "LegBR")
-    poses = {
-        "Bite": {"Head": {"rx": 38, "t": [0, -0.12, 0.08]}, "Body": {"rx": 5}},            # muzzle down to the catch
-        "JawOpen": {"Jaw": {"rx": 32}},
-        "Load": {"Body": {"t": [0, -0.1, -0.05]}, "Head": {"rx": 12}, **{l: {"rx": 8} for l in front}, **{l: {"rx": -10} for l in back}},
-        "Reach": {"Head": {"t": [0, -0.05, 0.1]}, "Body": {"rx": 4}, **{l: {"rx": -45} for l in front}},
-        "Brace": {"Body": {"t": [0, -0.05, 0]}, **{l: {"rx": -20} for l in front}},
-        "ShakeL": {"Head": {"rz": 22}}, "ShakeR": {"Head": {"rz": -22}},
-        "SwatUpL": {"LegFL": {"rx": -115, "rz": -15}, "Body": {"rz": 6}, "Head": {"ry": 10}},
-        "SwatUpR": {"LegFR": {"rx": -115, "rz": 15}, "Body": {"rz": -6}, "Head": {"ry": -10}},
-        "SwatHitL": {"LegFL": {"rx": -55, "rz": 25}, "Body": {"rz": -4}},
-        "SwatHitR": {"LegFR": {"rx": -55, "rz": -25}, "Body": {"rz": 4}},
-        "Roar": {"Head": {"rx": -32, "t": [0, 0.08, 0.04]}, "Body": {"t": [0, 0.04, 0]}},
-        "RearUp": {"Body": {"rx": -12, "t": [0, 0.1, 0]}, "Head": {"rx": -10}, **{l: {"rx": -60} for l in front}},
-        "ScratchL": {"LegFL": {"rx": -40}}, "ScratchR": {"LegFR": {"rx": -40}},
-        "NoseDown": {"Head": {"rx": 28, "t": [0, -0.08, 0.02]}},
-        "LookPos": {"Head": {"ry": 33}}, "LookNeg": {"Head": {"ry": -33}},
-        "Climb": {**{l: {"rx": -70} for l in front}, **{l: {"rx": -20} for l in back}, "Head": {"rx": 25}},
-    }
-    g.poses(poses)
+    g.poses(BEAR_POSES)
     g.write(os.path.join(OUT, "bear.glb"))
 
 
@@ -356,7 +358,8 @@ def stump():   # a thin trunk broken at world.js splitHeight (0.70 m)
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    bear()
+    # bear.glb comes from the bake of the three.js bear (tools/aiverse/bake/bake.sh, write_bear.py); bear() is the
+    # primitive stand-in it replaced
     pine("pine_young", 7, 0.14, 4)
     pine("pine", 14, 0.24, 6)
     pine("pine_tall", 22, 0.36, 8)

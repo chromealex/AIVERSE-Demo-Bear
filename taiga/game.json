@@ -19,7 +19,9 @@
   "orientation": "landscape",
   "lighting": {
     "time": 0.38,
-    "clouds": 0.35
+    "clouds": 0.35,
+    "day": {"sun": [1.0, 0.86, 0.62], "sky": [0.74, 0.78, 0.66], "ground": [0.42, 0.36, 0.27], "fog": [0.82, 0.72, 0.5]},
+    "fogDensity": 0.01
   },
   "playerColors": [
     null,
@@ -32,9 +34,22 @@
       {"id": "soil", "texture": "models/forest/textures/soil.jpg", "scale": 5.3, "tint": [1.09, 1.04, 0.92]},
       {"id": "riverbed", "texture": "models/forest/textures/riverbed.jpg", "scale": 1.45, "tint": [0.94, 0.94, 0.9]}
     ],
-    "cells": {"grass": "moss", "sand": "litter", "ramp": "soil", "rock": "soil", "blocked": "litter", "lakebed": "riverbed", "shallows": "riverbed", "dug": "soil"},
+    "cells": {"grass": {"layer": "moss", "color": [0.23, 0.235, 0.098]}, "sand": {"layer": "litter", "color": [0.257, 0.243, 0.069]}, "ramp": {"layer": "soil", "color": [0.466, 0.339, 0.231]}, "rock": {"layer": "soil", "color": [0.466, 0.339, 0.231]}, "blocked": {"layer": "litter", "color": [0.257, 0.243, 0.069]}, "lakebed": {"layer": "riverbed", "color": [0.332, 0.284, 0.222]}, "shallows": {"layer": "riverbed", "color": [0.332, 0.284, 0.222]}, "dug": {"layer": "soil", "color": [0.466, 0.339, 0.231]}},
     "cliff": {"texture": "models/forest/textures/stone.jpg", "scale": 3.6, "tint": [0.79, 0.81, 0.82], "slope": [0.45, 0.8]},
     "splatStrength": 1,
+    "groundCover": {
+      "radius": 30, "chunk": 8, "seed": 909,
+      "kinds": [
+        {"id": "floor", "model": ["models/forest/cover_floor_0.glb", "models/forest/cover_floor_1.glb", "models/forest/cover_floor_2.glb", "models/forest/cover_floor_3.glb"],
+         "perCell": {"moss": 0.25, "litter": 0.25, "soil": 0.05}, "maxSlope": 0.9, "sink": 0.01},
+        {"id": "moss", "model": ["models/forest/cover_moss_0.glb", "models/forest/cover_moss_1.glb", "models/forest/cover_moss_2.glb", "models/forest/cover_moss_3.glb"],
+         "perCell": {"moss": 0.25, "litter": 0.08}, "maxSlope": 0.6, "sink": 0.02},
+        {"id": "bilberry", "model": ["models/forest/cover_bilberry_0.glb", "models/forest/cover_bilberry_1.glb"],
+         "perCell": {"moss": 0.02, "litter": 0.03}, "scale": [0.85, 1.2], "maxSlope": 0.8},
+        {"id": "sapling", "model": ["models/forest/cover_sapling_0.glb", "models/forest/cover_sapling_1.glb"],
+         "perCell": {"moss": 0.01, "litter": 0.015}, "scale": [0.8, 1.3], "maxSlope": 0.8}
+      ]
+    },
     "water": {
       "mode": "bodies",
       "color": [

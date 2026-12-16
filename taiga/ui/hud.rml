@@ -3,6 +3,15 @@
     <title>hud</title>
     <link type="text/rcss" href="theme.rcss"/>
     <link type="text/rcss" href="skin.rcss"/>
+    <style>
+        /* docs/style.css footer .controls: round glass buttons at the bottom right instead of the strategy top bar */
+        #topwrap { position:absolute; top:auto; left:auto; right:48dp; bottom:30dp; text-align:right; }
+        #topbar { display:block; padding:0; background-color:transparent; border-width:0; decorator:none; }
+        #topbar button.round { display:inline-block; width:46dp; height:46dp; margin-left:12dp; padding:0; border-radius:23dp;
+                               background-color:#101912a6; border:1dp #ffe9bc55; decorator:none; }
+        #topbar button.round:hover { background-color:#fff1cf30; }
+        #topbar button.round img { width:24dp; height:24dp; margin:11dp; }
+    </style>
 </head>
 <!-- Data model "game" (apps/client/ClientUi.cpp):
      top[] {text, sub, style, warn}, topActions[], clock, notices[], minimapStyle,
@@ -22,8 +31,8 @@
 <div data-if="screen == 'playing' || screen == 'paused' || screen == 'over'">
     <div id="topwrap">
         <div id="topbar" class="panel">
-            <button class="small" data-if="hasMessageLog" data-event-click="message_log()">{{ 'hud.messages' | tr(lang) }}</button>
-            <button class="small" data-event-click="pause()">{{ 'hud.menu' | tr(lang) }}</button>
+            <button class="round" data-if="hasMessageLog" data-event-click="message_log()" aria-label="{{ 'hud.messages' | tr(lang) }}"><img src="icons/menu.png"/></button>
+            <button class="round" data-event-click="pause()" aria-label="{{ 'hud.menu' | tr(lang) }}"><img src="icons/pause.png"/></button>
         </div>
     </div>
 

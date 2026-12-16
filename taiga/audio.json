@@ -1,0 +1,321 @@
+{
+ "scripted": true,
+ "volume": {
+  "master": 1,
+  "sfx": 1,
+  "ambient": 1
+ },
+ "sounds": {
+  "soft_500": {
+   "files": [
+    "sounds/soft_500_0.wav",
+    "sounds/soft_500_1.wav",
+    "sounds/soft_500_2.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "splash_4500": {
+   "files": [
+    "sounds/splash_4500_0.wav",
+    "sounds/splash_4500_1.wav",
+    "sounds/splash_4500_2.wav",
+    "sounds/splash_4500_3.wav",
+    "sounds/splash_4500_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "wood_2050": {
+   "files": [
+    "sounds/wood_2050_0.wav",
+    "sounds/wood_2050_1.wav",
+    "sounds/wood_2050_2.wav",
+    "sounds/wood_2050_3.wav",
+    "sounds/wood_2050_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "snow_5050": {
+   "files": [
+    "sounds/snow_5050_0.wav",
+    "sounds/snow_5050_1.wav",
+    "sounds/snow_5050_2.wav",
+    "sounds/snow_5050_3.wav",
+    "sounds/snow_5050_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "grass_4200": {
+   "files": [
+    "sounds/grass_4200_0.wav",
+    "sounds/grass_4200_1.wav",
+    "sounds/grass_4200_2.wav",
+    "sounds/grass_4200_3.wav",
+    "sounds/grass_4200_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "grass_3400": {
+   "files": [
+    "sounds/grass_3400_0.wav",
+    "sounds/grass_3400_1.wav",
+    "sounds/grass_3400_2.wav",
+    "sounds/grass_3400_3.wav",
+    "sounds/grass_3400_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "soft_940": {
+   "files": [
+    "sounds/soft_940_0.wav",
+    "sounds/soft_940_1.wav",
+    "sounds/soft_940_2.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "hit_1450": {
+   "files": [
+    "sounds/hit_1450_0.wav",
+    "sounds/hit_1450_1.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "hit": {
+   "files": [
+    "sounds/hit_0.wav",
+    "sounds/hit_1.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "wood": {
+   "files": [
+    "sounds/wood_0.wav",
+    "sounds/wood_1.wav",
+    "sounds/wood_2.wav",
+    "sounds/wood_3.wav",
+    "sounds/wood_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "soft_780": {
+   "files": [
+    "sounds/soft_780_0.wav",
+    "sounds/soft_780_1.wav",
+    "sounds/soft_780_2.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "splash": {
+   "files": [
+    "sounds/splash_0.wav",
+    "sounds/splash_1.wav",
+    "sounds/splash_2.wav",
+    "sounds/splash_3.wav",
+    "sounds/splash_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "soft": {
+   "files": [
+    "sounds/soft_0.wav",
+    "sounds/soft_1.wav",
+    "sounds/soft_2.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "grass": {
+   "files": [
+    "sounds/grass_0.wav",
+    "sounds/grass_1.wav",
+    "sounds/grass_2.wav",
+    "sounds/grass_3.wav",
+    "sounds/grass_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "mud_3100": {
+   "files": [
+    "sounds/mud_3100_0.wav",
+    "sounds/mud_3100_1.wav",
+    "sounds/mud_3100_2.wav",
+    "sounds/mud_3100_3.wav",
+    "sounds/mud_3100_4.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "hit_3100": {
+   "files": [
+    "sounds/hit_3100_0.wav",
+    "sounds/hit_3100_1.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "falling": {
+   "files": [
+    "sounds/falling_0.wav",
+    "sounds/falling_1.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "breaking": {
+   "files": [
+    "sounds/breaking_0.wav",
+    "sounds/breaking_1.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "soft_540": {
+   "files": [
+    "sounds/soft_540_0.wav",
+    "sounds/soft_540_1.wav",
+    "sounds/soft_540_2.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "breaking_3900": {
+   "files": [
+    "sounds/breaking_3900_0.wav",
+    "sounds/breaking_3900_1.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "growl_2550": {
+   "files": [
+    "sounds/growl_2550_0.wav",
+    "sounds/growl_2550_1.wav"
+   ],
+   "pitch": [
+    0.94,
+    1.06
+   ],
+   "spatial": false,
+   "maxInstances": 6
+  },
+  "wind": {
+   "file": "sounds/wind.wav",
+   "bus": "ambient",
+   "loop": true,
+   "spatial": false,
+   "maxInstances": 1
+  },
+  "river": {
+   "file": "sounds/river.wav",
+   "bus": "ambient",
+   "loop": true,
+   "spatial": false,
+   "maxInstances": 1
+  },
+  "bird": {
+   "files": [
+    "sounds/bird_0.wav",
+    "sounds/bird_1.wav",
+    "sounds/bird_2.wav",
+    "sounds/bird_3.wav",
+    "sounds/bird_4.wav",
+    "sounds/bird_5.wav"
+   ],
+   "bus": "ambient",
+   "spatial": false,
+   "maxInstances": 2
+  }
+ }
+}

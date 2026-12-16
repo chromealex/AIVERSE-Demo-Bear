@@ -1,6 +1,6 @@
 // taiga_core: stage 1 of the AIVERSE port. Spawns the forest as entities, moves the bear exactly like the three.js game
 // (the port of player() of tools/aiverse/reference/world.js in taiga::BearMotion on the bear entity) and keeps the terrain resource.
-//   - DirectControl keeps reading the stick (InputFlow); its own hero movement is switched off (kHookSpeed x0). The
+//   - DirectControl keeps reading the stick (InputFlow); its own hero movement is switched off (SpeedModifier x0). The
 //     stick is turned back into the original controls: forward / turn (tank steering), Shift = run.
 //   - Each sim tick runs the original controller at 60 frames per second (step(1/60) = 2 substeps of 1/120).
 //   - The bear's Transform / Unit::facing / AuthoredPose (height, tilt) are written from the controller every tick;
@@ -63,8 +63,6 @@ taiga::bear::Input controls(const direct_control::Input& in, double stickYaw, do
 
 class TaigaCore final : public NativeModule {
 public:
-    uint32_t hooks() const override { return kHookSpeed; }
-
     void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
         const std::string bear = config.getStr("bear", "bear");
         if (game.rules().findType(bear) < 0) throw std::runtime_error("native module 'taiga_core': unknown bear type '" + bear + "'");
@@ -89,6 +87,12 @@ public:
             sim.registerPersistentResource<taiga::WorldFrost>("taiga.world_frost", 1);
         }
         if (!sim.world().resource<taiga::WorldFrost>()) sim.world().setResource<taiga::WorldFrost>(taiga::WorldFrost{});
+        // DirectControl's own hero movement is off: the bear's engine Speed is x0 (taiga_core moves it). Written in
+        // setup it applies from the first tick.
+        for (Entity e : game.unitsOf(sim, 1, int(state.values.at("bearType")))) holdEngineSpeed(sim, e);
+    }
+    static void holdEngineSpeed(Simulation& sim, Entity e) {
+        if (!sim.world().has<SpeedModifier>(e)) sim.world().add<SpeedModifier>(e, SpeedModifier{Real{}, Real{}});
     }
 
     static uint64_t bits(double v) { return std::bit_cast<uint64_t>(v); }
@@ -249,8 +253,34 @@ public:
         }
     };
 
-    void unitSpeed(GameCore&, Simulation&, const NativeState& state, Entity e, Real&, Real& mul) const override {
-        if (e == Entity::fromPacked(uint64_t(state.values.at(taiga::kStateBear)))) mul = Real{};   // taiga_core moves it
+
+    // Foley for the view (scripts/view/sound.lua, the port of actions.js / main.js): the controller's event counters and
+    // footing. Presentation only.
+    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+        if (viewer != 1) return Json();
+        const Entity bear = taiga::findBear(game, sim);
+        const auto* m = bear != kNullEntity ? sim.world().tryGetConst<taiga::BearMotion>(bear) : nullptr;
+        if (!m) return Json();
+        const taiga::bear::Pose& p = m->ctl.p;
+        Json out = Json::object();
+        out.set("landings", Json::number(int64_t(p.landings)));
+        out.set("snaps", Json::number(int64_t(p.snaps)));
+        out.set("crashes", Json::number(int64_t(p.crashes)));
+        out.set("hits", Json::number(int64_t(p.hitCount)));
+        out.set("rock", Json::fromBool(p.kind == taiga::geo::Kind::Rock || p.kind == taiga::geo::Kind::Cliff));
+        out.set("swim", Json::fromBool(p.swimming > 0));
+        out.set("climb", Json::number(int64_t(taiga::climbKind(p))));
+        // main.js / actions.js footing: river bank distance (river loudness), ice, wet (paw under the water line), snow
+        const double bank = taiga::geo::bankDistance(p.x, p.z);
+        out.set("bank", Json::number(int64_t(std::lround(std::min(bank, 99.0) * 100))));
+        if (const auto* h = sim.world().resourceConst<taiga::TerrainHandle>(); h && h->t) {
+            taiga::geo::World& w = h->t->world;
+            const double ice = w.ice(p.x, p.z), y = w.ground(p.x, p.z);
+            out.set("ice", Json::number(int64_t(std::lround(ice * 100))));
+            out.set("wet", Json::fromBool(ice <= .65 && y < w.level(p.x, p.z) && bank < 3.4));
+            out.set("snowy", Json::fromBool(ice <= .65 && w.footing(p.x, p.z) > y + .002));
+        }
+        return out;
     }
 
     void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
@@ -276,6 +306,7 @@ public:
             v[taiga::kStateBear] = int64_t(bear.packed());
         }
         if (bear == kNullEntity) return;
+        holdEngineSpeed(sim, bear);
         auto* t = sim.world().tryGet<Transform>(bear);
         auto* unit = sim.world().tryGet<Unit>(bear);
         if (!t || !unit) return;

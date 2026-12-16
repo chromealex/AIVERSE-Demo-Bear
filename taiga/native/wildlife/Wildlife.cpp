@@ -348,12 +348,7 @@ public:
         scatter(sim, res, Slots(sim));
     }
 
-    // kHookSpeed: the bear stands still through the whole catch (main.js zeroes the stick while p.hunt).
-    uint32_t hooks() const override { return kHookSpeed; }
-    void unitSpeed(GameCore&, Simulation& sim, const NativeState&, Entity e, Real&, Real& mul) const override {
-        const auto* k = sim.world().tryGetConst<CatchComponent>(e);
-        if (k && k->hunt) mul = Real{};
-    }
+    // The bear stands still through it: BearHold.hunting holds taiga_core's controller (the engine Speed of the bear is x0).
 
     // Presentation for scripts/view/taiga.lua: the catch in progress and where the bear looks.
     Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) const override {
@@ -365,6 +360,7 @@ public:
         out.set("bear", Json::string(std::to_string(bear.packed())));   // handle 0 is a valid entity
         out.set("focus", real(k->focus));
         out.set("look", real(k->look));
+        if (const auto* h = sim.world().tryGetConst<taiga::stage3::Hunter>(bear)) out.set("game", Json::number(int64_t(h->game)));   // HUD tally
         if (const int id = int(k->hunt)) {
             Slots slots(sim);
             const Entity prey = id == kFish ? Entity::fromPacked(uint64_t(k->fishE)) : (id < kSlotsN ? slots.e[id] : kNullEntity);
@@ -416,7 +412,7 @@ private:
 
     // wildlife.js catchAt() + advanceHunt() + huntPose(): grab inside the front cone, pull the prey to the paw on the
     // grab curve, turn it across the muzzle, feed at 0.48 s; the view (viewSnapshot) rolls it over and fades it out.
-    // The bear stands still for the whole catch (main.js: no stick input while p.hunt), see unitSpeed().
+    // The bear stands still for the whole catch (main.js: no stick input while p.hunt), BearHold.hunting.
     static void hunt(GameCore& game, Simulation& sim, NativeState&, const taiga::MapGround& ground, const Bear& bear,
                      Fixed now, Fixed dt, bool started, bool scarce, Wild& res) {
         auto& v = catchOf(sim, bear.e);

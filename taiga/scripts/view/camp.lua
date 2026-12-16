@@ -263,6 +263,7 @@ local function openBook(on)
     end
 end
 ui.on("book_close", function() openBook(false) end)
+ui.on("book_open", function() openBook(true) end)
 -- succession: the original asks with confirm(); here a confirm panel in the book, then the rules command "heir"
 local heirAsk = nil
 ui.on("heir_pick", function(a) heirAsk = a[1]; ui.set("heir_ask", true) end)
