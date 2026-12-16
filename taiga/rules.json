@@ -210,17 +210,17 @@
                "view": {"model": "models/den.glb", "height": 1.0, "fit": false, "procedural": []}},
 
     "pine_young": {"name": "Молодая ель", "invulnerable": true, "selectable": false, "health": {"max": 1},
-                   "view": {"model": "models/pine_young.glb", "height": 7, "fit": false, "procedural": []}},
+                   "view": {"model": ["models/forest/pine_young_0.glb", "models/forest/pine_young_1.glb", "models/forest/pine_young_2.glb", "models/forest/pine_young_3.glb"], "scale": 1, "fit": false, "center": false, "procedural": []}},
     "pine":       {"name": "Ель", "invulnerable": true, "selectable": false, "health": {"max": 1},
-                   "view": {"model": "models/pine.glb", "height": 14, "fit": false, "procedural": []}},
+                   "view": {"model": ["models/forest/pine_0.glb", "models/forest/pine_1.glb", "models/forest/pine_2.glb", "models/forest/pine_3.glb"], "scale": 1, "fit": false, "center": false, "procedural": []}},
     "pine_tall":  {"name": "Старая ель", "invulnerable": true, "selectable": false, "health": {"max": 1},
-                   "view": {"model": "models/pine_tall.glb", "height": 22, "fit": false, "procedural": []}},
+                   "view": {"model": ["models/forest/pine_tall_0.glb", "models/forest/pine_tall_1.glb", "models/forest/pine_tall_2.glb", "models/forest/pine_tall_3.glb"], "scale": 1, "fit": false, "center": false, "procedural": []}},
     "birch":      {"name": "Берёза", "invulnerable": true, "selectable": false, "health": {"max": 1},
-                   "view": {"model": "models/birch.glb", "height": 13, "fit": false, "procedural": []}},
+                   "view": {"model": ["models/forest/birch_0.glb", "models/forest/birch_1.glb", "models/forest/birch_2.glb", "models/forest/birch_3.glb"], "scale": 1, "fit": false, "center": false, "procedural": []}},
     "rock":       {"name": "Камень", "invulnerable": true, "selectable": false, "health": {"max": 1},
-                   "view": {"model": "models/rock.glb", "height": 0.6, "fit": false, "procedural": []}},
+                   "view": {"model": ["models/forest/rock_0.glb", "models/forest/rock_1.glb", "models/forest/rock_2.glb", "models/forest/rock_3.glb"], "scale": 1, "fit": false, "center": false, "procedural": []}},
     "boulder":    {"name": "Валун", "invulnerable": true, "selectable": false, "health": {"max": 1},
-                   "view": {"model": "models/boulder.glb", "height": 1.6, "fit": false, "procedural": []}},
+                   "view": {"model": ["models/forest/boulder_0.glb", "models/forest/boulder_1.glb", "models/forest/boulder_2.glb", "models/forest/boulder_3.glb"], "scale": 1, "fit": false, "center": false, "procedural": []}},
     "wall":   {"name": "Заслон", "selectable": false, "health": {"max": 1},
                "view": {"model": "models/wall.glb", "height": 1.06, "fit": false, "procedural": []}},
     "roof":   {"name": "Навес", "selectable": false, "health": {"max": 1},
@@ -243,7 +243,7 @@
                         "view": {"model": "models/supply_grass.glb", "height": 0.55, "fit": false, "procedural": []}},
 
     "log":        {"name": "Бревно", "invulnerable": true, "selectable": false, "health": {"max": 1},
-                   "view": {"model": "models/log.glb", "scale": 1, "fit": false, "center": false, "procedural": []}},
+                   "view": {"model": ["models/forest/log_0.glb", "models/forest/log_1.glb"], "scale": 1, "fit": false, "center": false, "procedural": []}},
     "stump":      {"name": "Пень", "invulnerable": true, "selectable": false, "health": {"max": 1},
                    "view": {"model": "models/stump.glb", "height": 0.7, "fit": false, "procedural": []}}
   }

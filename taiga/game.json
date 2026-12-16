@@ -26,6 +26,15 @@
     "#6b4a2e"
   ],
   "terrain": {
+    "layers": [
+      {"id": "moss", "texture": "models/forest/textures/moss.jpg", "scale": 6.45, "tint": [0.89, 1.0, 0.86], "stochastic": true},
+      {"id": "litter", "texture": "models/forest/textures/carpet.jpg", "scale": 1.6, "tint": [0.95, 0.94, 0.8], "stochastic": true},
+      {"id": "soil", "texture": "models/forest/textures/soil.jpg", "scale": 5.3, "tint": [1.09, 1.04, 0.92]},
+      {"id": "riverbed", "texture": "models/forest/textures/riverbed.jpg", "scale": 1.45, "tint": [0.94, 0.94, 0.9]}
+    ],
+    "cells": {"grass": "moss", "sand": "litter", "ramp": "soil", "rock": "soil", "blocked": "litter", "lakebed": "riverbed", "shallows": "riverbed", "dug": "soil"},
+    "cliff": {"texture": "models/forest/textures/stone.jpg", "scale": 3.6, "tint": [0.79, 0.81, 0.82], "slope": [0.45, 0.8]},
+    "splatStrength": 1,
     "water": {
       "mode": "bodies",
       "color": [
