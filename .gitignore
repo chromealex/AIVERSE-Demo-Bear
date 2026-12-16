@@ -3,3 +3,4 @@ node_modules/
 Taiga-Game.html
 tests/pair-fixture22.json
 build/
+__pycache__/
