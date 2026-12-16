@@ -122,8 +122,9 @@ def write(name, groups):
         attrs = {'POSITION': add(pr['pos'], 'f', 3, 34962, 'VEC3', True), 'NORMAL': add(pr['nrm'], 'f', 3, 34962, 'VEC3'),
                  'TEXCOORD_0': add(pr['uv'], 'f', 2, 34962, 'VEC2'), 'COLOR_0': add(pr['col'], 'f', 4, 34962, 'VEC4')}
         meshes_prims.append({'attributes': attrs, 'indices': add(pr['idx'], 'I', 1, 34963, 'SCALAR'), 'material': len(materials) - 1})
+    # one node name for every variant and LOD of a type: the engine retargets LOD models to models[0] by node name
     gl = {'asset': {'version': '2.0', 'generator': 'AIVERSE-Demo-Bear bake of forest.js (4f903fe)'}, 'scene': 0, 'scenes': [{'nodes': [0]}],
-          'nodes': [{'name': name, 'mesh': 0}], 'meshes': [{'primitives': meshes_prims}], 'materials': materials,
+          'nodes': [{'name': 'Model', 'mesh': 0}], 'meshes': [{'primitives': meshes_prims}], 'materials': materials,
           'buffers': [{'byteLength': len(bin_)}], 'bufferViews': views, 'accessors': accs}
     if images: gl['images'] = images; gl['textures'] = textures; gl['samplers'] = [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497}]
     js = json.dumps(gl, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
