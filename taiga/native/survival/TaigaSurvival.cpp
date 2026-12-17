@@ -76,9 +76,9 @@ bool registered(const Simulation& sim, const char* id) {
 template <class T> void component(Simulation& sim, const char* id) { if (!registered(sim, id)) sim.registerPersistentComponent<T>(id, 1); }
 template <class T> void resource(Simulation& sim, const char* id) { if (!registered(sim, id)) sim.registerPersistentResource<T>(id, 1); }
 
-class TaigaSurvival final : public NativeModule {
+struct TaigaSurvival {
 public:
-    void setup(GameCore& game, Simulation& sim, NativeState&, const Json& config) const override {
+    static void setup(GameCore& game, Simulation& sim, NativeState&, const Json& config) {
         const std::string bear = config.getStr("bear", "bear");
         if (game.rules().findType(bear) < 0) throw std::runtime_error("native module 'taiga_survival': unknown bear type '" + bear + "'");
         for (const char* t : {"salmon", "den"})
@@ -109,7 +109,7 @@ public:
 
     // "build_den" (stage 4's plan chose the den: construction.js sim.dig -> input.build) and "den" (scripts): the same
     // request as B. As in the JS the site is searched at the bear (seasons.js spot(world, p)); a point is ignored.
-    bool scriptCommand(GameCore&, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) const override {
+    static bool scriptCommand(GameCore&, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) {
         // the weather preview's slider (main.js winterScene slider.oninput: seek and stop) and play button
         // (replay.onclick: from the start again once at the end, then play / pause)
         if (def.id == "weather_seek" || def.id == "weather_play") {
@@ -136,7 +136,7 @@ public:
     // exists (seasons.js input.build). Before that B opens stage 4's plan (main.js openPlan; taiga_construction gets
     // the same key on its own command), which answers with build_den; without stage 4 it digs here. main.js routes
     // keys to the plan while it is open and ignores the bear's keys under the field book / camp overview: dropped.
-    void command(GameCore& game, Simulation& sim, NativeState&, const Command& cmd) const override {
+    static void command(GameCore& game, Simulation& sim, NativeState&, const Command& cmd) {
         if (cmd.param != 0) return;
         auto& w = sim.world();
         const Entity bear = taiga::findBear(game, sim);
@@ -151,7 +151,7 @@ public:
 
     // The HUD document (ui/hud/taiga.rml, scripts/view/hud.lua) reads the same display values the publish step
     // writes: {name: number} of every taiga_* HUD variable. Presentation only.
-    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+    static Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) {
         if (viewer != 1) return Json();
         Json out = Json::object();
         for (const auto& [name, value] : game.state(sim).trig.vars)
@@ -159,7 +159,7 @@ public:
         return out;
     }
 
-    void tick(GameCore& game, Simulation& sim, NativeState&) const override {
+    static void tick(GameCore& game, Simulation& sim, NativeState&) {
         auto& w = sim.world();
         auto* year = w.resource<Year>();
         if (!year) return;
@@ -927,4 +927,4 @@ private:
 }  // namespace
 
 
-std::unique_ptr<aiverse::game::NativeModule> createTaigaSurvival() { return std::make_unique<TaigaSurvival>(); }
+std::unique_ptr<aiverse::game::NativeModule> createTaigaSurvival() { return aiverse::game::NativeModule::bind<TaigaSurvival>(); }

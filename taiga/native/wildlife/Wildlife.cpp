@@ -159,9 +159,9 @@ mech::HerdConfig herdConfig(int tickRate) {
 
 struct Bear { Entity e = kNullEntity; V2 p{}; Fixed y{}, yaw{}; };
 
-class Wildlife final : public NativeModule {
+struct Wildlife {
 public:
-    void setup(GameCore& game, Simulation& sim, NativeState& st, const Json& config) const override {
+    static void setup(GameCore& game, Simulation& sim, NativeState& st, const Json& config) {
         for (const char* t : {"hare", "deer"})
             if (game.rules().findType(config.getStr(t, t)) < 0) throw std::runtime_error(std::string("native module 'taiga_wildlife': unknown type '") + t + "'");
         st.values["hareType"] = game.rules().findType(config.getStr("hare", "hare"));
@@ -186,7 +186,7 @@ public:
         world.add<HerdComponent>(world.create(), HerdComponent{herd.herds.at(kHerd), herd.seed});
     }
 
-    void tick(GameCore& game, Simulation& sim, NativeState& st) const override {
+    static void tick(GameCore& game, Simulation& sim, NativeState& st) {
         const int rate = int(sim.tickRate());
         const Fixed dt = Fixed::fromRatio(1, rate), now = Fixed::fromRatio(int64_t(sim.tick()), rate);
         Bear bear;
@@ -351,7 +351,7 @@ public:
     // The bear stands still through it: BearHold.hunting holds taiga_core's controller (the engine Speed of the bear is x0).
 
     // Presentation for scripts/view/taiga.lua: the catch in progress and where the bear looks.
-    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) const override {
+    static Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) {
         const Entity bear = taiga::findBear(game, sim);
         const auto* k = bear == kNullEntity ? nullptr : sim.world().tryGetConst<CatchComponent>(bear);
         Json out = Json::object();
@@ -659,4 +659,4 @@ private:
 };
 }  // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createTaigaWildlife() { return std::make_unique<Wildlife>(); }
+std::unique_ptr<aiverse::game::NativeModule> createTaigaWildlife() { return aiverse::game::NativeModule::bind<Wildlife>(); }

@@ -29,9 +29,9 @@ namespace m = taiga::m;
 // The module's command (rules.json) carries the game keys (game.json topDown.moduleActions): param = key.
 enum Key : int { kKeyLabor = 0, kKeyPlan = 1, kKeyTown = 2, kKeyBuild = 3 };
 
-class TaigaConstruction final : public NativeModule {
+struct TaigaConstruction {
 public:
-    void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
+    static void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) {
         for (const auto& t : b::types())
             if (game.rules().findType(t.id) < 0) throw std::runtime_error(std::string("native module 'taiga_construction': rules type '") + t.id + "' is missing");
         for (const char* t : b::kSupplyTypes)
@@ -47,13 +47,13 @@ public:
     }
 
     // G / V / M / B (game.json topDown.moduleActions → this module's command): kept on the bear for the tick
-    void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) const override {
+    static void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) {
         if (c.player != 1 || c.param < 0 || c.param > kKeyBuild) return;
         const Entity hero = taiga::findBear(game, sim);
         if (hero != kNullEntity) b::builder(sim, hero).keys |= 1u << c.param;
     }
 
-    bool scriptCommand(GameCore& game, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) const override {
+    static bool scriptCommand(GameCore& game, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) {
         if (cmd.player != 1) return false;
         const auto frame = taiga::site::Frame::of(game);
         const auto bear = bearPose(game, sim, frame);
@@ -130,7 +130,7 @@ public:
         return accepted;
     }
 
-    void tick(GameCore& game, Simulation& sim, NativeState&) const override {
+    static void tick(GameCore& game, Simulation& sim, NativeState&) {
         const auto frame = taiga::site::Frame::of(game);
         auto bear = bearPose(game, sim, frame);
         if (!bear) return;
@@ -271,7 +271,7 @@ public:
 
     // The HUD of construction.js (stock tray, hint and action, arrow, orders, planning panel) for the view script
     // scripts/view/camp.lua. Player 1 only: everything here is that player's own camp.
-    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+    static Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) {
         if (viewer != 1) return Json();
         const auto frame = taiga::site::Frame::of(game);
         const auto pose = bearPose(game, sim, frame);
@@ -613,4 +613,4 @@ private:
 };
 }  // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createTaigaConstruction() { return std::make_unique<TaigaConstruction>(); }
+std::unique_ptr<aiverse::game::NativeModule> createTaigaConstruction() { return aiverse::game::NativeModule::bind<TaigaConstruction>(); }

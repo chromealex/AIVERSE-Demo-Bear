@@ -906,9 +906,9 @@ Guide guide(Ctx& c) {
     return g;
 }
 
-class Family final : public NativeModule {
+struct Family {
 public:
-    void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
+    static void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) {
         for (const auto& [k, def] : {std::pair{"cub", "bear_cub"}, {"adult", "bear_adult"}, {"wolf", "wolf"}, {"bear", "bear"}}) {
             const std::string type = config.getStr(k, def);
             if (game.rules().findType(type) < 0) throw std::runtime_error("native module 'taiga_family': unknown type '" + type + "'");
@@ -936,7 +936,7 @@ public:
         state.values["baseZ"] = config.getInt("baseZ", 400);
     }
 
-    void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
+    static void tick(GameCore& game, Simulation& sim, NativeState& state) {
         Hero p;
         p.e = taiga::findBear(game, sim);
         auto* t = p.e == kNullEntity ? nullptr : sim.world().tryGet<Transform>(p.e);
@@ -1040,7 +1040,7 @@ public:
     }
 
     // The game's keys (game.json topDown.moduleActions -> this module's command): 0 swat E, 1 interact F, 2 call H.
-    void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) const override {
+    static void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) {
         if (c.player != 1 || c.param < 0 || c.param > 2) return;
         const Entity bear = taiga::findBear(game, sim);
         if (bear == kNullEntity) return;
@@ -1052,7 +1052,7 @@ public:
     // The bear stands still through it: BearHold.gesture holds taiga_core's controller (the engine Speed of the bear is x0).
 
     // Presentation for scripts/view/taiga.lua: the bear's gesture, the wolves' wind-up / leap / stagger, the cubs' climb.
-    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) const override {
+    static Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t) {
         const auto* store = sim.world().resourceConst<NativeStore>();
         const auto ids = game.native().ids();
         size_t index = 0;
@@ -1187,7 +1187,7 @@ public:
     }
 
     // Rules command "heir" (index 0 / 1): the grown cub becomes the hero (dynasty.js succeed).
-    bool scriptCommand(GameCore& game, Simulation& sim, NativeState& state, const ScriptCommandDef& def, const Command& cmd) const override {
+    static bool scriptCommand(GameCore& game, Simulation& sim, NativeState& state, const ScriptCommandDef& def, const Command& cmd) {
         if (def.id != "heir") return false;
         const Entity bearE = taiga::findBear(game, sim);
         Life l = taiga::family::gatherLife(sim, bearE);
@@ -1207,4 +1207,4 @@ public:
 };
 }  // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createTaigaFamily() { return std::make_unique<Family>(); }
+std::unique_ptr<aiverse::game::NativeModule> createTaigaFamily() { return aiverse::game::NativeModule::bind<Family>(); }
