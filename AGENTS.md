@@ -38,6 +38,9 @@ The game runs on the AIVERSE engine:
   (engine action buttons); `scripts/view/hud.lua` shows the contextual ones from `taiga_family`'s snapshot `touch`.
 - `scripts/view/tracks.lua`: paw prints on snow (tracks.js) from the bear's gait notifies and the animals' strides,
   drawn with `view.draw_ground` from `ui/tracks/prints.png` (`python3 tools/aiverse/make_tracks.py`).
+- Sky and winter look are engine data in `game.json`: `lighting.skyDome` (forest.js sky dome: fog horizon, zenith,
+  sun glow), `lighting.snowFog` (winter air) and `terrain.cover.models` (snow coat on trees, cover patches, logs and
+  rocks from the PHYSIS snowpack; animals keep their colour).
 - `native/`: one C++ native module per area, each in its own folder with its own `CMakeLists.txt`
   (`aiverse_native_module(...)`), registered by one `add_subdirectory` line in `native/CMakeLists.txt` and one entry
   in `rules.json` `nativeModules`. ECS first: game state is entities with engine components plus the game components
@@ -55,10 +58,10 @@ The game runs on the AIVERSE engine:
 
 - Location: `third_party/aiverse` (git submodule; `git submodule update --init --depth 1 third_party/aiverse`),
   or `AIVERSE_ROOT`.
-- Pinned revision: `aed6ede4` (branch of chromealex/AIVERSE#628: AIVERSE `main` + `terrain.groundCover` + `view.animation_notifies` + touch action buttons `view.control_button`). Move it to `main` once #628 is merged. Do not move it otherwise
+- Pinned revision: `15ca2dff` (branch of chromealex/AIVERSE#628: AIVERSE `main` + `terrain.groundCover` + `view.animation_notifies` + touch action buttons `view.control_button` + `lighting.skyDome` + `terrain.cover.models` snow coat). Move it to `main` once #628 is merged. Do not move it otherwise
   without being asked.
 - Before the first edit of a session, run
-  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev aed6ede4 --target web`
+  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev 15ca2dff --target web`
   and fix what it reports.
 
 ## Before writing code
