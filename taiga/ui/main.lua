@@ -12,3 +12,6 @@ function taiga_legacy_done()
     legacy = {status = "none"}
     plugins.call("taiga-legacy", "done", {}, function() end)
 end
+
+-- The weather preview's "В игру" (scripts/view/hud.lua, view.ui_call): the ordinary game, as the old page's link to ./
+function taiga_home() game.start(1) end

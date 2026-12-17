@@ -62,6 +62,12 @@ struct Trail {
 };
 inline void io(Archive& a, Trail& x) { a(x.lastX, x.lastZ, x.headX, x.headZ, x.moving, x.started, x.wading, x.fishNear, x.nearX, x.nearZ); }
 
+// The weather preview of the start screen (main.js winterScene, the old ?winter=1 page): a playable 30 s time lapse
+// from late autumn into winter at the pond, without survival. Map var taiga_preview = 1 (game.start initialVars) turns
+// it on; the HUD's slider and play button send weather_seek / weather_play. `at` counts ticks of the lapse.
+struct WeatherPreview { bool on = false, playing = true, placed = false; i64 at = 0; };
+inline void io(Archive& a, WeatherPreview& x) { a(x.on, x.playing, x.placed, x.at); }
+
 // On the bear: hibernation left (ticks).
 struct Hibernation { i64 sleepTicks = 0; };
 inline void io(Archive& a, Hibernation& x) { a(x.sleepTicks); }

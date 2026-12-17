@@ -1115,6 +1115,18 @@ public:
             gj.set("event", Json::string(l.nature.outlook ? kOutlookNames[l.nature.outlook] : ""));
             out.set("guide", gj);
 
+            // journal.js show(): which touch buttons the HUD offers (#interact, #swat, #familyCall); the view script
+            // shows them with view.control_button. Carrying (p.carry) has no counterpart here: stage 4's working covers it.
+            const auto* hold = sim.world().tryGetConst<taiga::BearHold>(p.e);
+            const bool occupied = (hold && (hold->hunting || hold->working || hold->signal || hold->busy)) || climbKind(c) != 0 ||
+                                  l.gesture != 0 || c.sleeping;
+            const bool act = !g.action.empty() && !occupied;
+            Json touch = Json::object();
+            touch.set("act", Json::fromBool(act));
+            touch.set("swat", Json::fromBool(act && !c.lost && (l.alert == 1 || l.alert == 3) && threat(c) != nullptr && !p.swim));
+            touch.set("call", Json::fromBool(!((adult(l) && !l.paired) || l.alert || c.lost || occupied)));
+            out.set("touch", touch);
+
             Json jr = Json::object();
             int64_t winters = l.winters, kills = l.kills, deeds = l.deeds;
             for (const auto& a : l.history) { winters += a.winters; kills += a.kills; deeds += a.deeds; }

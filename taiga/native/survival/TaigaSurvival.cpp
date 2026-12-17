@@ -16,6 +16,7 @@
 #include "../family/Components.h"
 #include "../journeys/Components.h"
 #include "../core/TaigaWorld.h"
+#include "../shared/TaigaHero.h"
 #include "engine/game/ColliderShape.h"
 #include "engine/game/Components.h"
 #include "engine/game/GridFields.h"
@@ -92,8 +93,10 @@ public:
         component<Salmon>(sim, "taiga.survival.salmon");
         component<mech::EcologyResourceNode>(sim, "survival_ecology.resource_node");
         resource<Year>(sim, "taiga.survival.year");
+        resource<WeatherPreview>(sim, "taiga.survival.weather_preview");
         registerColliderShape(sim);   // the den mound's collision shape
         sim.world().setResource<Year>();
+        sim.world().setResource<WeatherPreview>();
     }
 
     // world.js: wading slows the bear and hibernation holds it; taiga_core moves the bear itself (its engine Speed is x0
@@ -106,7 +109,24 @@ public:
 
     // "build_den" (stage 4's plan chose the den: construction.js sim.dig -> input.build) and "den" (scripts): the same
     // request as B. As in the JS the site is searched at the bear (seasons.js spot(world, p)); a point is ignored.
-    bool scriptCommand(GameCore&, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command&) const override {
+    bool scriptCommand(GameCore&, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) const override {
+        // the weather preview's slider (main.js winterScene slider.oninput: seek and stop) and play button
+        // (replay.onclick: from the start again once at the end, then play / pause)
+        if (def.id == "weather_seek" || def.id == "weather_play") {
+            auto* pv = sim.world().resource<WeatherPreview>();
+            if (!pv || !pv->on) return false;
+            const i64 length = lapseTicks(sim.tickRate());
+            if (def.id == "weather_seek") {
+                const int i = scriptArgIndex(def, "at");
+                const i64 at = i < 0 || size_t(i) >= cmd.args.size() ? 0 : cmd.args[size_t(i)];
+                pv->at = std::clamp<i64>(at, 0, 1000) * length / 1000;
+                pv->playing = false;
+            } else {
+                if (pv->at >= length) pv->at = 0;
+                pv->playing = !pv->playing;
+            }
+            return true;
+        }
         if (def.id != "den" && def.id != "build_den") return false;
         sim.world().each<DenJob>([](Entity, DenJob& job) { job.request = true; });
         return true;
@@ -174,6 +194,22 @@ public:
         trail->lastX = c.x; trail->lastZ = c.z;
         if (trail->moving && !satiety->lost) trail->started = true;
 
+        if (auto* pv = w.resource<WeatherPreview>()) {
+            if (tick == 0 || (!pv->on && !pv->placed)) {   // the start screen's "Смена погоды" (map var taiga_preview)
+                const auto& vars = game.state(sim).trig.vars;
+                const auto it = vars.find("taiga_preview");
+                pv->on = it != vars.end() && it->second.toInt() == 1;
+                pv->placed = !pv->on;
+            }
+            if (pv->on) {
+                preview(c, *pv);
+                cover(c);
+                river_(c);
+                salmon(c);
+                publish(c);
+                return;
+            }
+        }
         cover(c);
         river_(c);
         feed(c);
@@ -242,6 +278,30 @@ private:
         in.bodies[kBearBody].exertionMilli = bearExertion(cfg, c.trail.moving ? 1000 : 0, 0, drain, skill(c, taiga::stage4::kSkillStamina));
         mech::stepSurvival(cfg, c.sat.body, c.sat.body.lastTick + 1, in);
         if (food(c) <= 0) c.sat.lost = 1;
+    }
+
+    // ---- main.js winterScene(): the weather preview. The cursor runs 0..1 over 30 s; calendar time t = cursor * 84 - 3
+    // units: autumn at 180 + t (the frost starts at 180), winter at t - 60 from t = 60. No hunger, no losing, no den.
+    static i64 lapseTicks(i64 rate) { return 30 * rate; }
+    static void preview(Ctx& c, WeatherPreview& pv) {
+        if (!pv.placed) {   // the pond view (winterScene: x 60.9, z 26)
+            pv.placed = true;
+            taiga::hero::place(c.game, c.sim, taiga::site::Frame::of(c.game), c.bear, Real::fromRatio(609, 10), Real::fromInt(26),
+                               Real{}, false);
+            c.x = 60900; c.z = 26000;
+            c.trail.lastX = c.x; c.trail.lastZ = c.z;
+        }
+        const i64 length = lapseTicks(c.rate);
+        if (pv.playing && ++pv.at >= length) { pv.at = length; pv.playing = false; }
+        c.trail.started = true;
+        c.sat.lost = 0;
+        food(c) = mech::kSurvivalMeterMax;   // hud = () => hunt.state.food = 100
+        const i64 t = pv.at * 84000 / length - 3000;   // milli calendar units
+        auto& y = c.year;
+        y.season = t < 60000 ? kAutumn : kWinter;
+        const i64 elapsed = t < 60000 ? 180000 + t : t - 60000;
+        y.seasonTicks = elapsed * settings(c).secondsPerUnit * c.rate / 1000;
+        c.hib.sleepTicks = 0;
     }
 
     // ---- the year: world-calendar season clock, hibernation
@@ -574,6 +634,20 @@ private:
         return deep(c, ax, az + dz) ? std::pair{ax + 1110 * sinMilli(second * 510 + i64(i) * 3130) / 1000, az + dz} : std::pair{ax, az};
     }
 
+    // journeys.js pressure(areas, pt, true): the strongest fishing load around a point, fading from 27 to 46 m
+    // (stage 4's hunt_area entities, journeys/Components.h HuntArea, at their Transform).
+    static Real fishPressure(const Ctx& c, const Vec3& at) {
+        Real peak{};
+        c.sim.world().eachExistingConst<taiga::stage4::HuntArea>([&](Entity e, const taiga::stage4::HuntArea& a) {
+            const auto* t = c.sim.world().tryGetConst<Transform>(e);
+            if (!t || !a.fish) return;
+            const Real dx = t->pos.x - at.x, dz = t->pos.z - at.z;
+            const Real d = aiverse::fxSqrt(dx * dx + dz * dz);
+            if (d < Real::fromInt(46)) peak = aiverse::fxMax(peak, a.load * aiverse::fxMin(Real::fromInt(1), (Real::fromInt(46) - d) / 19));
+        });
+        return peak;
+    }
+
     static Entity spawnSalmon(Ctx& c, int32_t slot, i64 x, i64 z, i64 freeze, bool resident) {
         const int type = c.game.rules().findType("salmon");
         Vec3 p; p.x = metres(x - kOriginXMm); p.z = metres(z - kOriginZMm);
@@ -714,7 +788,10 @@ private:
             const i64 fishX = mm(t->pos.x) + kOriginXMm, fishZ = mm(t->pos.z) + kOriginZMm;
             const i64 iceHere = iceMilli(cl.ice, bankMm(s.anchorX, s.anchorZ), s.freeze);
             // wildlife.js: visible when off cooldown, under open water deeper than .18 m and within 31 m of the bear
-            const bool visible = n.amount > 0 && e != released && fishVisible(iceHere)
+            // wildlife.js "fished": four of every five fish leave a fished-out pool (not during a salmon run)
+            const bool fished = s.slot % 5 != 0 && !run &&
+                                fishPressure(c, t->pos) > Real::fromRatio(175 + 49 * int64_t(s.slot % 5), 100);
+            const bool visible = !fished && n.amount > 0 && e != released && fishVisible(iceHere)
                                  && groundMm(c, s.anchorX, s.anchorZ) < kWaterLevelMm + surge - 180 && hypotMm(fishX - c.x, fishZ - c.z) < 31000;
             const bool hidden = (u->flags & kUnitHidden) != 0;
             if (!visible) {
@@ -797,6 +874,16 @@ private:
         set("taiga_season", y.season);
         set("taiga_winter", y.winter());
         set("taiga_sleeping", sleeping(c));
+        set("taiga_sleep_ms", c.hib.sleepTicks * 1000 / c.rate);   // seasons.js cal.sleep: the night veil fades by it
+        if (const auto* pv = c.sim.world().resourceConst<WeatherPreview>(); pv && pv->on) {
+            const i64 length = lapseTicks(c.rate), t = pv->at * 84000 / length - 3000;
+            set("taiga_preview", 1);
+            set("taiga_preview_at", pv->at * 1000 / length);
+            set("taiga_preview_playing", pv->playing);
+            set("taiga_preview_phase", t < 2000 ? 0 : t < 27000 ? 1 : t < 53000 ? 2 : 3);   // Поздняя осень .. Зима
+        } else {
+            set("taiga_preview", 0);
+        }
         set("taiga_fish", c.sat.fish);
         set(hud::foodPct, (food(c) + 999) / 1000);
         set(hud::lowFood, food(c) < 24000);

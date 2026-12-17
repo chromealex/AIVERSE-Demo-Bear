@@ -29,6 +29,20 @@
     #den { margin:12dp 0dp 0dp 0dp; color:#ffe1ad; }
     #den .hint { display:block; font-size:12dp; color:#d4d7c7; }
     #sleep { margin-top:10dp; color:#dbeaff; }
+    /* main.js winterScene panel (#winterScene): play / pause, the season label and the autumn -> winter track */
+    #weather { position:absolute; left:50%; bottom:34dp; width:520dp; margin-left:-260dp; height:52dp; pointer-events:auto;
+               background-color:#10140dcc; border-radius:26dp; }
+    #weather button { position:absolute; left:8dp; top:8dp; width:36dp; height:36dp; line-height:36dp; border-radius:18dp;
+                      text-align:center; background-color:#ffe1a9; }
+    #weather button img { width:20dp; height:20dp; margin-top:8dp; }
+    #weather .label { position:absolute; left:56dp; top:0dp; width:130dp; height:52dp; line-height:52dp; font-size:14dp; color:#ffe1ad; }
+    #weather .bar { position:absolute; left:190dp; top:22dp; width:210dp; height:8dp; border-radius:4dp; background-color:#ffffff33; }
+    #weather .bar .fill { height:8dp; border-radius:4dp; background-color:#ffcf80; }
+    #weather .cells { position:absolute; left:184dp; top:8dp; width:222dp; height:36dp; display:flex; }
+    #weather .cells div { flex:1; height:36dp; }
+    #weather a { position:absolute; right:14dp; top:0dp; height:52dp; line-height:52dp; font-size:14dp; color:#fff4db; }
+    #night { position:absolute; left:0; top:0; right:0; bottom:0; background-color:#060e14; color:#ffedcd;
+             font-size:42dp; display:flex; align-items:center; justify-content:center; }
     #keys { position:absolute; left:48dp; bottom:38dp; height:28dp; line-height:28dp; font-size:13dp; }
     #keys .k { display:inline-block; min-width:14dp; height:24dp; line-height:24dp; padding:0dp 6dp; margin-right:4dp;
                text-align:center; font-size:12dp; border:1dp #ffffff88; border-radius:6dp; background-color:#11111144; }
@@ -38,6 +52,14 @@
 </head>
 <body screens="playing">
 <div data-model="script" class="root">
+  <div id="night" data-if="hud_veil" data-attr-style="hud_veil_style">Зимняя спячка</div>
+  <div id="weather" data-if="hud_preview">
+    <button data-event-click="event('weather_play')"><img data-attr-src="hud_preview_glyph"/></button>
+    <div class="label">{{hud_preview_label}}</div>
+    <div class="bar"><div class="fill" data-attr-style="hud_preview_bar"></div></div>
+    <div class="cells"><div data-event-click="event('cmd', 'weather_seek', 'at', 0)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 50)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 100)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 150)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 200)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 250)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 300)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 350)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 400)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 450)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 500)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 550)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 600)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 650)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 700)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 750)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 800)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 850)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 900)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 950)"></div><div data-event-click="event('cmd', 'weather_seek', 'at', 1000)"></div></div>
+    <a data-event-click="event('weather_exit')">В игру</a>
+  </div>
   <div id="brand" class="shadow"><img src="../icons/brand.png"/>ТАЙГА</div>
   <div id="survival" class="shadow" data-if="hud_shown">
     <div id="season" data-class-urgent="hud_urgent">{{hud_season}}</div>
@@ -49,7 +71,7 @@
     <div id="den">{{hud_den}}<span class="hint">{{hud_den_hint}}</span></div>
     <div id="sleep" data-if="hud_sleeping">Спячка…</div>
   </div>
-  <div id="keys" class="shadow">
+  <div id="keys" class="shadow" data-if="!hud_preview">
     <span class="k">W</span><span class="k">A</span><span class="k">S</span><span class="k">D</span><span class="label">Движение</span>
     <span class="k">Shift</span><span class="label">Бег</span>
     <span class="k">X</span><span class="label">Экспедиции</span>

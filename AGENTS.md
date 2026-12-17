@@ -32,6 +32,12 @@ The game runs on the AIVERSE engine:
   `sounds/CREDITS.txt`; wind, river and bird calls rendered from main.js's WebAudio graph), baked by
   `python3 tools/aiverse/audio/make_audio.py`. `scripts/view/sound.lua` plays them: paws from the bear graph's clip
   notifies (`view.animation_notifies`), actions from the module snapshots (`taiga_core` foley counters).
+- `ui/screens.json` + `ui/screens/home.rml`: the start screen (replaces the engine menu): "В лес" and "Смена погоды"
+  (map var `taiga_preview` = 1: `taiga_survival`'s weather preview, the old `?winter=1` page; HUD panel in
+  `ui/hud/taiga.rml`). The background `home.jpg` is a frame of the game. Touch buttons: `game.json` `topDown.buttons`
+  (engine action buttons); `scripts/view/hud.lua` shows the contextual ones from `taiga_family`'s snapshot `touch`.
+- `scripts/view/tracks.lua`: paw prints on snow (tracks.js) from the bear's gait notifies and the animals' strides,
+  drawn with `view.draw_ground` from `ui/tracks/prints.png` (`python3 tools/aiverse/make_tracks.py`).
 - `native/`: one C++ native module per area, each in its own folder with its own `CMakeLists.txt`
   (`aiverse_native_module(...)`), registered by one `add_subdirectory` line in `native/CMakeLists.txt` and one entry
   in `rules.json` `nativeModules`. ECS first: game state is entities with engine components plus the game components
@@ -49,10 +55,10 @@ The game runs on the AIVERSE engine:
 
 - Location: `third_party/aiverse` (git submodule; `git submodule update --init --depth 1 third_party/aiverse`),
   or `AIVERSE_ROOT`.
-- Pinned revision: `da771be4` (branch of chromealex/AIVERSE#628: AIVERSE `main` + `terrain.groundCover` + `view.animation_notifies`). Move it to `main` once #628 is merged. Do not move it otherwise
+- Pinned revision: `aed6ede4` (branch of chromealex/AIVERSE#628: AIVERSE `main` + `terrain.groundCover` + `view.animation_notifies` + touch action buttons `view.control_button`). Move it to `main` once #628 is merged. Do not move it otherwise
   without being asked.
 - Before the first edit of a session, run
-  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev da771be4 --target web`
+  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev aed6ede4 --target web`
   and fix what it reports.
 
 ## Before writing code
