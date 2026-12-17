@@ -24,7 +24,7 @@
 
   // Stage 3 presentation: poses the catch, the gestures, the wolves and the climbing cubs from the native modules
   // view snapshots (local only, no simulation effect).
-  "viewScripts": ["scripts/view/taiga.lua", "scripts/view/camp.lua", "scripts/view/hud.lua", "scripts/view/sound.lua"],
+  "viewScripts": ["scripts/view/taiga.lua", "scripts/view/camp.lua", "scripts/view/hud.lua", "scripts/view/sound.lua", "scripts/view/tracks.lua"],
 
   "nativeModules": [
     {"id": "taiga_core", "config": {"bear": "bear", "stickYaw": 0}},
@@ -41,6 +41,8 @@
     "legacy_chunk": {"label": "Перенос сохранения", "args": [{"name": "seq", "type": "int", "min": 0, "max": 4096}, {"name": "w0", "type": "int", "min": 0, "max": 16777215}, {"name": "w1", "type": "int", "min": 0, "max": 16777215}, {"name": "w2", "type": "int", "min": 0, "max": 16777215}, {"name": "w3", "type": "int", "min": 0, "max": 16777215}, {"name": "w4", "type": "int", "min": 0, "max": 16777215}, {"name": "w5", "type": "int", "min": 0, "max": 16777215}, {"name": "w6", "type": "int", "min": 0, "max": 16777215}, {"name": "w7", "type": "int", "min": 0, "max": 16777215}, {"name": "w8", "type": "int", "min": 0, "max": 16777215}, {"name": "w9", "type": "int", "min": 0, "max": 16777215}, {"name": "w10", "type": "int", "min": 0, "max": 16777215}, {"name": "w11", "type": "int", "min": 0, "max": 16777215}, {"name": "w12", "type": "int", "min": 0, "max": 16777215}, {"name": "w13", "type": "int", "min": 0, "max": 16777215}, {"name": "w14", "type": "int", "min": 0, "max": 16777215}, {"name": "w15", "type": "int", "min": 0, "max": 16777215}], "native": "taiga_construction", "card": false},
     "legacy_end":   {"label": "Перенос сохранения", "args": [{"name": "bytes", "type": "int", "min": 0, "max": 200000}, {"name": "hash", "type": "int", "min": 0, "max": 2147483647}], "native": "taiga_construction", "card": false},
     "village_toggle": {"label": "Работы в лагере", "tip": "Остановить или возобновить работы семьи", "native": "taiga_construction", "card": false},
+    "weather_seek": {"label": "Смена погоды", "args": [{"name": "at", "type": "int", "min": 0, "max": 1000}], "native": "taiga_survival", "card": false},
+    "weather_play": {"label": "Смена погоды", "native": "taiga_survival", "card": false},
     "ui_mode":      {"label": "Экран", "args": [{"name": "mode", "type": "int", "min": 0, "max": 2}], "native": "taiga_construction", "card": false},
     "plan_close":   {"label": "Закрыть", "native": "taiga_construction", "card": false},
     "plan_kind":    {"label": "Постройка", "args": [{"name": "kind", "type": "int", "min": 0, "max": 6}], "native": "taiga_construction", "card": false},

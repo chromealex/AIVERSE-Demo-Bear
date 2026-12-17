@@ -116,6 +116,16 @@
     "aimStick": {
       "enabled": false
     },
+    "buttons": [
+      {"action": "TopDownFire", "id": "run", "mode": "hold", "icon": "ui/icons/run.png", "color": [1, 0.81, 0.5],
+       "anchor": [1, 1], "offset": [-86, -96], "radius": 42},
+      {"action": "TaigaSwat", "id": "swat", "shown": false, "icon": "ui/icons/swat.png", "color": [1, 0.66, 0.48],
+       "anchor": [1, 1], "offset": [-196, -72], "radius": 34},
+      {"action": "TaigaInteract", "id": "act", "shown": false, "icon": "ui/icons/act.png", "color": [1, 0.87, 0.67],
+       "anchor": [1, 1], "offset": [-176, -178], "radius": 34},
+      {"action": "TaigaCall", "id": "call", "shown": false, "icon": "ui/icons/call.png", "color": [0.86, 0.92, 1],
+       "anchor": [1, 1], "offset": [-74, -214], "radius": 28}
+    ],
     "gamepad": {
       "deadzone": 0.15
     },

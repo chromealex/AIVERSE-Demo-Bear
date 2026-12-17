@@ -18,6 +18,15 @@ const icons = [
   ['mouse', '0 0 24 24', ['M12 6v4'], cream, 1.68, 40, '<rect x="5" y="2" width="14" height="20" rx="7"/>'],
   ['pause', '0 0 24 24', ['M8.6 5.5v13m6.8-13v13'], cream, 3.3, 48],
   ['menu', '0 0 24 24', ['M2 5h20v14H2ZM3 9h18M3 15h18'], cream, 1.68, 48],
+  // touch buttons (game.json topDown.buttons): #sprint, #swat of index.html; the act / call paw and voice marks
+  ['run', '0 0 24 24', ['m5 17 7-6 7 6M5 10l7-6 7 6'], '#2a2116', 2.4, 64],
+  ['swat', '0 0 24 24', ['M3 19Q7 7 11 4Q6 13 3 19ZM8 21Q12 8 17 3Q13 11 8 21ZM15 20Q18 10 22 6Q18 14 15 20Z'], '#2a2116', 1.8, 64],
+  ['act', '0 0 24 24', ['M7.5 16c0-3 2-5.5 4.5-5.5s4.5 2.5 4.5 5.5-2 3.5-4.5 3.5-4.5-.5-4.5-3.5ZM5.5 9.5h.2M9.5 5.5h.2M14.5 5.5h.2M18.5 9.5h.2'], '#2a2116', 2.6, 64],
+  // the weather preview's play button (main.js winterScene #snowReplay: ▶ / Ⅱ / ↻)
+  ['wplay', '0 0 24 24', ['M8 5.5v13l10.5-6.5Z'], '#251c10', 2, 40],
+  ['wpause', '0 0 24 24', ['M8.6 5.5v13m6.8-13v13'], '#251c10', 3.3, 40],
+  ['wreplay', '0 0 24 24', ['M5 12a7 7 0 1 0 2.1-5M6.5 3.5v4h4'], '#251c10', 2.2, 40],
+  ['call', '0 0 24 24', ['M3 10v4h4l5 4V6L7 10H3ZM15.5 9q2 3 0 6M18.5 6q4 6 0 12'], '#2a2116', 2, 64],
 ];
 
 const browser = await chromium.launch();
