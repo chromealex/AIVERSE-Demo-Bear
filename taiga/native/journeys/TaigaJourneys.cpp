@@ -27,20 +27,20 @@ namespace m = taiga::m;
 // The module's command (rules.json) carries the game keys (game.json topDown.moduleActions): param = key.
 enum Key : int { kKeyJournal = 0, kKeyExpeditions = 1, kKeyTrack = 2 };
 
-class TaigaJourneys final : public NativeModule {
+struct TaigaJourneys {
 public:
     // J / X / N (game.json topDown.moduleActions → this module's command): kept on the bear for the tick
-    void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) const override {
+    static void command(GameCore& game, Simulation& sim, NativeState&, const Command& c) {
         if (c.player != 1 || c.param < 0 || c.param > kKeyTrack) return;
         const Entity hero = taiga::findBear(game, sim);
         if (hero != kNullEntity) t::data(sim, hero).keys |= 1u << c.param;
     }
-    void setup(GameCore& game, Simulation& sim, NativeState&, const Json&) const override {
+    static void setup(GameCore& game, Simulation& sim, NativeState&, const Json&) {
         if (game.rules().findType("hunt_area") < 0) throw std::runtime_error("native module 'taiga_journeys': rules type 'hunt_area' is missing");
         t::registerComponents(sim);
     }
 
-    bool scriptCommand(GameCore& game, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) const override {
+    static bool scriptCommand(GameCore& game, Simulation& sim, NativeState&, const ScriptCommandDef& def, const Command& cmd) {
         if (cmd.player != 1) return false;
         const auto frame = taiga::site::Frame::of(game);
         const auto me = bear(game, sim, frame);
@@ -76,7 +76,7 @@ public:
         return ok;
     }
 
-    void tick(GameCore& game, Simulation& sim, NativeState&) const override {
+    static void tick(GameCore& game, Simulation& sim, NativeState&) {
         const auto frame = taiga::site::Frame::of(game);
         const auto me = bear(game, sim, frame);
         if (!me) return;
@@ -164,7 +164,7 @@ public:
     }
 
     // The guide line, the field book's expedition and skill pages (atlas.js) for scripts/view/camp.lua.
-    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+    static Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) {
         if (viewer != 1) return Json();
         const auto frame = taiga::site::Frame::of(game);
         const auto me = bear(game, sim, frame);
@@ -336,4 +336,4 @@ private:
 };
 }  // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createTaigaJourneys() { return std::make_unique<TaigaJourneys>(); }
+std::unique_ptr<aiverse::game::NativeModule> createTaigaJourneys() { return aiverse::game::NativeModule::bind<TaigaJourneys>(); }

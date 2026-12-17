@@ -58,10 +58,10 @@ The game runs on the AIVERSE engine:
 
 - Location: `third_party/aiverse` (git submodule; `git submodule update --init --depth 1 third_party/aiverse`),
   or `AIVERSE_ROOT`.
-- Pinned revision: `15ca2dff` (branch of chromealex/AIVERSE#628: AIVERSE `main` + `terrain.groundCover` + `view.animation_notifies` + touch action buttons `view.control_button` + `lighting.skyDome` + `terrain.cover.models` snow coat). Move it to `main` once #628 is merged. Do not move it otherwise
+- Pinned revision: `387a4d7c` (AIVERSE `main`, 5.0 ECS / native module ABI 3: modules are empty structs with static hooks registered by `NativeModule::bind<T>()`; includes ground cover, animation notifies, touch action buttons, sky dome and snow coat). Move it only to a newer `main`.
   without being asked.
 - Before the first edit of a session, run
-  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev 15ca2dff --target web`
+  `python3 third_party/aiverse/tools/agents/consumer_check.py --engine third_party/aiverse --rev 387a4d7c --target web`
   and fix what it reports.
 
 ## Before writing code

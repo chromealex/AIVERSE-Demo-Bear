@@ -61,9 +61,9 @@ taiga::bear::Input controls(const direct_control::Input& in, double stickYaw, do
     return out;
 }
 
-class TaigaCore final : public NativeModule {
+struct TaigaCore {
 public:
-    void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {
+    static void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) {
         const std::string bear = config.getStr("bear", "bear");
         if (game.rules().findType(bear) < 0) throw std::runtime_error("native module 'taiga_core': unknown bear type '" + bear + "'");
         state.values["bearType"] = game.rules().findType(bear);
@@ -256,7 +256,7 @@ public:
 
     // Foley for the view (scripts/view/sound.lua, the port of actions.js / main.js): the controller's event counters and
     // footing. Presentation only.
-    Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) const override {
+    static Json viewSnapshot(GameCore& game, Simulation& sim, uint8_t viewer) {
         if (viewer != 1) return Json();
         const Entity bear = taiga::findBear(game, sim);
         const auto* m = bear != kNullEntity ? sim.world().tryGetConst<taiga::BearMotion>(bear) : nullptr;
@@ -283,7 +283,7 @@ public:
         return out;
     }
 
-    void tick(GameCore& game, Simulation& sim, NativeState& state) const override {
+    static void tick(GameCore& game, Simulation& sim, NativeState& state) {
         auto& v = state.values;
         bool fresh = false;
         taiga::Terrain& tr = terrain(sim, state, fresh);
@@ -371,4 +371,4 @@ public:
 };
 }  // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createTaigaCore() { return std::make_unique<TaigaCore>(); }
+std::unique_ptr<aiverse::game::NativeModule> createTaigaCore() { return aiverse::game::NativeModule::bind<TaigaCore>(); }
