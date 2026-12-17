@@ -21,7 +21,9 @@
     "time": 0.38,
     "clouds": 0.35,
     "day": {"sun": [1.0, 0.86, 0.62], "sky": [0.74, 0.78, 0.66], "ground": [0.42, 0.36, 0.27], "fog": [0.82, 0.72, 0.5]},
-    "fogDensity": 0.01
+    "fogDensity": 0.01,
+    "skyDome": {"zenith": [0.39, 0.568, 0.67], "glow": [1.0, 0.702, 0.318]},
+    "snowFog": [0.68, 0.79, 0.91]
   },
   "playerColors": [
     null,
@@ -65,6 +67,7 @@
       "field": "snow_line",
       "level": "physis",
       "range": 1,
+      "models": 0.25,
       "band": [
         -0.04,
         0.91
